@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+*.ico binary
+*.zip binary
+*.nupkg binary
+
+# CMake verifies the original bytes of vendored files. Keep upstream spacing.
+third_party/** -text -whitespace linguist-vendored
+third_party/README.md text !whitespace -linguist-vendored
+THIRD_PARTY_NOTICES.md whitespace=-blank-at-eol
+
+# Fixtures can depend on exact byte offsets, CRLF and final newlines.
+tests/fixtures/** -text

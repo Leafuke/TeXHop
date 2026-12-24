@@ -1,0 +1,269 @@
+// The host evaluates this file once and passes the input only as a JS_Call
+// argument. No DOM, network, filesystem or logging API is required.
+(() => {
+  "use strict";
+  const { bytes, Rejection, Document, createParser } = globalThis.texHopRules;
+  const invalid = () => { throw new Rejection("InvalidStructure"); };
+  const mathStart = '<math xmlns="http://www.w3.org/1998/Math/MathML"';
+  const fields = new Set([
+    "mathvariant", "mathcolor", "mathbackground", "mathsize", "displaystyle", "scriptlevel",
+    "notation", "linethickness", "fence", "separator", "stretchy", "largeop", "accent",
+    "accentunder", "lspace", "rspace", "minsize", "maxsize", "width", "height", "depth",
+    "voffset", "columnalign", "columnspacing", "columnlines", "rowspacing", "rowlines", "linebreak"
+  ]);
+  const leaves = new Set(["mi", "mn", "mo", "mtext"]);
+  const containers = new Set(["mrow", "mstyle", "mphantom", "mpadded", "menclose",
+                              "msqrt", "mtable", "mtr", "mtd", "mspace"]);
+  const arity = { mfrac: 2, mroot: 2, mover: 2, munder: 2, msup: 2, msub: 2,
+                  msubsup: 3, munderover: 3 };
+
+  // Recognize only the fixed MathML serialization emitted by this KaTeX
+  // version. Verify each formula separately, before counting it. The native
+  // XmlLite pass independently checks the entire assembled XHTML fragment.
+  function validTree(tree) {
+    const tag = /<(\/?)(m[a-z]+)((?: [a-z]+="[a-zA-Z0-9 +.#%_-]*")*)(\/?)>/y;
+    const stack = [];
+    let i = 0;
+    while (i < tree.length) {
+      const parent = stack.at(-1);
+      if (tree[i] !== "<") {
+        if (!parent || !leaves.has(parent.name)) return false;
+        const end = tree.indexOf("<", i);
+        if (end < 0) return false;
+        const text = tree.slice(i, end);
+        if (/&(?!amp;|gt;|lt;|quot;|#x27;)/.test(text) ||
+            /^\\(?:href|url|includegraphics|html[A-Z][a-z]*)$/.test(text)) return false;
+        parent.visible = /[^\s\u200b-\u200f\u2061-\u2064]/.test(text);
+        i = end;
+        continue;
+      }
+      tag.lastIndex = i;
+      const match = tag.exec(tree);
+      if (!match) return false;
+      const [, closing, name, attrs, empty] = match;
+      i = tag.lastIndex;
+      if (closing) {
+        if (!parent || parent.name !== name || attrs || empty) return false;
+        if (arity[name] && parent.children !== arity[name]) return false;
+        stack.pop();
+        const visible = parent.visible && name !== "mphantom";
+        if (!stack.length) return i === tree.length && visible;
+        const outer = stack.at(-1);
+        // Empty nodes occur in aligned equations and blank matrix cells.
+        // A fraction with an empty operand would lose mathematical meaning.
+        if (outer.name === "mfrac" && !visible) return false;
+        outer.visible ||= visible;
+      } else {
+        if (stack.length >= 128 || (empty && name !== "mspace")) return false;
+        if (!parent && name !== "mrow" && name !== "mtable") return false;
+        if (!leaves.has(name) && !containers.has(name) && !arity[name]) return false;
+        if (attrs) {
+          for (const [, key] of attrs.matchAll(/ ([a-z]+)=/g)) {
+            if (!fields.has(key)) return false;
+          }
+        }
+        if (parent) {
+          if (leaves.has(parent.name) || parent.name === "mspace") return false;
+          ++parent.children;
+        }
+        if (!empty) stack.push({ name, children: 0, visible: false });
+      }
+    }
+    return false;
+  }
+
+  function renderFormula(doc, token, location) {
+    const tex = globalThis.officeMath.prepare(token.content, location.display);
+    let blocked = false;
+    let strictIssue = false;
+    let raw;
+    try {
+      raw = globalThis.katex.renderToString(tex, {
+        output: "mathml", displayMode: location.display, throwOnError: true,
+        maxExpand: 800, maxSize: 100, macros: {},
+        trust() { blocked = true; return false; },
+        strict(code) { if (code === "htmlExtension") blocked = true; strictIssue = true; return "ignore"; }
+      });
+    } catch (error) {
+      // Never suppress a QuickJS allocation/stack failure or interruption.
+      if (!(error instanceof globalThis.katex.ParseError)) throw error;
+      if (blocked) doc.fail("ForbiddenCommand", location);
+      const limit = error.rawMessage.startsWith("Too many expansions:");
+      doc.fail(limit ? "LimitExceeded" : "ParseFailed", location);
+    }
+    if (blocked) doc.fail("ForbiddenCommand", location);
+    if (strictIssue) doc.fail("ParseFailed", location);
+
+    const root = mathStart + (location.display ? ' display="block">' : ">");
+    const before = '<span class="katex">' + root + "<semantics>";
+    const encoded = doc.escape(tex).replace(/'/g, "&#x27;");
+    const after = '<annotation encoding="application/x-tex">' + encoded +
+                  "</annotation></semantics></math></span>";
+    if (typeof raw !== "string" || !raw.startsWith(before) || !raw.endsWith(after)) {
+      doc.fail("InvalidStructure", location);
+    }
+    const tree = raw.slice(before.length, -after.length);
+    if (!validTree(tree)) doc.fail("InvalidStructure", location);
+    return root + globalThis.officeMath.adapt(tex, tree) + "</math>";
+  }
+
+  const blocks = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ol", "ul", "li",
+                          "blockquote", "table", "thead", "tbody", "tr", "th", "td"]);
+  const marks = new Set(["strong", "em", "s"]);
+
+  class Writer {
+    constructor(doc) {
+      this.doc = doc;
+      this.parts = [];
+      // Formula-local macros make identical inputs deterministic. These small
+      // maps live only as long as this document. Count and budget every use.
+      this.rendered = [new Map(), new Map()];
+      this.remaining = doc.options.maxOutputBytes;
+      this.inlineCount = 0;
+      this.displayCount = 0;
+      this.seen = 0;
+      this.literal = 0;
+      this.preserved = 0;
+    }
+
+    append(text, location) {
+      this.remaining -= bytes(text);
+      if (this.remaining < 0) this.doc.fail("LimitExceeded", location);
+      this.parts.push(text);
+    }
+
+    formula(owner, token, display) {
+      const entry = this.doc.formulas[this.seen];
+      if (!entry || entry.token !== token || entry.location.owner !== owner ||
+          entry.location.display !== display) invalid();
+      ++this.seen;
+      const cache = this.rendered[Number(display)];
+      let markup = token.native || cache.get(token.content);
+      if (token.native) ++this.preserved;
+      if (markup === undefined) {
+        try {
+          markup = renderFormula(this.doc, token, entry.location);
+        } catch (e) {
+          // Recover ONLY a local, ordinary TeX error. Never mask a security,
+          // budget, incomplete delimiter or output-integrity failure.
+          if (!(e instanceof Rejection) || e.reason.code !== "ParseFailed" || !token.literal) throw e;
+          this.firstFailure ??= e;
+          ++this.literal;
+          const text = this.doc.escape(token.literal).replace(/\r\n?|\n/g, "<br />\n");
+          this.append(display ? "<p>" + text + "</p>" : text, entry.location);
+          return;
+        }
+        if (cache.size < 64 && token.content.length <= 1024 && markup.length <= 8192)
+          cache.set(token.content, markup);
+      }
+      this.append(markup, entry.location);
+      if (display) ++this.displayCount;
+      else ++this.inlineCount;
+    }
+
+    inline(owner, paragraph = false) {
+      const escape = this.doc.escape;
+      let depth = 0;
+      let opened = false;
+      const children = owner.children;
+      for (let i = 0; i < children.length; ++i) {
+        const token = children[i];
+        if (token.type === "math_display") {
+          if (!paragraph || depth !== 0) {
+            const entry = this.doc.formulas[this.seen];
+            this.doc.fail("InvalidStructure", entry?.location);
+          }
+          if (opened) this.append("</p>");
+          this.formula(owner, token, true);
+          opened = false;
+          continue;
+        }
+        if (token.type === "softbreak" &&
+            (children[i + 1]?.type === "math_display" || children[i - 1]?.type === "math_display")) {
+          continue;
+        }
+        if (token.type === "text" && !token.content) continue;
+        if (token.type === "text" && !token.content.trim() &&
+            children[i + 1]?.type === "math_display" && children[i - 1]?.type === "math_display") {
+          continue;
+        }
+        if (paragraph && !opened) {
+          this.append("<p>");
+          opened = true;
+        }
+        depth += token.nesting;
+        switch (token.type) {
+          case "link_open": case "link_close": break;
+          case "image": case "text": this.append(escape(token.content)); break;
+          case "code_inline": this.append("<code>" + escape(token.content) + "</code>"); break;
+          case "hardbreak": case "softbreak": this.append("<br />\n"); break;
+          case "math_inline": this.formula(owner, token, false); break;
+          default:
+            if (!marks.has(token.tag) || !token.nesting) invalid();
+            this.append((token.nesting < 0 ? "</" : "<") + token.tag + ">");
+        }
+      }
+      if (depth !== 0) invalid();
+      if (opened) this.append("</p>");
+    }
+
+    render(tokens) {
+      for (let i = 0; i < tokens.length; ++i) {
+        const token = tokens[i];
+        switch (token.type) {
+          case "paragraph_open":
+            if (tokens[i + 1]?.type !== "inline" || tokens[i + 2]?.type !== "paragraph_close") {
+              invalid();
+            }
+            this.inline(tokens[i + 1], true);
+            i += 2;
+            break;
+          case "inline": this.inline(token); break;
+          case "rich_markup": this.append(token.content); break;
+          case "rich_formula": this.formula(token, token, token.display); break;
+          case "math_block": this.formula(token, token, true); break;
+          case "fence": case "code_block":
+            this.append("<pre><code>" + this.doc.escape(token.content) + "</code></pre>");
+            break;
+          case "hr": this.append("<hr />"); break;
+          default: {
+            if (!blocks.has(token.tag) || !token.nesting) invalid();
+            let attr = "";
+            if (token.type === "ordered_list_open" && token.attrGet("start") !== null) {
+              const start = String(token.attrGet("start"));
+              if (!/^[0-9]{1,9}$/.test(start)) invalid();
+              attr = ' start="' + start + '"';
+            }
+            this.append((token.nesting < 0 ? "</" : "<") + token.tag + attr + ">");
+          }
+        }
+      }
+      const total = this.doc.formulas.length;
+      if (total !== this.seen || total !== this.inlineCount + this.displayCount + this.literal) invalid();
+      if (this.inlineCount + this.displayCount === this.preserved && (!this.doc.dual || this.literal))
+        throw this.firstFailure || new Rejection("AlreadyStructured");
+      return { html: this.parts.join(""), inlineCount: this.inlineCount, displayCount: this.displayCount,
+               preserved: this.preserved, literal: this.literal, total, route: this.doc.route || 0 };
+    }
+  }
+
+  globalThis.convert = (markdown, options) => {
+    try {
+      if (typeof markdown !== "string" ||
+          /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(markdown)) {
+        return { code: "InvalidInput" };
+      }
+      const doc = new Document(markdown, options);
+      const md = createParser(options.enableSingleDollar);
+      doc.escape = md.utils.escapeHtml;
+      const tokens = options.html === undefined ? md.parse(markdown, doc) :
+        globalThis.readRich(md, doc, markdown, options);
+      if (!doc.formulas.length) return { code: "NoMath" };
+      if (options.onMath) options.onMath();
+      return new Writer(doc).render(tokens);
+    } catch (error) {
+      if (error instanceof Rejection) return error.reason;
+      throw error;
+    }
+  };
+})();

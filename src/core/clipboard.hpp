@@ -1,0 +1,106 @@
+#pragma once
+
+#include "core/cf_html.hpp"
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+namespace texhop {
+
+enum class Mode { Manual, Once, Auto, Restore };
+
+// Immutable rules travel with the job. A settings change cancels old jobs.
+struct SourcePolicy {
+    enum class Scope { Global, Exclude, Include };
+    Scope scope{};
+    std::vector<std::wstring> names;
+    [[nodiscard]] bool allows(std::wstring_view name) const noexcept;
+    bool operator==(const SourcePolicy&) const = default;
+};
+struct Request {
+    std::uint64_t job_id{};
+    Mode mode{Mode::Manual};
+    std::uint32_t request_seq{};
+    std::optional<std::chrono::steady_clock::time_point> deadline;
+    std::stop_token stop;
+    std::shared_ptr<const SourcePolicy> sources{};
+};
+
+enum class ClipboardError {
+    None, Busy, Stale, Cancelled, Expired, OwnWrite, Protected, Unsupported,
+    AlreadyStructured, SourceDenied, NoMath, InvalidText, InvalidHtml, TooLarge, ReadFailed,
+    PrepareFailed, EmptyFailed, HtmlFailed, TextFailed, CloseFailed
+};
+
+struct Snapshot {
+    std::uint64_t job_id{};
+    std::uint32_t request_seq{};
+    std::uint32_t snapshot_seq{};
+    std::wstring original;
+    CfHtmlBytes html_backup;
+    bool history_requested{};
+    bool cloud_requested{};
+
+    [[nodiscard]] bool has_html() const noexcept { return !html_backup.empty(); }
+};
+
+enum class CommitState { Unchanged, Published, Restored, TextOnly, Unconfirmed };
+struct CommitResult {
+    std::uint64_t job_id{};
+    ClipboardError error{ClipboardError::None};
+    CommitState state{CommitState::Unchanged};
+    std::uint32_t written_seq{};
+    bool has_html{};
+    bool has_text{};
+    bool has_marker{};
+    bool has_history{};
+    bool has_cloud{};
+    bool close_failed{};
+    bool has_new_html{};
+};
+
+class ClipboardPort;
+using SessionId = std::array<std::byte, 16>;
+
+// Bound to a single worker. Each read/commit opens at most once. On Busy, retry
+// the same request after a bounded timer delay. No session spans a retry.
+class Clipboard {
+public:
+    explicit Clipboard(std::unique_ptr<ClipboardPort> port,
+                       std::optional<SessionId> session = std::nullopt) noexcept;
+    virtual ~Clipboard();
+    Clipboard(const Clipboard&) = delete;
+    Clipboard& operator=(const Clipboard&) = delete;
+
+    [[nodiscard]] std::expected<Snapshot, ClipboardError> read(const Request& request) noexcept;
+
+    // Called once, with the clipboard open and version checked. The controller
+    // synchronously verifies the active job, stop and deadline and transitions to
+    // committing. No cancellation is observed beyond this boundary.
+    [[nodiscard]] CommitResult commit(const Request& request, const Snapshot& snapshot,
+                                      std::string_view html,
+                                      const std::function<bool()>& enter_commit) noexcept;
+
+    [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
+        const std::function<bool()>& enter_commit) noexcept;
+
+protected:
+    [[nodiscard]] CommitResult publish_fixture(std::wstring_view original,
+                                               std::string_view html) noexcept;
+
+private:
+    std::unique_ptr<ClipboardPort> port_;
+    std::optional<SessionId> session_;
+    std::uint32_t last_write_{};
+    std::uint64_t last_job_{};
+    bool restored_{};
+};
+
+} // namespace texhop

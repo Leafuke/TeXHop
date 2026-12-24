@@ -1,0 +1,56 @@
+#pragma once
+#include "core/clipboard.hpp"
+#include <windows.h>
+#include <commctrl.h>
+#include <filesystem>
+#include <array>
+
+namespace texhop {
+using Keys = std::array<WORD, 4>;
+inline constexpr WORD chord(BYTE key, BYTE mods = HOTKEYF_ALT | HOTKEYF_CONTROL | HOTKEYF_SHIFT) {
+    return MAKEWORD(key, mods);
+}
+inline constexpr Keys recommended{chord('M'), chord('R'), chord('P'), chord('A')};
+using Scope = SourcePolicy::Scope;
+struct Preferences {
+    bool automatic{};
+    Scope scope{};
+    std::vector<std::wstring> excluded, included;
+    Keys keys{};
+    SourcePolicy policy() const;
+    bool operator==(const Preferences&) const = default;
+};
+
+bool valid_app(std::wstring_view app) noexcept;
+bool valid_keys(const Keys& keys) noexcept;
+std::filesystem::path user_config();
+std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept;
+bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;
+
+// Keep old registrations alive until the whole new set can be registered.
+// A chord that changes action can keep the same Win32 ID.
+class Hotkeys {
+public:
+    struct Binding { WORD key{}; int id{}; };
+    using Acquire = std::function<bool(int, WORD)>;
+    using Release = std::function<void(int)>;
+    explicit Hotkeys(HWND window);
+    Hotkeys(Acquire acquire, Release release);
+    ~Hotkeys();
+    Hotkeys(const Hotkeys&) = delete;
+    Hotkeys& operator=(const Hotkeys&) = delete;
+    bool apply(const Keys& keys);
+    int action(int id, LPARAM message) const noexcept;
+    static UINT modifiers(WORD key) noexcept;
+private:
+    std::array<Binding, 4> active_{};
+    Acquire acquire_;
+    Release release_;
+};
+
+enum class Login { Disabled, Enabled, Moved, Unavailable };
+std::wstring login_command(std::wstring_view image);
+Login classify_login(std::wstring_view command, std::wstring_view target);
+Login login_state(HKEY user = HKEY_CURRENT_USER);
+bool change_login(bool enable, HKEY user = HKEY_CURRENT_USER);
+} // namespace texhop

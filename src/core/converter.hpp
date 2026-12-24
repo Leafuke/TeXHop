@@ -1,0 +1,62 @@
+#pragma once
+#include "core/cf_html.hpp"
+#include <chrono>
+#include <cstddef>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+
+namespace texhop {
+struct Limits {
+    bool enable_single_dollar = true;
+    std::size_t max_input_bytes = 1u << 20;
+    std::size_t max_output_bytes = 8u << 20;
+    std::size_t max_formulas = 500;
+    std::size_t max_formula_bytes = 30'000;
+    std::size_t max_js_heap_bytes = 32u << 20;
+    std::size_t max_js_stack_bytes = 1u << 20;
+    std::chrono::milliseconds conversion_timeout{2000};
+};
+enum class ConvertCode {
+    NoMath, InvalidInput, AmbiguousTable, UnclosedDelimiter, ParseFailed,
+    ForbiddenCommand, InvalidStructure, LimitExceeded, Cancelled, EngineError,
+    AlreadyStructured, SourceMismatch, UnsupportedRich
+};
+struct ConvertReason {
+    ConvertCode code;
+    std::optional<std::size_t> input_byte;
+    std::optional<std::size_t> formula_number;
+};
+
+enum class InputPath { Markdown, Rich, Reflow };
+struct ConversionReport {
+    std::size_t preserved{}, literal{}; // Existing MathML and unrenderable source, respectively.
+    InputPath path{InputPath::Markdown};
+};
+class RenderedFragment {
+    friend class Converter;
+    std::string html_;
+    std::size_t inline_count_;
+    std::size_t display_count_;
+    ConversionReport report_;
+    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport);
+public:
+    std::string_view html() const noexcept;
+    const ConversionReport& report() const noexcept { return report_; }
+    std::size_t converted() const noexcept { return inline_count_ + display_count_ - report_.preserved; }
+    std::size_t inline_count() const noexcept;
+    std::size_t display_count() const noexcept;
+};
+
+using Conversion = std::expected<RenderedFragment, ConvertReason>;
+class Converter {
+public:
+    [[nodiscard]] Conversion convert(std::string_view markdown, const Limits& limits = {},
+                                      std::stop_token stop = {},
+                                      const std::function<void()>& on_math = {},
+                                      const DecodedHtml* rich = nullptr) const noexcept;
+};
+} // namespace texhop

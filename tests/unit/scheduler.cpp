@@ -1,0 +1,65 @@
+#include "test.hpp"
+#include "core/scheduler.hpp"
+
+using namespace texhop;
+using namespace std::chrono_literals;
+
+TEST(T14) {
+    OnceGate gate;
+    const auto t = Clock::time_point{};
+    using D = OnceGate::Decision;
+    CHECK(!gate.arm(0, t));
+    CHECK(gate.arm(17, t));
+    CHECK(gate.observe(17, false, t + 2s) == D::Ignore);
+    CHECK(gate.observe(19, true, t + 3s) == D::Ignore);
+    CHECK(gate.observe(20, false, t + 4s) == D::Take);
+    CHECK(!gate.armed());
+    CHECK(gate.observe(21, false, t + 5s) == D::Ignore);
+    CHECK(gate.arm(22, t));
+    CHECK(gate.observe(23, false, t + 30s) == D::Expired);
+    CHECK(!gate.armed());
+    CHECK(gate.arm(24, t));
+    CHECK(gate.observe(0, false, t) == D::Unavailable);
+    CHECK(gate.arm(25, t));
+    gate.reset();
+    CHECK(!gate.armed());
+
+    Scheduler q;
+    const auto one = q.submit(Mode::Once, 27, t + 30s);
+    const auto req = q.take();
+    CHECK(req && req->request_seq == 27);
+    CHECK(!q.begin_commit(one, t + 30s));
+    q.finish(one);
+    const auto two = q.submit(Mode::Manual, 32);
+    const auto pending = q.take();
+    q.cancel();
+    CHECK(pending && pending->stop.stop_requested());
+    CHECK(!q.begin_commit(two, t));
+    q.finish(two);
+    CHECK(!q.take());
+}
+
+TEST(T30) {
+    Scheduler q;
+    const auto t = Clock::time_point{};
+    const auto id = q.submit(Mode::Manual, 100);
+    const auto delayed = q.take();
+    CHECK(delayed);
+    for (unsigned seq = 101; seq <= 110; ++seq) {
+        CHECK(q.submit(Mode::Manual, seq) > id);
+        CHECK(!q.take());
+    }
+    CHECK(delayed->stop.stop_requested());
+    CHECK(!q.begin_commit(id, t));
+    q.finish(id);
+    const auto last = q.take();
+    CHECK(last && last->request_seq == 110);
+    CHECK(q.begin_commit(last->job_id, t));
+    CHECK(!q.begin_commit(last->job_id, t));
+    // Cancellation may drain the queue but must not interrupt publication.
+    CHECK(q.submit(Mode::Manual, 111) > last->job_id);
+    q.cancel();
+    CHECK(!last->stop.stop_requested());
+    q.finish(last->job_id);
+    CHECK(!q.take());
+}

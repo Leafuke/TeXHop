@@ -1,0 +1,362 @@
+// Optional developer checks: node --test tests/js/convert.test.cjs
+// Use exactly the scripts embedded by the native build. No npm install.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const vm = require("node:vm");
+
+const read = path => readFileSync(resolve(__dirname, "../..", path), "utf8");
+const ctx = vm.createContext({ console: undefined });
+for (const file of ["third_party/js/katex.min.js", "third_party/js/markdown-it.umd.min.js",
+                    "third_party/js/cdn.umd.js", "third_party/js/parse5.min.js", "scripts/math-rules.js",
+                    "scripts/office-math.js", "scripts/rich-input.js", "scripts/convert.js"]) {
+  vm.runInContext(read(file), ctx, { filename: file });
+}
+const convert = (doc, options) => ctx.convert(doc, {
+  enableSingleDollar: true, maxFormulas: 500, maxFormulaBytes: 30000, maxOutputBytes: 8 << 20,
+  ...options
+});
+
+function success(source, inline, display, options) {
+  const result = convert(source, options);
+  assert.equal(result.code, undefined);
+  assert.equal(result.inlineCount, inline);
+  assert.equal(result.displayCount, display);
+  assert.equal(result.html.match(/<math xmlns="http:\/\/www.w3.org\/1998\/Math\/MathML"/g)?.length,
+               inline + display);
+  assert.equal(result.html.match(/ display="block"/g)?.length || 0, display);
+  assert.doesNotMatch(result.html, /<(?:annotation|semantics|span|img|a|script|merror)\b| (?:class|style|href|src)=/i);
+  return result.html;
+}
+
+function failure(source, code, options) {
+  const result = convert(source, options);
+  assert.equal(result.code, code);
+  assert.ok(Object.keys(result).every(key => ["code", "inputByte", "formulaNumber"].includes(key)));
+  return result;
+}
+
+test("T01. The benchmark retains text and math structure across line endings and runs", () => {
+  const base = read("tests/fixtures/electromagnetism.md");
+  const html = success(base, 3, 3);
+  assert.equal(html.match(/<mfrac>/g).length, 3);
+  assert.equal(html.match(/<msqrt>/g).length, 1);
+  assert.equal(html.match(/<menclose notation="box">/g).length, 1);
+  assert.equal(html.match(/mathvariant="bold-italic"/g).length, 2);
+  assert.match(html, /<mn>2<\/mn><mi>π<\/mi><mi>d<\/mi>/);
+  assert.match(html, /<\/mfrac><mo>−<\/mo><mn>1<\/mn>/);
+  assert.match(html, /<strong>安培力积分给出的精确解<\/strong>/);
+  for (const ending of ["\n", "\r\n", "\r"]) {
+    assert.equal(success(base.replaceAll("\n", ending) + ending, 3, 3), html);
+  }
+  assert.equal(success((base + "\n\n").repeat(10), 30, 30), html.repeat(10));
+});
+
+test("T02, T04. Dollar boundaries, overrides, escaped delimiters and brace depth", () => {
+  const input = "电流 \\(I_1\\)，电阻 $R$。\n\\[a=b\\]\n$$c=d$$";
+  const enabled = success(input, 2, 2);
+  assert.match(success(input, 1, 2, { enableSingleDollar: false }), /\$R\$/);
+  assert.equal(success(input, 2, 2), enabled);
+  const price = "价格 $10 和 $20，US$30，\\$，另有 \\(x\\) 和 $y$。";
+  assert.match(success(price, 2, 0), /价格 \$10 和 \$20，US\$30，\$，/);
+  for (const expr of ["\\frac{a}{b}", "-x", "(x+1)", "α+β"]) {
+    const html = success("价格 $100 美元，公式为$" + expr + "$。", 1, 0);
+    assert.ok(html.startsWith("<p>价格 $100 美元，公式为<math "));
+  }
+  failure("\\\\(a\\\\) \\\\[b\\\\] \\$1 \\$\\$c\\$\\$", "NoMath");
+  assert.ok(success("\\\\\\(x\\) 与 \\\\[a\\\\]", 1, 0).startsWith("<p>\\<math "));
+  assert.match(success("$\\text{a $x$}$", 1, 0), /<mtext>a/);
+  assert.match(success("\\(a\\) \\(b\\) 及 $2+2$", 3, 0), /<mn>2<\/mn>/);
+});
+
+test("T03, T16. Fences, indented and inline code suppress recognition and diagnostics", () => {
+  const input = [
+    "~~~js", "$x$ \\(bad", "~~~", "",
+    "\x60\x60\x60math", "\\[a\\]", "\x60\x60\x60", "",
+    "    \\(bad", "", "\x60$$no\x60 和 \\(x\\)"
+  ].join("\n");
+  const html = success(input, 1, 0);
+  assert.equal(html.match(/<pre><code>/g).length, 3);
+  for (const part of ["$x$ \\(bad\n", "\\[a\\]\n", "<code>$$no</code>"]) {
+    assert.ok(html.includes(part));
+  }
+  failure(input.replace("\\(x\\)", "x"), "NoMath");
+  for (const source of [
+    "\\(x \x60\\)\x60", "前 $$x \x60$$\x60", "\\[\n\n    \\]",
+    "\\[\n\n~~~math\n\\]\n~~~", "$$\n\n\x60\x60\x60math\n$$\n\x60\x60\x60"
+  ]) {
+    failure(source + "\n\n$y$", "UnclosedDelimiter");
+  }
+});
+
+test("T03, T05. Nested list scope protects code and preserves table cells", () => {
+  const input = [
+    "- 父项", "  - 子项 $x$", "", "        \\(bad", "",
+    "    ~~~math", "    \\[bad", "    ~~~", "",
+    "    | A | B |", "    |---|---|", "    | $\\frac12$ | 末格 |",
+    "", "- 结尾 $z$"
+  ].join("\n");
+  const html = success(input, 3, 0);
+  assert.equal(html.match(/<ul>/g).length, 2);
+  assert.equal(html.match(/<pre><code>/g).length, 2);
+  assert.match(html, /<td><math [^>]*><mrow><mfrac>.*<\/td><td>末格<\/td>/);
+  const ambiguous = input.replace("$\\frac12$", "$\\|a\\|$");
+  const rowStart = ambiguous.indexOf("    | $");
+  assert.equal(failure(ambiguous, "AmbiguousTable").inputByte,
+               Buffer.byteLength(ambiguous.slice(0, rowStart)));
+});
+
+test("T05, T15. Inspect original table headers and rows, preserve column order", () => {
+  const intro = "测试 $y$\n\n";
+  const table = intro + "| 列1 | 列2 |\n| :--- | ---: |\n";
+  for (const cell of ["$|x|$", "$\\|x\\|$", "$P(A|B)$", "\\(P(A\\|B)\\)", "$x$ | 多余"]) {
+    const row = "| " + cell + " | 结论 |";
+    const fail = failure(table + row, "AmbiguousTable");
+    assert.equal(fail.inputByte, Buffer.byteLength(table));
+    const header = failure(intro + row + "\n| --- | --- |", "AmbiguousTable");
+    assert.equal(header.inputByte, Buffer.byteLength(intro));
+  }
+  for (const [tex, char] of [["$\\lvert x\\rvert$", "∣"], ["$\\lVert x\\rVert$", "∥"]]) {
+    const html = success(table + "| " + tex + " | 结论 |", 2, 0);
+    assert.ok(html.includes("<mi>y</mi>"));
+    assert.equal(html.match(/<td>/g).length, 2);
+    assert.equal(html.split(char).length, 3);
+    assert.match(html, /<\/math><\/td><td>结论<\/td>/);
+  }
+  assert.match(success(table + "| 普通\\|文字 | 末尾 |", 1, 0), /普通\|文字/);
+  assert.match(success("- 甲\n  - 乙 $x$\n- 丙", 1, 0), /<ul>.*<ul>.*<math .*<\/ul>.*丙.*<\/ul>/);
+  assert.match(success("3. 甲\n4. 乙 $x$", 1, 0), /^<ol start="3">/);
+  assert.match(success("$|x|$ 和 $\\|x\\|$", 2, 0), /∥/);
+});
+
+test("T06, T16. Isolate local parse errors; report byte offsets for fatal errors", () => {
+  for (const prefix of ["正常 \\(y\\) 🧲 ", "正文 $y$\r\n\r\n> ", "$y$\r\n# 标题 ", "$y$\n- 项 "]) {
+    for (const [bad, reason] of [
+      ["\\(x", "UnclosedDelimiter"], ["\\[x", "UnclosedDelimiter"], ["$$x", "UnclosedDelimiter"],
+      ["\\(\\nonsense{x}\\)", "ParseFailed"], ["\\[\\nonsense\\]", "ParseFailed"],
+      ["\\(\\gdef\\a{\\a}\\a\\)", "LimitExceeded"], ["$\\frac{x}{y$", "ParseFailed"]
+    ]) {
+      const insideHeading = prefix.includes("# ") && bad === "\\[\\nonsense\\]";
+      if (reason === "ParseFailed" && !insideHeading) {
+        const partial = convert(prefix+bad);
+        assert.equal(partial.literal,1);
+        assert.equal(partial.inlineCount,1);
+        assert.ok(partial.html.includes(bad));
+        continue;
+      }
+      const fail = failure(prefix + bad, insideHeading ? "InvalidStructure" : reason);
+      assert.equal(fail.inputByte, Buffer.byteLength(prefix));
+      assert.equal(fail.formulaNumber, 2);
+      success("\\(y\\)", 1, 0);
+    }
+  }
+  const prefix = "🌌 $y$\r\n\r\n|甲|乙|\r\n|-|-|\r\n|普通\\|文字 $z$| ";
+  const cell = failure(prefix + "\\(bad |", "UnclosedDelimiter");
+  assert.equal(cell.inputByte, Buffer.byteLength(prefix));
+  assert.equal(cell.formulaNumber, 3);
+});
+
+test("T12, T18. Render escaped labels without retaining resources or crossing link boundaries", () => {
+  const html = success([
+    "<script>bad()</script> [正常](https://example.invalid) [恶意](javascript:bad())",
+    "![<img> $x$](https://example.invalid) [\\(a\\)](url)"
+  ].join("\n"), 1, 0);
+  assert.match(html, /&lt;script&gt;bad\(\)&lt;\/script&gt; 正常 恶意/);
+  assert.match(html, /&lt;img&gt; \$x\$/);
+  assert.doesNotMatch(html, /javascript:|example.invalid|url/);
+  failure("[\\(a](url)\\)", "UnclosedDelimiter");
+  failure("\\(a [b\\)](url) $y$", "UnclosedDelimiter");
+  failure("bad\0 $x$", "InvalidInput");
+  failure("bad\udc00 $x$", "InvalidInput");
+});
+
+test("T13. Multi-line TeX, empty matrix cells and vectors retain presentation nodes", () => {
+  const aligned = "\\[\n\\begin{aligned}\na&=1\\\\\n\\frac{x}{2}&=y\n\\end{aligned}\n\\]";
+  const matrix = "\\[\\begin{pmatrix}1&\\\\3&4\\end{pmatrix}\\]";
+  const cases = "\\[\\begin{cases}1&x>0\\\\0&x\\le 0\\end{cases}\\]";
+  const html = success([aligned, matrix, cases, "\\(\\int_0^1 x\\,dx\\) 和 $\\vec{F}$"].join("\n"), 2, 3);
+  assert.equal(html.match(/<mtable /g).length, 3);
+  assert.equal(html.match(/<mtd>/g).length, 8);
+  assert.equal(html.match(/<maligngroup\/>/g).length, 4);
+  assert.match(html, /<mfrac>/);
+  assert.match(html, /<msubsup><mo>∫<\/mo><mn>0<\/mn><mn>1<\/mn>/);
+  assert.match(html, /<mover accent="true"><mi>F<\/mi>/);
+});
+
+test("T17. Split paragraphs around displays and reject unsafe splits", () => {
+  for (const marker of ["\\[a+b\\]", "$$a+b$$"]) {
+    const html = success("前 " + marker + " 后，另有 $y$", 1, 1);
+    assert.match(html, /^<p>前 <\/p><math [^>]*display="block".*<\/math><p> 后，另有 <math /);
+    failure("**前 " + marker + " 后**", "InvalidStructure");
+    failure("[前 " + marker + " 后](url)", "InvalidStructure");
+  }
+  assert.match(success("$$a$$ 后文", 0, 1), /<\/math><p> 后文<\/p>$/);
+  for (const source of ["$$a$$\n$$b$$", "$$a$$$$b$$", "\\[a\\]\\[b\\]", "\\[a\\] \\[b\\]"]) {
+    assert.match(success(source, 0, 2), /<\/math><math /);
+  }
+});
+
+test("T17. Multi-line displays can continue across blank lines before trailing prose", () => {
+  const html = success("前 $$\na+b\n$$\n后 $$c$$", 0, 2);
+  assert.match(html, /<p>前 <\/p>.*<\/math><p>后 <\/p><math /);
+  for (const [open, close] of [["\\[", "\\]"], ["$$", "$$"]]) {
+    const input = "前 " + open + "\r\na+b\r\n\r\n- c\r\n" + close + " 后文和 $d$";
+    assert.match(success(input, 1, 1), /<mo>−<\/mo><mi>c<\/mi>.*<p> 后文和 <math /);
+  }
+  success("> 前 \\[\n>\n> b\n> \\] 后文", 0, 1);
+  failure("- 前 \\[a\n\n- 下一项 \\] 后文", "UnclosedDelimiter");
+});
+
+test("T19, T20. Private macros, deliberate color, denied commands and strict diagnostics", () => {
+  for (const bad of ["\\[\\]", "\\(\\gdef\\X{x}\\)", "$\\frac{a}{}$", "$\\phantom{a}$"]) {
+    failure("$y$ " + bad, "InvalidStructure");
+  }
+  const macro = "\\(\\gdef\\X{x}\\X\\)";
+  success(macro, 1, 0);
+  assert.equal(convert(macro + "\\(\\X\\)").literal, 1);
+  failure("\\(\\X\\)", "ParseFailed");
+  for (const bad of ["\\href{https://example.invalid}{x}", "\\includegraphics{a}", "\\htmlClass{c}{x}"]) {
+    failure("$y$ \\(" + bad + "\\)", "ForbiddenCommand");
+  }
+  assert.equal(convert("$y$ \\(x%+y\\)").literal, 1);
+  failure("\\(x%+y\\)", "ParseFailed");
+  const html = success("\\(\\text{中文}\\) 和 \\(\\textcolor{red}{x}\\)", 2, 0);
+  assert.match(html, /<mtext>中文<\/mtext>/);
+  assert.match(html, /mathcolor="red"/);
+});
+
+test("T21. Reject damaged renderer output and propagate runtime faults to the host", () => {
+  const render = ctx.katex.renderToString;
+  try {
+    for (const alter of [
+      raw => raw + raw, raw => raw.replace("xmlns", "bad"),
+      raw => raw.replace("<mi>x</mi>", ""), raw => raw.replace("<mi>x</mi>", "<merror>x</merror>"),
+      raw => raw.replace("<mi>x</mi>", "<mtext>\\href</mtext>"),
+      raw => raw.replace("<mi>", '<mi onclick="bad">'),
+      raw => raw.replace("<mi>x</mi>", "<mfrac><mi>x</mi></mfrac>"),
+      raw => raw.replace("</mrow>", "</mrow><mrow><mi>x</mi></mrow>"),
+      raw => raw.replace("</mrow>", "</mrow><!--marker-->")
+    ]) {
+      ctx.katex.renderToString = (tex, opts) => tex === "x" ? alter(render(tex, opts)) : render(tex, opts);
+      const fail = failure("$a$ $x$", "InvalidStructure");
+      assert.equal(fail.formulaNumber, 2);
+    }
+    const fault = new Error("interrupted");
+    ctx.katex.renderToString = () => { throw fault; };
+    assert.throws(() => convert("$x$"), error => error === fault);
+  } finally {
+    ctx.katex.renderToString = render;
+  }
+  success("$x$", 1, 0);
+});
+
+test("T22. Inclusive counts, UTF-8 formula and final HTML budgets", () => {
+  success("$x$ ".repeat(500), 500, 0);
+  assert.equal(failure("$x$ ".repeat(501), "LimitExceeded").formulaNumber, 501);
+  const tex = "\\text{" + "中".repeat(9997) + "xx}";
+  assert.equal(Buffer.byteLength(tex), 30000);
+  success("\\(" + tex + "\\)", 1, 0);
+  failure("\\(" + tex + " \\)", "LimitExceeded");
+  for (const body of [" x ", "\nx\n", "\r\nx\r\n", "\rx\r"]) {
+    const limit = Buffer.byteLength(body);
+    success("$$" + body + "$$", 0, 1, { maxFormulaBytes: limit });
+    failure("$$" + body + "$$", "LimitExceeded", { maxFormulaBytes: limit - 1 });
+  }
+  const source = "磁场🧲 $x$ <hi>";
+  const size = Buffer.byteLength(success(source, 1, 0));
+  success(source, 1, 0, { maxOutputBytes: size });
+  failure(source, "LimitExceeded", { maxOutputBytes: size - 1 });
+});
+
+function selected(text, html, selection=html) {
+  const begin = html.indexOf(selection);
+  assert.ok(begin>=0);
+  return convert(text,{html,begin,end:begin+selection.length,maxInputBytes:1<<20});
+}
+
+test("T45–T48. Only the selected UTF-16 range is used, with its ancestor style", () => {
+  const r=selected(read("tests/fixtures/lecture.txt"),read("tests/fixtures/lecture.html"));
+  assert.equal(r.total,3);
+  assert.match(r.html,/<\/ul><p>因此，<strong>只有与边界 <math /);
+  assert.match(r.html,/<\/math> 存在净连环.*<\/strong><\/p><h3>2\./);
+  const h="<html><body>外🧲<strong>未选&amp;选中 $x$ &amp;lt; 结尾</strong>外</body></html>";
+  const clip=selected("选中 $x$ &lt;", h,"选中 $x$ &amp;lt;");
+  assert.match(clip.html,/^<p><strong>选中 .*&amp;lt;<\/strong><\/p>$/);
+  assert.doesNotMatch(clip.html,/未选|结尾|🧲/);
+  assert.equal(selected("$a$ $b$", "<p>$b$ $a$</p>").code,"SourceMismatch");
+  assert.equal(selected("$a$", "<code>ABC $a$ DEF</code>", "$a$").code,"NoMath");
+  assert.equal(selected("abc", "<script>abc</script>").code,"SourceMismatch");
+});
+
+test("T49–T51. Weight reset, local color, HTML links, code, table and ordered heading", () => {
+  const p=selected("前中后 $x$",
+    '<b style="font-weight:normal"><strong>前<span style="font-weight:400">中</span>后</strong> $x$</b>');
+  assert.match(p.html,/<strong>前<\/strong>中<strong>后<\/strong>/);
+  const s=selected("正文 重点 结束 $x$",
+    '<p style="background:#000;color:white">正文 <span style="color:red;background-color:#FF0" onclick="f()">重点</span> 结束 $x$</p>');
+  assert.match(s.html,/style="color:#ff0000;background-color:#ffff00"/);
+  assert.doesNotMatch(s.html,/onclick|white|000000/);
+  const t=selected("链接 文本 $x$",
+    '<a href="https://example.org/path?a=1&amp;b=2" target="_blank">链接</a> <a href="javascript:alert(1)">文本</a> $x$');
+  assert.match(t.html,/<a href="https:\/\/example.org\/path\?a=1&amp;b=2">链接<\/a>/);
+  assert.doesNotMatch(t.html,/target=|javascript/);
+  const mixed=selected("**标题** \\(x\\)","<p><b>标题</b> \\(x\\)</p>");
+  assert.match(mixed.html,/<strong>标题<\/strong>/);
+  const split=selected("a \\(x+1\\) b","<p>a \\(<b>x</b>+1\\) <i>b</i></p>");
+  assert.match(split.html,/<math .*<\/math> <em>b<\/em>/);
+  const block=selected("A $x$ $y$","<table><tr><td>A</td><td>$x$</td></tr></table><pre>$y$</pre>");
+  assert.equal(block.total,1);
+  assert.match(block.html,/<\/table><pre><code>\$y\$<\/code><\/pre>/);
+});
+
+test("T52–T56. Exact HTML-only source, duplicate visuals and isolated native math", () => {
+  const input = '<span data-math-source="E=mc^2">E=mc²</span>';
+  assert.equal(selected("E=mc²",input).inlineCount,1);
+  assert.equal(selected("E=mc²",input,"E=mc²").code,"UnsupportedRich");
+  assert.equal(selected("\\[x\\]",'<span data-math-source="x"></span>').displayCount,1);
+  assert.equal(selected("x",'<span data-math-source="y">x</span>').code,"SourceMismatch");
+  const two=ctx.katex.renderToString("x");
+  const single=selected("x",two);
+  assert.equal(single.preserved,1);
+  assert.doesNotMatch(single.html,/katex|annotation|semantics/);
+  const mixed=selected("xx E=mc²",two+two+" "+input);
+  assert.equal(mixed.preserved,2);
+  assert.equal(mixed.total,3);
+  assert.equal(mixed.html.match(/<math /g).length,3);
+  const foreign=selected("x $y$",'<math xmlns="urn:bad"><mi>x</mi></math> $y$');
+  assert.equal(foreign.code,"UnsupportedRich");
+  assert.equal(selected("x $y$","<math><merror>x</merror></math> $y$").code,"UnsupportedRich");
+  assert.equal(selected("x $y$","<math><mi>x</mi></math> $y$").preserved,1);
+  assert.equal(selected("x",'<math><mi>x</mi></math>').code,"AlreadyStructured");
+});
+
+test("T57–T60. Exact literals and counts, no fallback through a security check", () => {
+  const bad="\\(\\nonsense & <hi>\\)";
+  const partial=convert("$a$ "+bad+" $b$");
+  assert.equal(partial.literal,1);
+  assert.equal(partial.total,3);
+  assert.match(partial.html,/\\\(\\nonsense &amp; &lt;hi&gt;\\\)/);
+  assert.equal(convert("$x$ \\[\\bad\\] $y$").literal,1);
+  assert.equal(convert("$x$ \\[\\bad\\] $y$").displayCount,0);
+  assert.equal(convert("$x$ \\(\\bad\\) \\(\\href{a}{b}\\)").code,"ForbiddenCommand");
+  assert.equal(convert("$x$ ".repeat(500)+"\\(\\bad\\)").code,"LimitExceeded");
+  const input="<unsupported>段 $a$</unsupported>";
+  assert.equal(selected("段 $a$",input).route,2);
+  assert.equal(selected("段 $b$",input).code,"SourceMismatch");
+  assert.equal(selected("$x$ $a$","<unsupported><code>$x$</code> $a$</unsupported>").code,"UnsupportedRich");
+  assert.equal(selected("x $a$","<unsupported><math><mi>x</mi></math> $a$</unsupported>").code,"UnsupportedRich");
+});
+
+test("T61–T65. Preserve alignment point, matrix holes and cases semantics", () => {
+  const r=convert(read("tests/fixtures/complex.md"));
+  assert.equal(r.displayCount,6);
+  const parts=r.html.split('<math xmlns=').slice(1);
+  assert.equal(parts[0].match(/<maligngroup\/>/g).length,3);
+  assert.equal(parts[1].match(/<mtd>/g).length,9);
+  assert.equal(parts[1].match(/<mrow><\/mrow>/g).length,3);
+  assert.match(parts[2],/stretchy="true">{<\/mo>.*<maligngroup\/>.*否则/);
+  assert.match(parts[3],/msubsup.*mover/);
+  assert.equal(parts[4].match(/<mtr>/g).length,2);
+  assert.equal(parts[5].match(/<mtable /g).length,2);
+});

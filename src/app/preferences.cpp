@@ -1,0 +1,245 @@
+#include "app/preferences.hpp"
+#include "core/unicode.hpp"
+#include <shlobj.h>
+#include <wil/resource.h>
+#include <algorithm>
+#include <sstream>
+#include <utility>
+
+namespace texhop {
+namespace {
+constexpr std::size_t max_apps = 256;
+constexpr DWORD max_bytes = 1u << 20;
+constexpr wchar_t run_key[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t run_value[] = L"TeXHop";
+
+bool same(std::wstring_view a, std::wstring_view b) noexcept {
+    return a.size() == b.size() && a.size() < 32768 &&
+        CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(),
+                             static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+bool valid_list(const std::vector<std::wstring>& list) {
+    if (list.size() > max_apps) return false;
+    for (auto i = list.begin(); i != list.end(); ++i) {
+        if (!valid_app(*i) || std::any_of(list.begin(), i, [&](const auto& v){return same(v, *i);}))
+            return false;
+    }
+    return true;
+}
+
+std::optional<std::string> encode(const Preferences& prefs) {
+    if (!valid_keys(prefs.keys) || !valid_list(prefs.excluded) || !valid_list(prefs.included) ||
+        prefs.scope > Scope::Include) return {};
+    std::wstring s = L"TeXHop-1\n";
+    s += prefs.automatic ? L"1 " : L"0 ";
+    s += std::to_wstring(static_cast<int>(prefs.scope));
+    for (auto key : prefs.keys) s += L" " + std::to_wstring(key);
+    s += L"\n";
+    for (const auto* list : {&prefs.excluded, &prefs.included}) {
+        s += std::to_wstring(list->size()) + L"\n";
+        for (const auto& name : *list) s += name + L"\n";
+    }
+    s += L"end\n";
+    const auto utf = to_utf8(s);
+    if (!utf || utf->size() > max_bytes) return {};
+    return *utf;
+}
+
+std::optional<Preferences> decode(std::string_view data) {
+    const auto text = to_utf16(data);
+    if (!text || text->contains(L'\0')) return {};
+    std::wistringstream in(*text);
+    std::wstring line;
+    if (!std::getline(in, line) || line != L"TeXHop-1") return {};
+    Preferences p;
+    int automatic{}, scope{};
+    if (!(in >> automatic >> scope) || automatic < 0 || automatic > 1 || scope < 0 || scope > 2)
+        return {};
+    p.automatic = automatic != 0;
+    p.scope = static_cast<Scope>(scope);
+    for (auto& key : p.keys) if (!(in >> key)) return {};
+    for (auto* list : {&p.excluded, &p.included}) {
+        std::size_t count{};
+        if (!(in >> count) || count > max_apps || in.get() != L'\n') return {};
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!std::getline(in, line) || !valid_app(line)) return {};
+            list->push_back(line);
+        }
+    }
+    // Require a complete, canonical file. Never drop just an invalid blacklist.
+    if (encode(p) != data) return {};
+    return p;
+}
+
+std::wstring target_command() {
+    std::wstring path(32768, L'\0');
+    const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!n || n >= path.size()) return {};
+    path.resize(n);
+    return login_command(path);
+}
+}
+
+SourcePolicy Preferences::policy() const {
+    SourcePolicy result;
+    result.scope = scope;
+    if (scope == Scope::Exclude) result.names = excluded;
+    if (scope == Scope::Include) result.names = included;
+    return result;
+}
+
+bool valid_app(std::wstring_view app) noexcept {
+    return app.size() > 4 && app.size() <= 255 && same(app.substr(app.size()-4), L".exe") &&
+           app.front() != L' ' && app.find_first_of(L"\\/:*?\"<>|") == app.npos &&
+           std::ranges::none_of(app, [](wchar_t c){return c < 32;});
+}
+
+bool valid_keys(const Keys& keys) noexcept {
+    for (auto i = keys.begin(); i != keys.end(); ++i) {
+        if (!*i) continue;
+        const auto vk = LOBYTE(*i);
+        const auto mods = HIBYTE(*i);
+        if (!(mods & (HOTKEYF_CONTROL | HOTKEYF_ALT)) ||
+            (mods & ~(HOTKEYF_CONTROL | HOTKEYF_SHIFT | HOTKEYF_ALT)) ||
+            !((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') ||
+              (vk >= VK_F1 && vk < VK_F12)) ||
+            (mods == HOTKEYF_CONTROL && (vk == 'C' || vk == 'V' || vk == 'X')) ||
+            (vk == 'V' && mods == (HOTKEYF_CONTROL | HOTKEYF_ALT)) ||
+            std::find(keys.begin(), i, *i) != i) return false;
+    }
+    return true;
+}
+
+std::filesystem::path user_config() {
+    wil::unique_cotaskmem_string folder;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, folder.put()))) return {};
+    return std::filesystem::path(folder.get()) / L"TeXHop" / L"settings.v1";
+}
+
+std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept try {
+    if (path.empty()) return {};
+    wil::unique_hfile file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file) {
+        const auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return Preferences{};
+        return {};
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file.get(), &size) || size.QuadPart <= 0 || size.QuadPart > max_bytes) return {};
+    std::string bytes(static_cast<std::size_t>(size.QuadPart), '\0');
+    DWORD n{};
+    if (!ReadFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &n, nullptr) ||
+        n != bytes.size()) return {};
+    return decode(bytes);
+} catch (...) { return {}; }
+
+bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
+    auto data = encode(prefs);
+    if (!data || path.empty()) return false;
+    std::filesystem::create_directories(path.parent_path());
+    auto temp = path;
+    temp += L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
+    wil::unique_hfile file(CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr,
+        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file) return false;
+    DWORD n{};
+    const bool saved = WriteFile(file.get(), data->data(), static_cast<DWORD>(data->size()), &n, nullptr)
+        && n == data->size() && FlushFileBuffers(file.get());
+    file.reset();
+    if (saved && MoveFileExW(temp.c_str(), path.c_str(),
+                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    DeleteFileW(temp.c_str());
+    return false;
+} catch (...) { return false; }
+
+UINT Hotkeys::modifiers(WORD key) noexcept {
+    const BYTE flags = HIBYTE(key);
+    return ((flags & HOTKEYF_CONTROL) ? MOD_CONTROL : 0u) |
+           ((flags & HOTKEYF_ALT) ? MOD_ALT : 0u) |
+           ((flags & HOTKEYF_SHIFT) ? MOD_SHIFT : 0u);
+}
+
+Hotkeys::Hotkeys(HWND hwnd) : Hotkeys(
+    [hwnd](int id, WORD key) {
+        return RegisterHotKey(hwnd, id, modifiers(key) | MOD_NOREPEAT, LOBYTE(key)) != FALSE;
+    }, [hwnd](int id) { UnregisterHotKey(hwnd, id); }) {}
+Hotkeys::Hotkeys(Acquire acquire, Release release)
+    : acquire_(std::move(acquire)), release_(std::move(release)) {}
+Hotkeys::~Hotkeys() {
+    for (auto b : active_) if (b.key) release_(b.id);
+}
+
+bool Hotkeys::apply(const Keys& keys) {
+    if (!valid_keys(keys)) return false;
+    std::array<Binding, 4> next{};
+    auto present = [](const auto& list, int id) {
+        return std::ranges::any_of(list, [&](Binding b){ return b.id == id; });
+    };
+    int id = 100;
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (!keys[i]) continue;
+        auto old = std::ranges::find(active_, keys[i], &Binding::key);
+        if (old != active_.end()) next[i] = *old;
+        else {
+            while (present(active_, id)) ++id;
+            if (!acquire_(id, keys[i])) {
+                for (auto b : next) if (b.key && !present(active_, b.id)) release_(b.id);
+                return false;
+            }
+            next[i] = {keys[i], id++};
+        }
+    }
+    for (auto b : active_) if (b.key && !present(next, b.id)) release_(b.id);
+    active_ = next;
+    return true;
+}
+
+int Hotkeys::action(int id, LPARAM message) const noexcept {
+    for (int i = 0; i < 4; ++i) {
+        const auto b = active_[i];
+        if (b.key && id == b.id && HIWORD(message) == LOBYTE(b.key) &&
+            (static_cast<UINT>(LOWORD(message)) & ~static_cast<UINT>(MOD_NOREPEAT)) == modifiers(b.key)) return i;
+    }
+    return -1;
+}
+
+std::wstring login_command(std::wstring_view image) {
+    if (image.empty() || image.contains(L'"') || image.contains(L'\0')) return {};
+    return L"\"" + std::wstring(image) + L"\" --quiet";
+}
+
+Login classify_login(std::wstring_view command, std::wstring_view target) {
+    if (target.empty() || target.size() >= 260) return Login::Unavailable;
+    if (command.empty()) return Login::Disabled;
+    if (same(command, target)) return Login::Enabled;
+    constexpr std::wstring_view suffix = L"\\TeXHop.exe\" --quiet";
+    if (command.front() == L'"' && command.size() > suffix.size() &&
+        same(command.substr(command.size()-suffix.size()), suffix)) return Login::Moved;
+    return Login::Unavailable;
+}
+
+Login login_state(HKEY user) {
+    const auto target = target_command();
+    wchar_t value[512]{};
+    DWORD size = sizeof(value);
+    const auto error = RegGetValueW(user, run_key, run_value, RRF_RT_REG_SZ, nullptr, value, &size);
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+        return classify_login({}, target);
+    if (error != ERROR_SUCCESS || !value[0]) return Login::Unavailable;
+    return classify_login(value, target);
+}
+
+bool change_login(bool enable, HKEY user) {
+    const auto previous = login_state(user);
+    if (previous == Login::Unavailable) return false;
+    if (previous == (enable ? Login::Enabled : Login::Disabled)) return true;
+    if (enable) {
+        const auto target = target_command();
+        if (target.empty() || target.size() >= 260) return false;
+        if (RegSetKeyValueW(user, run_key, run_value, REG_SZ, target.c_str(),
+            static_cast<DWORD>((target.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS) return false;
+    } else if (RegDeleteKeyValueW(user, run_key, run_value) != ERROR_SUCCESS) return false;
+    return login_state(user) == (enable ? Login::Enabled : Login::Disabled);
+}
+} // namespace texhop

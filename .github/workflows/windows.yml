@@ -1,0 +1,42 @@
+name: Windows x64
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select the verified CMake version
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'texhop-cmake'
+          python -m pip install --target $tools --only-binary=:all: --no-deps cmake==4.5.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path $tools 'cmake/data/bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Configure without desktop tests
+        run: |
+          cmake --version
+          cmake --preset windows
+      - name: Compile and verify language mode
+        run: |
+          cmake --build --preset release --parallel --verbose
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log = Get-Content -Raw -Encoding Unicode out/build/texhop_core.dir/Release/texhop_core.tlog/CL.command.1.tlog
+          if ($log -notmatch '/std:c\+\+23\b' -or $log -match 'c\+\+latest' -or $log -notmatch '/MT\b') {
+              throw 'Unexpected MSVC switch'
+          }
+      - run: ctest --preset release
+      - run: node --test tests/js/convert.test.cjs
+      - name: Verify and stage the portable package locally
+        run: ./tools/Package.ps1

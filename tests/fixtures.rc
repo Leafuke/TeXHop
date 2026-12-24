@@ -1,0 +1,8 @@
+#include "ids.h"
+IDR_COMPLEX RCDATA "fixtures/complex.md"
+IDR_LECTURE_TEXT RCDATA "fixtures/lecture.txt"
+IDR_LECTURE_HTML RCDATA "fixtures/lecture.html"
+IDR_MAGNETIZATION_HTML RCDATA "fixtures/magnetization.html"
+IDR_ECHO   RCDATA "fixtures/echo.js"
+IDR_SAMPLE RCDATA "fixtures/electromagnetism.md"
+IDR_MAGNETIZATION RCDATA "fixtures/magnetization.md"

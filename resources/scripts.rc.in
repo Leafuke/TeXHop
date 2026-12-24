@@ -1,0 +1,10 @@
+#include "ids.h"
+// Regenerate even when only embedded files change: @resource_hashes@
+IDR_KATEX      RCDATA "@scripts_path@/third_party/js/katex.min.js"
+IDR_MARKDOWN   RCDATA "@scripts_path@/third_party/js/markdown-it.umd.min.js"
+IDR_TEX_PLUGIN RCDATA "@scripts_path@/third_party/js/cdn.umd.js"
+IDR_MATH_RULES RCDATA "@scripts_path@/scripts/math-rules.js"
+IDR_PARSE5      RCDATA "@scripts_path@/third_party/js/parse5.min.js"
+IDR_OFFICE_MATH RCDATA "@scripts_path@/scripts/office-math.js"
+IDR_RICH_INPUT  RCDATA "@scripts_path@/scripts/rich-input.js"
+IDR_CONVERT    RCDATA "@scripts_path@/scripts/convert.js"

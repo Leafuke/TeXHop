@@ -1,0 +1,156 @@
+// Render and exercise only a private, invisible copy of the settings dialog.
+// No real user preferences, clipboard access, or login changes. --bindings
+// additionally checks an ephemeral registry tree and briefly holds a test chord.
+#include "app/settings.hpp"
+#include "test.hpp"
+#include "ids.h"
+#include <wil/resource.h>
+#include <cstdio>
+#include <fstream>
+
+namespace {
+using namespace texhop;
+void bindings(HWND window) {
+    // A new volatile key acts as the *root* of the simulated user profile.
+    // Never call the startup helpers with their default HKCU during tests.
+    const std::wstring path = L"Software\\TeXHop-QA-" + std::to_wstring(GetCurrentProcessId()) +
+        L"-" + std::to_wstring(GetTickCount64());
+    wil::unique_hkey profile;
+    DWORD disposition{};
+    CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, REG_OPTION_VOLATILE,
+        KEY_ALL_ACCESS, nullptr, profile.put(), &disposition) == ERROR_SUCCESS);
+    CHECK(disposition == REG_CREATED_NEW_KEY && profile);
+    auto cleanup = wil::scope_exit([&] {
+        RegDeleteTreeW(profile.get(), nullptr);
+        profile.reset();
+        RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
+    });
+    constexpr auto child = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    wil::unique_hkey run;
+    CHECK(RegCreateKeyExW(profile.get(), child, 0, nullptr, REG_OPTION_VOLATILE,
+        KEY_ALL_ACCESS, nullptr, run.put(), nullptr) == ERROR_SUCCESS);
+    CHECK(login_state(profile.get()) == Login::Disabled);
+    CHECK(change_login(true, profile.get()) && login_state(profile.get()) == Login::Enabled);
+    const auto old = login_command(L"D:\\old location\\TeXHop.exe");
+    CHECK(RegSetValueExW(run.get(), L"TeXHop", 0, REG_SZ, reinterpret_cast<const BYTE*>(old.c_str()),
+        static_cast<DWORD>((old.size()+1)*sizeof(wchar_t))) == ERROR_SUCCESS);
+    CHECK(login_state(profile.get()) == Login::Moved);
+    CHECK(change_login(true, profile.get()) && login_state(profile.get()) == Login::Enabled);
+    CHECK(change_login(false, profile.get()) && login_state(profile.get()) == Login::Disabled);
+    run.reset();
+    CHECK(RegDeleteTreeW(profile.get(), nullptr) == ERROR_SUCCESS);
+    profile.reset();
+    CHECK(RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS);
+    cleanup.release();
+
+    Hotkeys keys(window);
+    const Keys initial{chord(VK_F11)};
+    CHECK(keys.apply(initial));
+    CHECK(!RegisterHotKey(window, 998, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F11));
+    CHECK(keys.apply({}));
+    CHECK(RegisterHotKey(window, 998, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F11));
+    CHECK(!keys.apply(initial));
+    CHECK(UnregisterHotKey(window, 998));
+    std::puts("OK isolated login add, move, repair, remove and system hotkey collision.");
+}
+void capture(HWND dialog, const char* name) {
+    RECT r{};
+    GetClientRect(dialog, &r);
+    const int width = r.right, height = r.bottom;
+    const auto dc = CreateCompatibleDC(nullptr);
+    CHECK(dc);
+    BITMAPINFO info{};
+    auto& h = info.bmiHeader;
+    h.biSize = sizeof(h);
+    h.biWidth = width; h.biHeight = height;
+    h.biPlanes = 1; h.biBitCount = 32;
+    void* data{};
+    const auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &data, nullptr, 0);
+    CHECK(bitmap && data);
+    const auto old = SelectObject(dc, bitmap);
+    // Rendering msctls_hotkey32 via WM_PRINT on an invisible parent
+    // produces blank controls. Show without activation entirely outside
+    // the virtual screen for the synchronous paint, then hide immediately.
+    RECT outer{};
+    GetWindowRect(dialog, &outer);
+    const auto style = GetWindowLongPtrW(dialog, GWL_EXSTYLE);
+    SetWindowLongPtrW(dialog, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    SetWindowPos(dialog, nullptr, GetSystemMetrics(SM_XVIRTUALSCREEN) - (outer.right-outer.left) - 200,
+                 GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0,
+                 SWP_NOZORDER | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    const auto rendered = PrintWindow(dialog, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
+    ShowWindow(dialog, SW_HIDE);
+    CHECK(rendered);
+    GdiFlush();
+    BITMAPFILEHEADER header{};
+    header.bfType = 0x4D42;
+    header.bfOffBits = sizeof(header) + sizeof(h);
+    header.bfSize = header.bfOffBits + width * height * 4;
+    std::ofstream file(name, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    file.write(reinterpret_cast<const char*>(&h), sizeof(h));
+    file.write(static_cast<const char*>(data), width * height * 4);
+    CHECK(file.good());
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+}
+}
+
+int main(int argc, char** argv) try {
+    if (argc != 2 || (std::string_view(argv[1]) != "--hidden" &&
+        std::string_view(argv[1]) != "--bindings")) return 2;
+    INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
+    CHECK(InitCommonControlsEx(&init));
+    Preferences applied;
+    int count{};
+    std::optional<bool> login;
+    SettingsDialog view({}, Login::Disabled, [&](const Preferences& prefs, std::optional<bool> state) {
+        applied = prefs;
+        login = state;
+        ++count;
+        return std::wstring{};
+    });
+    wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
+        nullptr, SettingsDialog::dispatch, reinterpret_cast<LPARAM>(&view)));
+    const auto dialog = window.get();
+    CHECK(dialog && !IsWindowVisible(dialog));
+    if (std::string_view(argv[1]) == "--bindings") {
+        bindings(dialog);
+        return 0;
+    }
+    auto click = [&](int id){ SendDlgItemMessageW(dialog, id, BM_CLICK, 0, 0); };
+    auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(dialog,id), GWL_STYLE) & WS_VISIBLE) != 0; };
+    CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1));
+    click(IDC_AUTO);
+    click(IDC_LOGIN);
+    capture(dialog, "general.bmp");
+    click(IDC_APPS);
+    CHECK(visible(IDC_SCOPE) && !visible(IDC_AUTO) && !visible(IDC_HOTKEY1));
+    SendDlgItemMessageW(dialog, IDC_SCOPE, CB_SETCURSEL, 1, 0);
+    SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDC_SCOPE, CBN_SELCHANGE), 0);
+    CHECK(SendDlgItemMessageW(dialog, IDC_PROCESS, CB_GETCOUNT, 0, 0) > 0);
+    SendDlgItemMessageW(dialog, IDC_PROCESS, CB_SHOWDROPDOWN, FALSE, 0);
+    SetDlgItemTextW(dialog, IDC_PROCESS, L"Code.exe");
+    click(IDC_ADD);
+    CHECK(SendDlgItemMessageW(dialog, IDC_NAMES, LB_GETCOUNT, 0, 0) == 1);
+    capture(dialog, "sources.bmp");
+    click(IDC_KEYS);
+    CHECK(visible(IDC_HOTKEY1) && !visible(IDC_SCOPE) && !visible(IDC_AUTO));
+    click(IDC_SUGGEST);
+    capture(dialog, "hotkeys.bmp");
+    CHECK(count == 0);
+    click(IDC_APPLY);
+    CHECK(count == 1 && login.value_or(false) && applied.keys == recommended && applied.automatic);
+    CHECK(applied.scope == Scope::Exclude && applied.excluded == std::vector<std::wstring>{L"Code.exe"});
+    click(429);
+    click(IDC_APPS);
+    SendDlgItemMessageW(dialog, IDC_NAMES, LB_SETCURSEL, 0, 0);
+    click(IDC_REMOVE);
+    click(IDC_APPLY);
+    CHECK(count == 2 && !login && applied.keys[0] == 0 && applied.excluded.empty());
+    CHECK(!IsWindowVisible(dialog));
+    std::puts("OK hidden general, source filtering, preset, clear, staged Apply, no OS changes.");
+    return 0;
+} catch (const std::exception& ex) {std::fprintf(stderr,"%s\n",ex.what()); return 1;}

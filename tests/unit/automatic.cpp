@@ -1,0 +1,270 @@
+#include "app/worker.hpp"
+#include "app/feedback.hpp"
+#include "fake_port.hpp"
+#include <condition_variable>
+#include <deque>
+
+namespace {
+using namespace texhop;
+using namespace texhop::testing;
+using namespace std::chrono_literals;
+
+struct Pipeline {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::deque<Report> results;
+    std::unique_ptr<Fake> adapter{std::make_unique<Fake>()};
+    Fake& port{*adapter};
+    std::atomic<unsigned> parsed{};
+    Worker worker{[this](const Report& r) {
+        std::scoped_lock lock(mutex);
+        results.push_back(r);
+        changed.notify_one();
+    }, nullptr, std::make_unique<Clipboard>(std::move(adapter), SessionId{}),
+    [this](std::uint64_t) { ++parsed; }};
+
+    Report run(Mode mode = Mode::Auto, std::shared_ptr<const SourcePolicy> policy = {}) {
+        auto job = worker.submit(mode, port.seq, {}, std::move(policy));
+        std::unique_lock lock(mutex);
+        CHECK(job && changed.wait_for(lock, 8s, [this]{ return !results.empty(); }));
+        auto r = results.front();
+        results.pop_front();
+        CHECK(!r.worker_stopped && r.commit.job_id == job);
+        port.audit();
+        return r;
+    }
+};
+
+TEST(T32) {
+    Pipeline p;
+    auto sample = resource(IDR_MAGNETIZATION);
+    while (sample.ends_with('\n') || sample.ends_with('\r')) sample.remove_suffix(1);
+    const auto original = to_utf16(sample).value();
+    CHECK(original.size() == 192);
+    auto rich = encode_cf_html(resource(IDR_MAGNETIZATION_HTML)).value();
+    auto* data = reinterpret_cast<char*>(rich.data());
+    CHECK(View(data, rich.size()).starts_with("Version:1.0"));
+    std::memcpy(data + 8, "0.9", 3);
+    for (int i = 1; i <= 2; ++i) {
+        p.port.replace(original);
+        p.port.extra = {.chromium_token = true, .chromium_url = true};
+        p.port.at(F::Html) = rich;
+        const auto r = p.run();
+        CHECK(r.commit.state == State::Published && r.conversion.path == InputPath::Rich && r.formulas == 3);
+        const auto html = decode_cf_html(p.port.at(F::Html)).value().fragment;
+        CHECK(html.contains("<mfrac>") && html.contains("检查一下单位"));
+        CHECK(!html.contains("data-math-source") && p.port.at(F::Text) == unicode(original));
+        CHECK(p.run().commit.error == Error::OwnWrite);
+        CHECK(p.port.empties == i);
+    }
+    CHECK(p.parsed == 2);
+}
+
+TEST(T33) {
+    Pipeline p;
+    p.port.extra.excluded = true;
+    CHECK(p.run().commit.error == Error::Protected);
+    p.port.extra = {.unsupported = true};
+    CHECK(p.run().commit.error == Error::Unsupported);
+    p.port.extra = {};
+    p.port.source.clear();
+    CHECK(p.run().commit.error == Error::SourceDenied);
+    CHECK(!p.port.body_reads && !p.port.empties);
+    p.port.source = L"editor.exe";
+    p.port.at(F::Html) = encode_cf_html(fragment).value();
+    CHECK(p.run().commit.error == Error::AlreadyStructured);
+    for (auto text : {L"普通文字", L"价格 $10 和 $20", L"\x60$x$\x60", L"\\$5", L"\\[a"}) {
+        p.port.replace(text);
+        CHECK(p.run().commit.state == State::Unchanged);
+    }
+    CHECK(!p.port.empties && !p.parsed);
+    p.port.replace(L"$x$");
+    CHECK(p.run().formulas == 1 && p.parsed == 1 && p.port.empties == 1);
+}
+
+TEST(T34) {
+    AutoGate gate;
+    CHECK(!gate.start(0) && gate.start(7));
+    CHECK(!gate.take(7, false));
+    CHECK(gate.take(10, false));
+    CHECK(!gate.take(10, false));
+    CHECK(!gate.take(11, true));   // Own event, even before the result reaches UI.
+    CHECK(!gate.take(11, false));  // Duplicate.
+    CHECK(gate.take(18, false));
+    CHECK(!gate.take(0, false));
+    CHECK(gate.start(30) && !gate.take(30, false)); // Resume without catch-up.
+    CHECK(gate.take(1, false));    // Sequences may wrap.
+}
+
+TEST(T35) {
+    Scheduler scheduler;
+    auto active = scheduler.submit(Mode::Auto, 30);
+    const auto a = scheduler.take();
+    CHECK(a && scheduler.submit(Mode::Auto, 31));
+    CHECK(scheduler.submit(Mode::Auto, 32));
+    CHECK(a->stop.stop_requested() && !scheduler.begin_commit(active, Clock::now()));
+    scheduler.finish(active);
+    const auto last = scheduler.take();
+    CHECK(last && last->request_seq == 32);
+    scheduler.cancel();
+    CHECK(!scheduler.begin_commit(last->job_id, Clock::now()));
+
+    auto backend = std::make_unique<Fake>();
+    auto& port = *backend;
+    Clipboard service(std::move(backend), {});
+    Request req{4, Mode::Auto, port.seq};
+    port.after_read = [&]{ ++port.seq; };
+    const auto old = service.read(req).value();
+    CHECK(old.snapshot_seq != req.request_seq);
+    port.replace(L"普通文字");
+    auto r = service.commit(req, old, fragment, []{return true;});
+    CHECK(r.error == Error::Stale && !port.empties);
+    port.audit();
+}
+
+TEST(T36) {
+    for (auto mode : {Mode::Manual, Mode::Once, Mode::Auto}) {
+        Pipeline p;
+        p.port.at(F::Html) = encode_cf_html(to_utf8(input).value()).value();
+        const Bytes yes{std::byte{1}, {}, {}, {}};
+        p.port.at(F::Cloud) = p.port.at(F::History) = yes;
+        const auto original = p.port.contents;
+        p.port.synthesized_on_close = 3; // CF_LOCALE, OEM and ANSI on Windows.
+        CHECK(p.run(mode).commit.state == State::Published);
+        p.worker.cancel();  // Pausing keeps the backup.
+        CHECK(p.worker.recovery_sequence() == p.port.seq);
+        p.port.synthesized_on_close = 3;
+        auto r = p.run(Mode::Restore);
+        CHECK(r.commit.state == State::Restored && r.commit.error == Error::None);
+        CHECK(p.port.contents == original && !p.worker.recovery_sequence());
+        CHECK(p.run().commit.error == Error::OwnWrite);
+        CHECK(p.run(Mode::Restore).commit.error == Error::Stale);
+        CHECK(p.run(Mode::Manual).commit.state == State::Published);
+        p.port.replace(L"new");
+        CHECK(p.run(Mode::Restore).commit.error == Error::Stale);
+        CHECK(p.port.at(F::Text) == unicode(L"new") && !p.worker.recovery_sequence());
+        CHECK(p.port.empties == 3);
+    }
+}
+
+TEST(T37) {
+    for (int fault = 0; fault < 6; ++fault) {
+        Pipeline p;
+        p.port.at(F::Html) = encode_cf_html(to_utf8(input).value()).value();
+        CHECK(p.run().commit.state == State::Published);
+        const auto first = p.port.attempts + 1;
+        switch (fault) {
+        case 0: p.port.fail_set.insert(first + 1); break;
+        case 1: p.port.fail_set = {first, first + 1}; break;
+        case 2: p.port.fail_close.insert(p.port.closes + 1); break;
+        case 3: p.port.fail_alloc.insert(p.port.allocations + 1); break;
+        case 4: p.port.owner = false; break;
+        case 5: p.port.busy.insert(p.port.opens + 1); break;
+        }
+        const auto result = p.run(Mode::Restore).commit;
+        if (!fault) CHECK(result.state == State::TextOnly && result.has_text);
+        if (fault == 1 || fault == 2) CHECK(result.state == State::Unconfirmed);
+        if (fault == 3 || fault == 4) CHECK(result.state == State::Unchanged && p.port.empties == 1);
+        if (fault == 3) CHECK(p.run(Mode::Restore).commit.state == State::Restored);
+        if (fault == 5) CHECK(result.state == State::Restored);
+        CHECK(!p.worker.recovery_sequence());
+    }
+}
+
+TEST(T38) {
+    Feedback feedback;
+    const auto t = Clock::now();
+    feedback.begin(1, t);
+    CHECK(!feedback.slow(1, t + 1s)); // Costs alone don't announce prices/ordinary text.
+    feedback.parsed(1);
+    CHECK(!feedback.slow(1, t + 199ms));
+    CHECK(feedback.slow(1, t + 200ms));
+    feedback.begin(2, t);
+    feedback.parsed(1);
+    CHECK(!feedback.slow(1, t + 1s) && !feedback.slow(2, t + 1s));
+    feedback.parsed(2);
+    feedback.reset();
+    CHECK(!feedback.slow(2, t + 1s));
+}
+
+TEST(T39) {
+    Pipeline p;
+    p.worker.prewarm();
+    const auto doc = to_utf16(resource(IDR_SAMPLE)).value();
+    for (int i = 0; i < 5; ++i) {
+        p.port.replace(doc);
+        auto r = p.run();
+        CHECK(r.formulas == 6 && r.commit.state == State::Published);
+        CHECK(p.port.at(F::Text) == unicode(doc));
+    }
+    CHECK(p.parsed == 5 && p.port.empties == 5 && p.port.body_reads == 5);
+}
+
+TEST(T44) {
+    Pipeline p;
+    AutoGate gate;
+    auto filter = std::make_shared<SourcePolicy>();
+    filter->scope = SourcePolicy::Scope::Exclude;
+    filter->names = {L"code.exe"};
+    CHECK(gate.start(p.port.seq));
+    CHECK(!gate.take(p.port.seq, false));
+    for (int i = 0; i < 3; ++i) {
+        p.port.source = L"ChatGPT.exe";
+        p.port.replace(L"正文 $x$ 和 \\[\\frac{a}{b}\\]");
+        p.port.at(F::Html) = encode_cf_html(R"(<p>正文 $x$ 和 \[\frac{a}{b}\]</p>)").value();
+        p.port.extra = {.chromium_url = true};
+        const auto original = p.port.contents;
+        CHECK(gate.take(p.port.seq, false));
+        const auto result = p.run(Mode::Auto, filter);
+        CHECK(result.formulas == 2 && result.commit.state == State::Published);
+        CHECK(!gate.take(p.port.seq, true));
+        p.worker.cancel();
+        CHECK(p.run(Mode::Restore).commit.state == State::Restored);
+        CHECK(p.port.contents == original && !gate.take(p.port.seq, true));
+        CHECK(gate.start(p.port.seq));
+        p.port.source = L"Code.exe";
+        p.port.replace(L"$x$");
+        const auto reads = p.port.body_reads;
+        CHECK(gate.take(p.port.seq, false));
+        CHECK(p.run(Mode::Auto, filter).commit.error == Error::SourceDenied);
+        CHECK(p.port.body_reads == reads);
+        CHECK(p.run(Mode::Manual, filter).commit.state == State::Published);
+        CHECK(p.run(Mode::Restore).commit.state == State::Restored);
+    }
+    CHECK(p.port.empties == 12 && p.parsed == 3);
+}
+TEST(T60) {
+    Pipeline p;
+    Bytes reference;
+    const auto html = encode_cf_html(resource(IDR_LECTURE_HTML)).value();
+    auto text = to_utf16(resource(IDR_LECTURE_TEXT)).value();
+    for (auto mode : {Mode::Once, Mode::Manual, Mode::Auto}) {
+        p.port.replace(text);
+        p.port.at(F::Html)=html;
+        p.port.extra={.chromium_token=true, .chromium_url=true};
+        auto r=p.run(mode);
+        CHECK(r.commit.state==State::Published && r.formulas==3 && r.conversion.path==InputPath::Rich);
+        if (reference.empty()) reference=p.port.at(F::Html);
+        CHECK(p.port.at(F::Html)==reference && p.port.at(F::Text)==unicode(text));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.at(F::Html)==html);
+    }
+}
+TEST(T68) {
+    Pipeline p;
+    p.port.replace(L"x 和 y");
+    p.port.at(F::Html)=encode_cf_html("<math><mi>x</mi></math> 和 <span data-math-source='y'>y</span>").value();
+    auto r=p.run();
+    CHECK(r.commit.state==State::Published && r.formulas==1 && r.conversion.preserved==1);
+    CHECK(p.run().commit.error==Error::OwnWrite);
+    p.port.replace(L"新复制 $a$");
+    p.port.at(F::Html)=encode_cf_html("<p>新复制 $b$</p>").value();
+    auto mismatch = p.run();
+    CHECK(mismatch.conversion_error && mismatch.conversion_error->code==ConvertCode::SourceMismatch &&
+          p.port.empties==1);
+    p.port.extra.excluded=true;
+    const auto reads=p.port.body_reads;
+    for (auto m : {Mode::Once,Mode::Auto,Mode::Manual}) CHECK(p.run(m).commit.error==Error::Protected);
+    CHECK(p.port.body_reads==reads && p.port.empties==1);
+    CHECK(p.run(Mode::Restore).commit.error==Error::Stale);
+}
+} // namespace

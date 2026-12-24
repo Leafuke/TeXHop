@@ -1,0 +1,672 @@
+// Rich input is parsed once. parse5 never receives a network or scripting
+// host. Text and approved attributes are re-encoded; source markup is never
+// copied to the writer. Locations index the original, undecoded UTF-16 string.
+(() => {
+  "use strict";
+  const { bytes, Rejection, scanText } = globalThis.texHopRules;
+  const fail = (code = "UnsupportedRich") => { throw new Rejection(code); };
+  const mismatch = () => fail("SourceMismatch");
+  const limit = () => fail("LimitExceeded");
+  const htmlNS = "http://www.w3.org/1999/xhtml";
+  const mathNS = "http://www.w3.org/1998/Math/MathML";
+  const set = s => new Set(s.split(" "));
+  const attr = (node, name) => node.attrs?.find(a => a.name === name && !a.namespace)?.value;
+  const has = (node, name) => attr(node, name) !== undefined;
+  const classes = (node, name) => (attr(node, "class") || "").split(/\s+/).includes(name);
+  const children = node => (node.childNodes || []).filter(c => c.tagName ||
+      (c.nodeName === "#text" && c.value.trim()));
+  const folded = s => s.replace(/[\s\u200b\ufeff]+/g, "");
+  const normalize = s => s.replace(/\r\n?/g, "\n").trim();
+  const noControl = s => !/[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(s);
+  const permittedMath = set("mrow mtable mtr mtd mi mn mo mtext mspace maligngroup msup msub msubsup mover munder munderover msqrt mroot mfrac menclose mstyle mpadded mphantom");
+  const mathFields = set("mathvariant mathcolor mathbackground mathsize displaystyle scriptlevel notation linethickness fence separator stretchy largeop accent accentunder lspace rspace minsize maxsize width height depth voffset columnalign columnspacing columnlines rowspacing rowlines rowalign linebreak form symmetric movablelimits align columnspan rowspan");
+  const mathTokens = set("mi mn mo mtext");
+  const arity = { mfrac: 2, mroot: 2, msup: 2, msub: 2, msubsup: 3, mover: 2,
+                  munder: 2, munderover: 3, mspace: 0 };
+  const blocked = set("iframe object embed video audio canvas svg picture input button select textarea option foreignobject noscript frame frameset applet map area");
+  const transparent = set("span strong b i em u ins del s strike sub sup small big mark font a abbr cite time var label kbd samp wbr");
+  const containers = set("html body div main header footer article section nav aside figure figcaption center address p");
+  const structural = set("h1 h2 h3 h4 h5 h6 ol ul li blockquote table thead tbody tfoot tr td th");
+  const lineBreak = "\n";
+  const colors = { red:"#ff0000", yellow:"#ffff00", orange:"#ffa500", blue:"#0000ff",
+                   green:"#008000", purple:"#800080", black:"#000000", white:"#ffffff" };
+  function color(s) {
+    if (!s) return "";
+    if (Object.hasOwn(colors, s)) return colors[s];
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^#[0-9a-f]{3}$/.test(s)) return "#" + [...s.slice(1)].map(c => c+c).join("");
+    const rgb = /^rgba?\(\s*(\d{1,3})[, ]+\s*(\d{1,3})[, ]+\s*(\d{1,3})\s*(?:,\s*1(?:\.0+)?)?\)$/.exec(s);
+    if (!rgb || rgb.slice(1).some(v => +v > 255)) return "";
+    return "#" + rgb.slice(1).map(v => (+v).toString(16).padStart(2,"0")).join("");
+  }
+  function declarations(el) {
+    const result = Object.create(null);
+    const inline = attr(el,"style") || "";
+    if (inline.length > 16384) limit();
+    for (const part of inline.split(";")) {
+      const i = part.indexOf(":");
+      if (i > 0) result[part.slice(0,i).trim().toLowerCase()] =
+        part.slice(i+1).replace(/\s*!important\s*$/i,"").trim().toLowerCase();
+    }
+    return result;
+  }
+
+  // Store the effective values. When normal interrupts an inherited bold
+  // range the writer will close and reopen strong at the precise boundaries.
+  function styleFor(el, parent, css) {
+    const s = { ...parent };
+    const tag = el.tagName;
+    if (tag === "a") {
+      // Only explicit HTTPS hyperlinks. Never resolve relative paths using
+      // SourceURL, carry credentials or enable scripts, downloads or handlers.
+      const href = attr(el,"href") || "";
+      if (href.length <= 2048 &&
+          /^https:\/\/[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:[/?#][a-zA-Z0-9_./~?&=%+#:@!$,-]*)?$/.test(href))
+        s.link = href.replace(/&/g,"&amp;");
+    }
+    if (tag === "strong" || tag === "b") s.bold = true;
+    if (tag === "em" || tag === "i" || tag === "cite") s.italic = true;
+    if (tag === "u" || tag === "ins") s.underline = true;
+    if (["s", "strike", "del"].includes(tag)) s.strike = true;
+    if (tag === "sub" || tag === "sup") s.script = tag;
+    if (tag === "mark") s.mark = true;
+    const weight = css["font-weight"];
+    if (/^(?:bold|bolder|[6-9]00|1000)$/.test(weight)) s.bold = true;
+    if (/^(?:normal|lighter|[1-5]00)$/.test(weight)) s.bold = false;
+    if (/^(?:italic|oblique|normal)$/.test(css["font-style"])) s.italic = css["font-style"] !== "normal";
+    const deco = css["text-decoration-line"] || css["text-decoration"] || "";
+    if (deco.includes("underline")) s.underline = true;
+    if (deco.includes("line-through")) s.strike = true;
+    if (css["vertical-align"] === "super") s.script = "sup";
+    if (css["vertical-align"] === "sub") s.script = "sub";
+    s.fg = color(css.color || attr(el,"color")?.toLowerCase()) || s.fg;
+    s.bg = color(css["background-color"] || css.background) || s.bg;
+    if (/^h[1-6]$/.test(tag)) s.heading = true;
+    const size = /^(\d+(?:\.\d+)?)(px|pt|%|em|rem)$/.exec(css["font-size"]);
+    if (size) {
+      const n = +size[1], parentSize = s.size || 16;
+      const px = {px:n, pt:n*4/3, "%":n*parentSize/100, em:n*parentSize, rem:n*16}[size[2]];
+      if (px >= 6 && px <= 100) s.size = Math.round(px);
+    }
+    if (tag === "small") s.size = 0.85*(s.size || 16);
+    if (tag === "big") s.size = 1.2*(s.size || 16);
+    return s;
+  }
+
+  function wrappers(s, base) {
+    const stack = [];
+    const add = (tag, attrs = "") => stack.push([tag, attrs]);
+    if (s.link) add("a", ' href="' + s.link + '"');
+    if (s.bold) add("strong");
+    if (s.italic) add("em");
+    if (s.underline) add("u");
+    if (s.strike) add("s");
+    if (s.script) add(s.script);
+    const css = [];
+    if (s.fg && s.fg !== base.fg && !/^#(?:ffffff|000000)$/.test(s.fg))
+      css.push("color:" + s.fg);
+    const bg = s.bg && s.bg !== base.bg && s.bg !== "#000000" && s.bg !== "#ffffff" ? s.bg : "";
+    if (s.mark || bg) css.push("background-color:" + (bg || "#fff2a8"));
+    if (s.size && !s.heading && base.size) {
+      const ratio = s.size / base.size;
+      if (ratio > 1.13) css.push("font-size:120%");
+      if (ratio < 0.90) css.push("font-size:85%");
+    }
+    if (css.length) add("span", ' style="' + css.join(";") + '"');
+    if (s.code) add("code");
+    return stack;
+  }
+
+  // Preserve the validated Presentation MathML tree, not an external XML
+  // string. Strip annotations and visual siblings only within the same atom.
+  function nativeTree(root, escape, display) {
+    const xml = root.attrs.find(a => a.name === "xmlns")?.value;
+    if (root.namespaceURI !== mathNS || (xml !== undefined && xml !== mathNS)) fail();
+    for (const a of root.attrs) {
+      if (a.name !== "xmlns" && a.namespace) fail();
+      if (!["xmlns","display","class","id","alttext","aria-label","data-math-source",
+            "data-math-display"].includes(a.name)) fail();
+    }
+    const mode = attr(root,"display");
+    if (mode && mode !== "inline" && mode !== "block") fail();
+    if (mode && display !== undefined && (mode === "block") !== display) mismatch();
+    display ??= mode === "block";
+    let parts = children(root);
+    let source;
+    if (parts.length === 1 && parts[0].tagName === "semantics") {
+      const [primary, ...annotations] = children(parts[0]);
+      if (!primary) fail();
+      for (const a of annotations) {
+        if (a.tagName !== "annotation" || a.childNodes.some(n => n.nodeName !== "#text")) fail();
+        if (attr(a,"encoding")?.toLowerCase() === "application/x-tex") {
+          if (source !== undefined) mismatch();
+          source = a.childNodes.map(n => n.value).join("");
+        }
+      }
+      parts = [primary];
+    }
+    function serialize(node, parent, depth) {
+      if (depth > 96) limit();
+      const name = node.tagName;
+      if (!permittedMath.has(name) || node.namespaceURI !== mathNS) fail();
+      if ((parent === "mtr") !== (name === "mtd") ||
+          (parent === "mtable") !== (name === "mtr")) fail();
+      if (name === "maligngroup") {
+        if (node.attrs.length || node.childNodes.length || parent !== "mrow" ||
+            node.parentNode?.parentNode?.tagName !== "mtd") fail();
+        return "<maligngroup/>";
+      }
+      let attrs = "";
+      for (const a of node.attrs) {
+        if (a.name === "class" || a.name === "id") continue;
+        if (a.namespace || !mathFields.has(a.name) ||
+            !/^[a-zA-Z0-9 +.#%_-]{1,512}$/.test(a.value)) fail();
+        attrs += " " + a.name + '="' + a.value + '"';
+      }
+      let body = "";
+      if (mathTokens.has(name)) {
+        for (const child of node.childNodes) {
+          if (child.nodeName !== "#text") fail();
+          body += escape(child.value);
+        }
+      } else {
+        const sub = children(node);
+        if (Object.hasOwn(arity, name) && sub.length !== arity[name]) fail();
+        if ((name === "mtr" || name === "mtable") && !sub.length) fail();
+        body = sub.map(c => serialize(c, name, depth+1)).join("");
+      }
+      return "<" + name + attrs + ">" + body + "</" + name + ">";
+    }
+    if (!parts.length) fail();
+    let tree = parts.map(n => serialize(n, "math", 1)).join("");
+    if (parts.length > 1) tree = "<mrow>" + tree + "</mrow>";
+    return {source, display, native:'<math xmlns="' + mathNS + '"' +
+      (display ? ' display="block">' : ">") + tree + "</math>"};
+  }
+
+  function unpack(value) {
+    const s = normalize(value);
+    for (const [a,b,display] of [["\\[","\\]",true],["\\(","\\)",false],["$$","$$",true],["$","$",false]]) {
+      if (s.startsWith(a) && s.endsWith(b) && s.length >= a.length+b.length)
+        return {tex:normalize(s.slice(a.length,-b.length)), display, wrapped:true};
+    }
+    return {tex:s};
+  }
+
+  function atom(el, doc, getText) {
+    let explicit = attr(el, "data-math-source");
+    let display;
+    const field = attr(el,"data-math-display");
+    if (field !== undefined) {
+      if (/^(?:block|true|1|display)$/i.test(field)) display = true;
+      else if (/^(?:inline|false|0)$/i.test(field)) display = false;
+      else fail();
+    }
+    if (classes(el,"katex-display")) {
+      if (display === false) mismatch();
+      display = true;
+    }
+    let native, annotation, visual;
+    function inspect(n) {
+      if (n !== el && (n.tagName === "pre" || n.tagName === "code" || structural.has(n.tagName))) fail();
+      const source = attr(n,"data-math-source");
+      if (source !== undefined) {
+        if (explicit !== undefined && unpack(source).tex !== unpack(explicit).tex) mismatch();
+        explicit = source;
+      }
+      if (n.tagName === "math") {
+        if (native) mismatch();
+        const result = nativeTree(n, doc.escape, display);
+        native = result.native;
+        display = result.display;
+        annotation = result.source;
+      } else if (classes(n,"katex-html") && attr(n,"aria-hidden") === "true") {
+        if (visual !== undefined) mismatch();
+        visual = getText(n);
+      } else {
+        for (const child of n.childNodes || []) if (child.tagName) inspect(child);
+      }
+    }
+    inspect(el);
+    if (explicit === undefined && !native) fail();
+    const presented = getText(el);
+    const visible = visual ?? presented;
+    const literal = explicit ?? annotation;
+    const source = literal === undefined ? null : unpack(literal);
+    if (literal !== undefined && bytes(literal) > doc.options.maxFormulaBytes + 4) limit();
+    if (source && bytes(source.tex) > doc.options.maxFormulaBytes) limit();
+    if (source && (!source.tex || !noControl(source.tex))) fail();
+    if (annotation !== undefined && explicit !== undefined && unpack(annotation).tex !== source.tex)
+      mismatch();
+    const printed = unpack(visible);
+    if (printed.wrapped && source && source.tex !== printed.tex) mismatch();
+    for (const hint of [source?.display, printed.display]) {
+      if (hint !== undefined && display !== undefined && display !== hint) mismatch();
+      display ??= hint;
+    }
+    const content = source?.tex || visible;
+    if (!content || (!visible.trim() && !explicit)) fail();
+    // Plain identifiers, numbers or simple equations that disagree are not
+    // alternative renderings. A fraction or superscript need not look like TeX.
+    if (source && /^[a-zA-Z0-9+=-]+$/.test(folded(content))) {
+      for (const equivalent of [printed.tex, native ? getTextInsideMath(el) : ""]) {
+        const v = folded(equivalent);
+        if (/^[a-zA-Z0-9+=-]+$/.test(v) && v !== folded(content)) mismatch();
+      }
+    }
+    if (native && visual !== undefined) doc.dual = true;
+    return { content, native, display, visible, defaultDisplay:el.tagName === "div",
+             literal:printed.wrapped ? visible : literal };
+
+    function getTextInsideMath(n) {
+      if (n.tagName === "math") return getText(n);
+      for (const child of n.childNodes || []) {
+        const s = getTextInsideMath(child);
+        if (s) return s;
+      }
+      return "";
+    }
+  }
+
+  // Cross-check the selection in document order. Do not search for a
+  // convenient match elsewhere or merge the two clipboard representations.
+  class Correspondence {
+    constructor(text) {
+      this.original = text;
+      this.input = folded(text);
+      this.pos = 0;
+      this.raw = 0;
+      this.mapped = 0;
+      this.canReflow = true;
+    }
+    offset(to) {
+      while (this.mapped < to && this.raw < this.original.length) {
+        if (!/[\s\u200b\ufeff]/.test(this.original[this.raw])) ++this.mapped;
+        ++this.raw;
+      }
+      return this.raw;
+    }
+    match(text) {
+      const key = folded(text);
+      if (!this.input.startsWith(key, this.pos)) mismatch();
+      this.pos += key.length;
+    }
+    bullet() {
+      const next = this.input.slice(this.pos, this.pos+12);
+      return /^(?:[•◦▪*-]|\d{1,9}[.)])/.exec(next)?.[0];
+    }
+    formula(t) {
+      // Include the exact source delimiter when it is available. Do not add
+      // one to an HTML-only source which had none.
+      const start = this.pos;
+      const variants = [];
+      if (t.display === undefined) {
+        const next = this.input.slice(start, start+2);
+        t.display = next === "\\[" || next === "$$" ||
+                    (!(next === "\\(" || next.startsWith("$")) && t.defaultDisplay);
+      }
+      if (!t.native || t.literal || /^[a-zA-Z0-9]$/.test(t.content)) {
+        const tex = normalize(t.content);
+        for (const [a,b] of t.display ? [["\\[","\\]"],["$$","$$"]] :
+                                      [["\\(","\\)"],["$","$"]]) {
+          variants.push(a + tex + b);
+        }
+      }
+      if (t.native) this.canReflow = false;
+      if (t.visible && !unpack(t.visible).wrapped) variants.push(t.visible);
+      if (!t.native && t.visible && !unpack(t.visible).wrapped) variants.push(t.content);
+      for (const value of variants) {
+        const key = folded(value);
+        if (!key || !this.input.startsWith(key, start)) continue;
+        const left = this.offset(start);
+        const match = this.original.slice(left, this.offset(start+key.length)).trimStart();
+        const raw = unpack(match);
+        if (raw.wrapped && t.literal && (raw.tex !== normalize(t.content) || raw.display !== t.display))
+          mismatch();
+        if (raw.wrapped) {
+          if (!t.native) t.literal = match;
+        } else this.canReflow = false;
+        this.pos += key.length;
+        return;
+      }
+      mismatch();
+    }
+  }
+
+  function readRich(md, doc, text, options) {
+    const { html, begin, end } = options;
+    if (!Number.isInteger(begin) || !Number.isInteger(end) || begin < 0 || begin >= end ||
+        end > html.length || !noControl(text) || !noControl(html)) fail();
+    const parser = globalThis.TeXHopHTML;
+    const config = { sourceCodeLocationInfo: true, scriptingEnabled: false, onParseError(e) {
+      if (e.code !== "missing-doctype" && e.startOffset < end && e.endOffset >= begin) fail();
+    }};
+    const root = /<(?:html|body|!doctype)(?:\s|>)/i.test(html) ?
+      parser.parse(html, config) : parser.parseFragment(html, config);
+    const seen = new Correspondence(text);
+    const events = [];
+    let debt = 0, last = -1, fallback = false, code = false;
+    const weights = {fg:new Map(), bg:new Map(), size:new Map()};
+    const inputBudget = options.maxInputBytes ?? 1048576;
+    const account = s => {
+      debt += bytes(s);
+      if (debt > inputBudget) limit();
+    };
+    // Walk once to bound depth even for skipped/hidden subtrees. A browser
+    // repair must not move selected text or a formula across another node.
+    const todo = [[root,0]];
+    let nodes = 0;
+    while (todo.length) {
+      const [n, depth] = todo.pop();
+      if (++nodes > 50000 || depth > 96) limit();
+      for (const c of n.childNodes || []) todo.push([c,depth+1]);
+      const loc = n.sourceCodeLocation;
+      if (!loc) continue;
+      if ((n.tagName === "math" || has(n,"data-math-source") || classes(n,"katex") ||
+           classes(n,"katex-display")) && loc.startOffset < end && loc.endOffset > begin &&
+          (loc.startOffset < begin || loc.endOffset > end)) fail();
+      for (const tag of [loc.startTag, loc.endTag]) {
+        if (tag && ((tag.startOffset < begin && begin < tag.endOffset) ||
+                    (tag.startOffset < end && end < tag.endOffset))) fail();
+      }
+      if (n.nodeName === "#comment" && loc.startOffset < end && loc.endOffset > begin &&
+          (/^\s*\[if/i.test(n.data) || loc.startOffset < begin || loc.endOffset > end)) fail();
+    }
+    function getText(n) {
+      if (n.nodeName === "#text") return n.value;
+      if (n.tagName === "annotation" || n.tagName === "annotation-xml") return "";
+      if (n.tagName === "br") return lineBreak;
+      if (n.tagName === "script" || n.tagName === "style" || n.tagName === "template" ||
+          blocked.has(n.tagName)) fail();
+      return (n.childNodes || []).map(getText).join("");
+    }
+    function clip(node) {
+      const loc = node.sourceCodeLocation;
+      if (!loc) fail();
+      const a = Math.max(begin,loc.startOffset), b = Math.min(end,loc.endOffset);
+      if (a >= b) return "";
+      if (a < last) mismatch();
+      last = b;
+      if (a === loc.startOffset && b === loc.endOffset) return node.value;
+      const raw = html.slice(loc.startOffset,loc.endOffset);
+      const parts = [html.slice(loc.startOffset,a),html.slice(a,b),html.slice(b,loc.endOffset)];
+      const decoded = parts.map(part => parser.decodeHTML(part.replace(/\r\n?/g,"\n")));
+      if (decoded.join("") !== node.value || parser.decodeHTML(raw.replace(/\r\n?/g,"\n")) !== node.value)
+        fail();
+      return decoded[1];
+    }
+    const track = (s, str) => {
+      const length = str.trim().length;
+      if (s.heading || s.code || !length) return;
+      for (const field of Object.keys(weights)) {
+        const val = s[field] || (field === "size" ? 16 : "");
+        weights[field].set(val,(weights[field].get(val)||0)+length);
+      }
+    };
+    const addText = (str, s) => {
+      if (!str) return;
+      account(str);
+      track(s, str);
+      events.push({str,s});
+    };
+    function addEquation(t,s) {
+      if (t.native && bytes(t.native) > options.maxFormulaBytes) limit();
+      account(t.content);
+      const token = {...t,type:"rich_formula",rich:true};
+      doc.record(token,0,token,t.display);
+      events.push({token,s});
+    }
+    // A delimiter can cross spans (e.g. a browser colors a variable).
+    // Locate it once on the joined run, then redistribute only the prose
+    // to its original styles. Never cross a code, link or block boundary.
+    let pending = [];
+    function flush() {
+      if (!pending.length) return;
+      const segments = pending;
+      pending = [];
+      const string = segments.map(e => e.str).join("");
+      let cursor = 0, index = 0, offset = 0;
+      function take(length, prose) {
+        const until = cursor + length;
+        while (cursor < until) {
+          const segment = segments[index];
+          if (!segment) fail();
+          const size = Math.min(segment.str.length - offset, until - cursor);
+          if (prose) {
+            if (segment.br) events.push({br:true});
+            else addText(segment.str.slice(offset,offset+size),segment.s);
+          }
+          cursor += size;
+          offset += size;
+          if (offset === segment.str.length) { ++index; offset = 0; }
+        }
+      }
+      const match = (s) => { seen.match(s); take(s.length,true); };
+      if (segments[0].s.code || !/[$\\]/.test(string)) match(string);
+      else scanText(md,string,match,t => {
+        const token = { display:t.type === "math_display", content:t.content, literal:t.literal };
+        seen.formula(token);
+        addEquation(token,segments[index].s);
+        take(t.literal.length,false);
+      });
+      if (cursor !== string.length) fail();
+    }
+    const boundary = (tag = "", attrs = "") => { flush(); events.push({tag,attrs}); };
+    const optionalEnd = set("html head body p li tr td th thead tbody tfoot");
+    function walk(n, s) {
+      const loc = n.sourceCodeLocation;
+      if (loc && (loc.endOffset <= begin || loc.startOffset >= end)) return;
+      if (n.nodeName === "#text") {
+        const str = clip(n);
+        if (!str) return;
+        pending.push({str,s});
+        return;
+      }
+      const tag = n.tagName;
+      if (!tag) return;
+      if (tag === "head" || tag === "meta" || tag === "title" || tag === "style" ||
+          tag === "script" || tag === "template" || tag === "link" || tag === "base") {
+        flush();
+        return;
+      }
+      const css = declarations(n);
+      if (has(n,"hidden") || css.display === "none" || css.visibility === "hidden" ||
+          attr(n,"aria-hidden") === "true") { flush(); return; }
+      if (blocked.has(tag) || tag.includes(":")) fail();
+      if (!s.code && (tag === "math" || has(n,"data-math-source") ||
+          classes(n,"katex") || classes(n,"katex-display"))) {
+        flush();
+        if (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end || loc.startOffset < last)
+          fail();
+        last = loc.endOffset;
+        const t = atom(n,doc,getText);
+        seen.formula(t);
+        addEquation(t,styleFor(n,s,css));
+        return;
+      }
+      if (n.namespaceURI !== htmlNS || tag === "annotation") fail();
+      if (tag === "img") {
+        // Images are never fetched. Require an equivalent text alternative.
+        const alt = attr(n,"alt");
+        if (!alt?.trim()) fail();
+        flush();
+        seen.match(alt); addText(alt,s);
+        seen.canReflow = false;
+        return;
+      }
+      if (tag === "br") {
+        pending.push({str:"\n",br:true,s});
+        return;
+      }
+      if (tag === "hr") { boundary("hr"); return; }
+      if (tag === "wbr") return;
+      if (loc?.startTag && !loc.endTag && !optionalEnd.has(tag)) fail();
+      const next = styleFor(n,s,css);
+      let group = tag;
+      if (attr(n,"role") === "heading" && /^[1-6]$/.test(attr(n,"aria-level"))) {
+        group = "h"+attr(n,"aria-level"); next.heading = true;
+      }
+      if (s.code) {
+        for (const child of n.childNodes) walk(child,s);
+        return;
+      }
+      if (group === "code" || group === "pre") {
+        flush(); seen.canReflow = false; code = true;
+        next.code = true;
+        if (group === "pre") boundary("pre");
+        for (const child of n.childNodes) walk(child,next);
+        flush();
+        if (group === "pre") boundary("/pre");
+        return;
+      }
+      if (group === "li") {
+        flush();
+        const marker = seen.bullet();
+        if (marker && !folded(getText(n)).startsWith(marker)) seen.match(marker);
+      }
+      let attrs = "";
+      if (group === "ol") {
+        const start = attr(n,"start");
+        if (has(n,"reversed")) fail();
+        if (start !== undefined) {
+          if (!/^\d{1,9}$/.test(start)) fail();
+          attrs = ' start="' + start + '"';
+        }
+      }
+      if (group === "li" && has(n,"value")) fail();
+      if (group === "td" || group === "th") {
+        for (const field of ["rowspan","colspan"]) {
+          const value = attr(n,field);
+          if (value !== undefined) {
+            if (!/^[1-9]\d{0,2}$/.test(value) ||
+                (loc && (loc.startOffset < begin || loc.endOffset > end))) fail();
+            attrs += " " + field + '="' + value + '"';
+          }
+        }
+      }
+      if (group === "table") seen.canReflow = false;
+      if (structural.has(group)) boundary(group,attrs);
+      else if (containers.has(group)) boundary();
+      else if (!transparent.has(group)) {
+        // Reflow only if the original text independently accounts for every
+        // selected character and expression. Never discard unknown children.
+        fallback = true; boundary();
+      }
+      if (group === "a") flush();
+      for (const child of n.childNodes) walk(child,next);
+      if (group === "a") flush();
+      if (structural.has(group)) boundary("/"+group);
+      else if (containers.has(group) || !transparent.has(group)) boundary();
+    }
+    for (const child of root.childNodes) walk(child,{});
+    flush();
+    if (seen.pos !== seen.input.length) mismatch();
+    if (fallback) {
+      if (!seen.canReflow || code) fail();
+      const expected = doc.formulas;
+      doc.formulas = [];
+      const tokens = md.parse(text,doc);
+      if (expected.length !== doc.formulas.length || expected.some(({token,location},i) =>
+          normalize(token.content) !== normalize(doc.formulas[i].token.content) ||
+          location.display !== doc.formulas[i].location.display)) mismatch();
+      doc.route = 2;
+      return tokens;
+    }
+    doc.route = 1;
+    const base = {};
+    for (const [k,hist] of Object.entries(weights)) {
+      let maximum = 0;
+      for (const [v,w] of hist) if (w > maximum) { maximum = w; base[k] = v; }
+      // Page and body defaults are not a paragraph's local emphasis.
+      if (hist.has("") && hist.get("") > 0) base[k] = "";
+    }
+    return emit(events,doc,base);
+  }
+
+  function emit(events,doc,base) {
+    const output = [], groups = [];
+    const raw = content => output.push({type:"rich_markup",content});
+    const inlineParent = set("h1 h2 h3 h4 h5 h6 td th pre");
+    const blockOnly = set("ol ul tr thead tbody tfoot table");
+    let marks = [], paragraph = false;
+    function change(next) {
+      let i = 0;
+      while (i < marks.length && i < next.length &&
+        marks[i][0] === next[i][0] && marks[i][1] === next[i][1]) ++i;
+      for (let j=marks.length-1;j>=i;--j) raw("</"+marks[j][0]+">");
+      for (let j=i;j<next.length;++j) raw("<"+next[j][0]+next[j][1]+">");
+      marks = next;
+    }
+    function endLine() {
+      change([]);
+      if (paragraph) raw("</p>");
+      paragraph = false;
+    }
+    for (const e of events) {
+      const parent = groups.at(-1);
+      if (e.tag !== undefined) {
+        endLine();
+        if (!e.tag) continue;
+        if (e.tag === "hr") { raw("<hr />"); continue; }
+        if (e.tag.startsWith("/")) {
+          if (groups.pop() !== e.tag.slice(1)) fail();
+        } else groups.push(e.tag);
+        raw("<"+e.tag+e.attrs+">");
+        continue;
+      }
+      if (e.token?.display) {
+        if (parent && (blockOnly.has(parent) || /^h[1-6]$/.test(parent))) fail();
+        endLine();
+        output.push(e.token);
+        continue;
+      }
+      if (e.str !== undefined && !e.str.trim() && !e.s.code && !paragraph &&
+          !inlineParent.has(parent)) continue;
+      if (blockOnly.has(parent)) fail();
+      if (!paragraph && !inlineParent.has(parent)) { raw("<p>"); paragraph = true; }
+      if (e.br) { raw("<br />"); continue; }
+      change(wrappers(e.s,base));
+      if (e.token) output.push(e.token);
+      else raw(doc.escape(e.str));
+    }
+    endLine();
+    if (groups.length) fail();
+    return output;
+  }
+
+  // "Copy answer" can supply Markdown markers only in Unicode. Permit a
+  // second comparison against the visible text of a restricted Markdown
+  // document, never an unconstrained search or removal of literal '*'.
+  globalThis.readRich = (md, doc, text, options) => {
+    try {
+      return readRich(md,doc,text,options);
+    } catch (error) {
+      if (!(error instanceof Rejection) || error.reason.code !== "SourceMismatch" ||
+          !/(?:\*\*|__|^#{1,6} )/m.test(text)) throw error;
+      const reference = new globalThis.texHopRules.Document(text,options);
+      const tokens = md.parse(text,reference);
+      let projected = "";
+      for (const tok of tokens) {
+        if (tok.type === "math_block") projected += tok.literal + "\n";
+        else if (tok.type === "inline") {
+          for (const t of tok.children) {
+            if (t.type === "text") projected += t.content;
+            else if (t.literal) projected += t.literal;
+            else if (t.type === "hardbreak" || t.type === "softbreak") projected += "\n";
+            else if (!["strong","em","s"].includes(t.tag)) throw error;
+          }
+          projected += "\n";
+        } else if (!["p","h1","h2","h3","h4","h5","h6","ol","ul","li","blockquote"].includes(tok.tag))
+          throw error;
+      }
+      if (!reference.formulas.length || folded(projected) === folded(text)) throw error;
+      doc.formulas = []; doc.dual = false;
+      const result = readRich(md,doc,projected,options);
+      if (doc.route !== 1 || doc.formulas.length !== reference.formulas.length ||
+          reference.formulas.some(({token,location}, i) =>
+            normalize(token.content) !== normalize(doc.formulas[i].token.content) ||
+            location.display !== doc.formulas[i].location.display)) throw error;
+      return result;
+    }
+  };
+})();

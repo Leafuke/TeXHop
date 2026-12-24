@@ -1,0 +1,87 @@
+// Never registered with CTest. Only the explicit --publish action can change
+// the desktop clipboard; all inputs are embedded, synthetic test cases.
+#include "core/converter.hpp"
+#include "core/resource.hpp"
+#include "core/unicode.hpp"
+#include "win32/clipboard.hpp"
+#include "ids.h"
+#include <wil/resource.h>
+#include <cstdio>
+#include <string_view>
+
+namespace {
+using namespace texhop;
+using namespace std::literals;
+struct Sample {
+    std::string_view name;
+    std::string_view input;
+    std::size_t count;
+    std::string_view rich{};
+};
+
+int probe(const Sample& sample, bool publish, bool emit_html = false) {
+    const DecodedHtml source{sample.rich, sample.rich, sample.rich};
+    const auto converted = Converter{}.convert(sample.input, {}, {}, {}, sample.rich.empty() ? nullptr : &source);
+    const auto original = to_utf16(sample.input);
+    if (!converted || !original ||
+        converted->display_count() + converted->inline_count() != sample.count) return 1;
+    const auto payload = encode_cf_html(converted->html());
+    if (!payload) return 1;
+    const auto decoded = decode_cf_html(*payload);
+    if (!decoded || decoded->fragment != converted->html() ||
+        selected_math(*decoded) != MathPresence::Present) return 1;
+    if (emit_html) {
+        const auto html = decoded->context;
+        return std::fwrite(html.data(), 1, html.size(), stdout) == html.size() ? 0 : 1;
+    }
+    std::printf("%s: %zu inline, %zu display, %zu CF_HTML bytes\n", sample.name.data(),
+        converted->inline_count(), converted->display_count(), payload->size());
+    if (!publish) return 0;
+    if (MessageBoxW(nullptr, L"仅限隔离测试会话。此操作将覆盖当前剪贴板，无法撤销。\n"
+            L"确认已使用可丢弃的测试剪贴板和临时文档？", L"TeXHop · Office 夹具测试",
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return 2;
+    wil::unique_hwnd window(CreateWindowExW(0, L"STATIC", L"TeXHop.Test", 0, 0, 0, 0, 0,
+        HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr));
+    if (!window) return 1;
+    WinClipboard port(window.get());
+    const auto result = port.publish_fixture(*original, converted->html());
+    if (result.state != CommitState::Published) {
+        std::fprintf(stderr, "Write failed; clipboard may have changed. state=%d\n",
+                     static_cast<int>(result.state));
+        return 1;
+    }
+    std::puts("Published HTML + original. Paste in a disposable Word/OneNote document and Notepad.");
+    return 0;
+}
+}
+
+int main(int argc, char** argv) try {
+    const Sample samples[] = {
+        {"base", texhop::resource(IDR_SAMPLE), 6},
+        {"lecture", texhop::resource(IDR_LECTURE_TEXT), 3, texhop::resource(IDR_LECTURE_HTML)},
+        {"lecture-text", texhop::resource(IDR_LECTURE_TEXT), 3},
+        {"complex", texhop::resource(IDR_COMPLEX), 6},
+        {"mixed", "x 与 y，错误 \\(\\bad\\)。", 2,
+            R"(<p><math><mi>x</mi></math> 与 <span data-math-source="y">y</span>，错误 \(\bad\)。</p>)"},
+        {"single", R"(\[\frac{1}{2d}\])", 1},
+        {"adjacent", "$$a=b$$\n$$c=d$$", 2},
+        {"table", "| 项目 | 公式 |\n| --- | --- |\n| 比值 | $\\frac{x}{2}$ |", 1},
+        {"matrix", R"(\[\begin{pmatrix}1&\\3&4\end{pmatrix}\])", 1},
+        {"aligned", R"(\[\begin{aligned}x&=a\\y&=\frac{1}{2}\end{aligned}\])", 1},
+        {"limits", R"(上限 \(\int_0^1 x\,dx\) 与 \(\vec{F}\)
+\[\begin{cases}1&x>0\\0&x\le 0\end{cases}\])", 3}
+    };
+    if (argc == 2 && std::string_view(argv[1]) == "--check") {
+        for (const auto& s : samples) if (probe(s, false)) return 1;
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--publish") {
+        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, true);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--html") {
+        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, true);
+    }
+    std::puts("texhop_office_probe --check  (offline)\n"
+        "texhop_office_probe --html|--publish base|lecture|lecture-text|complex|mixed|single|adjacent|table|matrix|aligned|limits");
+    return 2;
+} catch (...) { return 1; }

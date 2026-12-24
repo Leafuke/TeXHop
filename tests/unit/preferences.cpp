@@ -1,0 +1,117 @@
+#include "app/preferences.hpp"
+#include "fake_port.hpp"
+#include <fstream>
+#include <set>
+#include <map>
+#include <utility>
+
+namespace {
+using namespace texhop;
+using namespace texhop::testing;
+
+TEST(T40) {
+    const auto folder = std::filesystem::temp_directory_path() /
+        (L"TeXHop-QA-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    CHECK(std::filesystem::create_directory(folder));
+    const auto path = folder / L"settings.v1";
+    CHECK(load_config(path) == Preferences{});
+    Preferences prefs{true, Scope::Exclude, {L"Code.exe", L"测试 笔记.exe"}, {L"ChatGPT.exe"}, recommended};
+    CHECK(save_config(path, prefs));
+    const auto loaded = load_config(path);
+    CHECK(loaded && *loaded == prefs && loaded->automatic);
+    CHECK(!loaded->policy().allows(L"cOdE.Exe"));
+    CHECK(loaded->policy().allows(L"chatgpt.exe"));
+    auto bad = prefs;
+    bad.excluded.push_back(L"CODE.EXE");
+    CHECK(!save_config(path, bad));
+    CHECK(load_config(path) == prefs);
+    bad.excluded.back() = L"app.exe\nother.exe";
+    CHECK(!save_config(path, bad));
+    prefs.automatic = false;
+    prefs.scope = Scope::Include;
+    CHECK(save_config(path, prefs) && load_config(path) == prefs);
+    CHECK(!load_config(path)->policy().allows(L"abc.exe"));
+    for (auto data : {"", "TeXHop-1\n1 1 0 0 0 0\n1\nx.exe\n", "TeXHop-1\n1 2 0 0 0 0\n700\nend\n",
+                      "TeXHop-1\n1 0 0 0 0 0\n0\n0\nend\ntrailing", "\xff"}) {
+        { std::ofstream out(path, std::ios::binary); out << data; }
+        CHECK(!load_config(path));
+        CHECK(!load_config(path).value_or(Preferences{}).automatic);
+    }
+    CHECK(std::filesystem::remove(path));
+    CHECK(std::filesystem::remove(folder));
+}
+
+TEST(T41) {
+    for (auto mode : {Mode::Auto, Mode::Once, Mode::Manual}) {
+        for (auto scope : {Scope::Global, Scope::Include, Scope::Exclude}) {
+            auto policy = std::make_shared<SourcePolicy>(scope, std::vector<std::wstring>{L"code.EXE"});
+            for (const auto& name : {L"", L"Code.exe", L"Other.exe"}) {
+                auto backend = std::make_unique<Fake>();
+                auto& port = *backend;
+                Clipboard service(std::move(backend), {});
+                port.source = name;
+                Request request{1, mode, port.seq, {}, {}, policy};
+                auto read = service.read(request);
+                const bool match = port.source == L"Code.exe";
+                const bool expected = mode == Mode::Manual || (!port.source.empty() &&
+                    (scope == Scope::Global || (scope == Scope::Include) == match));
+                CHECK(read.has_value() == expected);
+                CHECK(port.body_reads == (expected ? 1 : 0) && !port.empties);
+                if (!read) CHECK(read.error() == Error::SourceDenied);
+                port.extra.excluded = true;
+                port.body_reads = 0;
+                CHECK(!service.read(request) && !port.body_reads && !port.empties);
+                port.audit();
+            }
+        }
+    }
+    CHECK(!valid_app(L"C:\\a.exe") && !valid_app(L"*.exe") && !valid_app(L"app"));
+    CHECK(valid_app(L"笔记 1.EXE"));
+    CHECK(!SourcePolicy{Scope::Include, {}}.allows(L"Other.exe"));
+}
+
+TEST(T42) {
+    CHECK(valid_keys({}) && valid_keys(recommended));
+    for (auto key : {chord('C', HOTKEYF_CONTROL), chord('V', HOTKEYF_CONTROL),
+         chord('V', HOTKEYF_CONTROL | HOTKEYF_ALT), chord(VK_F12), chord('B', 0)})
+        CHECK(!valid_keys(Keys{key}));
+    CHECK(!valid_keys(Keys{recommended[0], recommended[0]}));
+    std::map<int, WORD> held;
+    bool duplicate{};
+    {
+        Hotkeys hotkeys([&](int id, WORD key){
+            return key != chord('Z') && held.try_emplace(id, key).second;
+        }, [&](int id) { if (!held.erase(id)) duplicate = true; });
+        CHECK(hotkeys.apply({}) && held.empty());
+        CHECK(hotkeys.apply(recommended) && held.size() == 4);
+        const auto first = held;
+        auto failed = recommended;
+        failed[0] = chord('T');
+        failed[1] = chord('Z');
+        CHECK(!hotkeys.apply(failed) && held == first);
+        const auto [id, key] = *held.begin();
+        const auto msg = MAKELPARAM(Hotkeys::modifiers(key), LOBYTE(key));
+        CHECK(hotkeys.action(id, msg) == 0);
+        CHECK(hotkeys.action(id, MAKELPARAM(0, LOBYTE(key))) == -1);
+        auto swap = recommended;
+        std::swap(swap[0], swap[2]);
+        swap[3] = 0;
+        CHECK(hotkeys.apply(swap) && hotkeys.action(id, msg) == 2 && held.size() == 3);
+        CHECK(hotkeys.apply({}) && held.empty() && hotkeys.action(id, msg) == -1);
+        CHECK(hotkeys.apply(recommended));
+    }
+    CHECK(!duplicate && held.empty());
+}
+
+TEST(T43) {
+    const auto target = login_command(LR"(D:\学习 工具\TeXHop.exe)");
+    CHECK(target == LR"("D:\学习 工具\TeXHop.exe" --quiet)");
+    CHECK(classify_login({}, target) == Login::Disabled);
+    CHECK(classify_login(target, target) == Login::Enabled);
+    CHECK(classify_login(login_command(LR"(D:\old\TeXHop.exe)"), target) == Login::Moved);
+    CHECK(classify_login(L"foreign.exe", target) == Login::Unavailable);
+    CHECK(classify_login({}, std::wstring(300, L'a')) == Login::Unavailable);
+    CHECK(login_command(L"x\" -extra").empty());
+    CHECK(classify_login({}, {}) == Login::Unavailable);
+}
+} // namespace

@@ -1,0 +1,238 @@
+#include "fake_port.hpp"
+#include "core/validate.hpp"
+#include <algorithm>
+#include <array>
+#include <string>
+
+namespace {
+using namespace texhop;
+using namespace texhop::testing;
+using namespace std::literals;
+
+Conversion rich(View text, View html, View selection = {}, const Limits& limits = {}) {
+    const auto packet = encode_cf_html(html);
+    CHECK(packet);
+    auto decoded = decode_cf_html(*packet).value();
+    if (!selection.empty()) {
+        const auto i = decoded.fragment.find(selection);
+        CHECK(i != View::npos);
+        decoded.selection = decoded.fragment.substr(i, selection.size());
+    }
+    return Converter{}.convert(text, limits, {}, {}, &decoded);
+}
+std::size_t occurrences(View data, View key) {
+    std::size_t n = 0;
+    for (auto i = data.find(key); i != data.npos; i=data.find(key,i+key.size())) ++n;
+    return n;
+}
+std::string converted(View text, View html) {
+    const auto result = rich(text,html);
+    if (!result) throw std::runtime_error("rich rejected with reason " +
+        std::to_string(static_cast<int>(result.error().code)));
+    return std::string(result->html());
+}
+std::string math(View body) {
+    auto result = Converter{}.convert(body);
+    CHECK(result && result->converted() == 1 && result->report().literal == 0);
+    return std::string(result->html());
+}
+
+TEST(T45) {
+    const auto raw = resource(IDR_LECTURE_TEXT);
+    auto result = rich(raw,resource(IDR_LECTURE_HTML));
+    CHECK(result && result->converted() == 3 && result->report().path == InputPath::Rich);
+    auto html = result->html();
+    CHECK(html.starts_with("<h2>三、介质内部的磁化电流</h2><h3>1."));
+    CHECK(occurrences(html, "<li>") == 3 && occurrences(html, "<mi>L</mi>") == 1);
+    CHECK(html.contains("</ul><p>因此，<strong>只有与边界 <math "));
+    CHECK(html.contains("</math> 存在净连环") && html.contains("贡献。</strong></p><h3>2. 计算"));
+    CHECK(!html.contains("style=") && !html.contains("Arial"));
+    CHECK(result->inline_count()==2 && result->display_count()==1);
+}
+TEST(T46) {
+    auto bad = rich(resource(IDR_MAGNETIZATION),
+        R"(<p>单位检查</p><span data-math-source="x" data-math-display="block">\[x\]</span>)");
+    CHECK(!bad && bad.error().code == ConvertCode::SourceMismatch);
+    for (auto html : {"<p>$b$ $a$</p>", "<p>$a$</p>", "<p>$a$ $a$ $b$</p>",
+                      "<p>$a$ 额外正文 $b$</p>"})
+        CHECK(!rich("$a$ $b$",html));
+}
+TEST(T47) {
+    const auto plain = Converter{}.convert(resource(IDR_SAMPLE));
+    CHECK(plain && plain->report().path == InputPath::Markdown && plain->converted() == 6);
+    auto result = rich("没有公式","<p><strong>没有公式</strong></p>");
+    CHECK(!result && result.error().code == ConvertCode::NoMath);
+    CHECK(!rich("普通","<p>普通<script>\\(x\\)</script></p>"));
+}
+TEST(T48) {
+    constexpr auto full = R"(<p>🧲<strong>前面&amp;选区 $x$ &amp;lt;后面</strong>末尾</p>)";
+    auto result = rich("选区 $x$ &lt;", full,"选区 $x$ &amp;lt;");
+    CHECK(result && result->html().starts_with("<p><strong>选区 <math"));
+    CHECK(result->html().contains("&amp;lt;") && !result->html().contains("末尾"));
+    CHECK(!rich("amp;选区 $x$", full,"amp;选区 $x$"));
+    CHECK(!rich("$x$", "<span data-math-source='x'>$x$</span>", "$x$"));
+    CHECK(!rich("$x$", "<code>前 $x$ 后</code>", "$x$"));
+}
+TEST(T49) {
+    auto s = converted("前中后 $x$",R"(<b style="font-weight:normal"><span style="font-weight:700">前<i style="font-weight:400">中</i>后</span> $x$</b>)");
+    CHECK(s.contains("<strong>前</strong><em>中</em><strong>后</strong>"));
+    s = converted("前中后 $x$", R"html(<p style="color: white;background:#141414;font-size:16px"><sub>前</sub><span style="font-size:22px;color:rgb(255, 0, 0)">中</span><mark>后</mark> $x$</p>)html");
+    CHECK(s.contains("<sub>前</sub>") && s.contains("color:#ff0000"));
+    CHECK(s.contains("font-size:120%") && s.contains("background-color:#fff2a8"));
+    CHECK(!s.contains("#141414") && !s.contains("white"));
+}
+TEST(T50) {
+    auto s=converted("2. 标题 $x$", "<h3>2. 标题 $x$</h3>");
+    CHECK(s.starts_with("<h3>2. ") && !s.contains("<ol"));
+    s=converted("2. 甲\n3. 乙 $x$\n尾","<ol start='2'><li>甲</li><li>乙 $x$</li></ol><p>尾</p>");
+    CHECK(s.starts_with("<ol start=\"2\">") && s.ends_with("</ol><p>尾</p>"));
+    s=converted("引用 $x$", "<blockquote><p><u>引用</u> $x$</p></blockquote>");
+    CHECK(s.starts_with("<blockquote><p><u>引用</u>"));
+}
+TEST(T51) {
+    const auto s = converted("条件 $P(A|B)$ $x$", R"(<table><tr><th>条件</th><td>$P(A|B)$</td></tr><tr><td colspan="2"><code>$x$</code></td></tr></table>)");
+    CHECK(s.contains("<tbody>") && occurrences(s,"<math ") == 1);
+    CHECK(s.contains("∣") && s.contains("<td colspan=\"2\"><code>$x$</code></td>"));
+    CHECK(!rich("x","<table><tr><td rowspan='oops'>x</td></tr></table>"));
+}
+
+TEST(T52) {
+    const auto result = rich("能量 E=mc²。", R"(<p>能量 <span data-math-source="E=mc^2">E=mc²</span>。</p>)");
+    CHECK(result && result->converted()==1 && result->html().contains("<msup>"));
+    CHECK(!rich("E=mc²","<p>E=mc²</p>"));
+    CHECK(!rich("x","<span data-math-source='x' hidden>x</span>"));
+    CHECK(!rich("x","<span data-math-source='x' data-math-source='y'>x</span>"));
+}
+TEST(T53) {
+    constexpr auto dual = R"(<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">x</span></span>)"sv;
+    auto result=rich("xx $z$",std::string(dual)+std::string(dual)+" $z$");
+    CHECK(result && result->converted()==1 && result->report().preserved==2);
+    CHECK(occurrences(result->html(),"<mi>x</mi>")==2);
+    CHECK(!result->html().contains("annotation") && !result->html().contains("katex"));
+    CHECK(!rich("x",dual,"<span class=\"katex-html\" aria-hidden=\"true\">x</span>"));
+}
+TEST(T54) {
+    const auto r = rich("x 和 $y$", "<strong><math><mi>x</mi></math> 和 $y$</strong>");
+    CHECK(r && r->converted()==1 && r->report().preserved==1);
+    CHECK(r->html().contains("</math> 和 <math") && r->html().ends_with("</strong></p>"));
+    auto native = rich("x","<math><mi>x</mi></math>");
+    CHECK(!native && native.error().code==ConvertCode::AlreadyStructured);
+    CHECK(!rich("x $y$","<math><mfrac><mi>x</mi></mfrac></math> $y$"));
+    CHECK(!rich("x $y$","<math><mi href='javascript:bad'>x</mi></math> $y$"));
+}
+TEST(T55) {
+    for (auto h : {R"(<span data-math-source="a">\(b\)</span>)",
+                   R"(<span data-math-source="b" data-math-display="block">\(b\)</span>)",
+                   R"(<span data-math-source="a"><math><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math></span>)"})
+        CHECK(!rich("\\(b\\)",h));
+    CHECK(!rich("xy", "<span data-math-source='x'>x</span>"));
+}
+TEST(T56) {
+    const auto s=converted("代码 $a$ 和 $b$","<p>代码 <code>$a$</code> 和 <span onclick='bad()'>$b$</span></p>");
+    CHECK(occurrences(s,"<math ")==1 && s.contains("<code>$a$</code>") && !s.contains("onclick"));
+    CHECK(!rich("a $y$","<svg><text>a</text></svg> $y$"));
+    CHECK(!rich("a $y$","<script>a</script> $y$"));
+}
+TEST(T57) {
+    const auto r = Converter{}.convert("前 $x$ $\\badx$ \\(\\badx\\) 后 $y$");
+    CHECK(r && r->converted()==2 && r->report().literal==2);
+    CHECK(r->html().contains(R"($\badx$ \(\badx\))"));
+    auto h = rich("错 $x$", R"(<b><span data-math-source="\unavailable">错</span> $x$</b>)");
+    CHECK(h && h->report().literal==1 && h->converted()==1);
+    CHECK(h->html().contains(R"(<strong>\unavailable <math)"));
+    std::string batch;
+    for (int i = 0; i < 19; ++i) batch += "$a$ ";
+    auto many = Converter{}.convert(batch + "$\\unavailable$");
+    CHECK(many && many->converted()==19 && many->report().literal==1);
+}
+TEST(T58) {
+    for (auto s : {R"(\(\nonsense\))", R"($x$ \(\nonsense\) \[incomplete)",
+                   R"($x$ \(\nonsense\) \(\includegraphics{z}\))",
+                   R"($x$ \(\nonsense\) \(\gdef\a{\a}\a\))"})
+        CHECK(!Converter{}.convert(s));
+    CHECK(!rich("x $\\oops$", "<math><mi>x</mi></math> $\\oops$"));
+    auto escaped = Converter{}.convert(R"($a$ \(\bad<script>&\))");
+    CHECK(escaped && escaped->html().contains("&lt;script&gt;&amp;"));
+}
+TEST(T59) {
+    const auto r = rich("说明 $x$", "<custom-block>说明 $x$</custom-block>");
+    CHECK(r && r->report().path==InputPath::Reflow && r->converted()==1);
+    CHECK(!rich("说明 $x$", "<custom-block>说明 $y$</custom-block>"));
+    CHECK(!rich("x $y$", "<custom-block><math><mi>x</mi></math> $y$</custom-block>"));
+    CHECK(!rich("x $y$", "<custom-block><span data-math-source='x'>x</span> $y$</custom-block>"));
+    CHECK(!rich("$x$ $y$", "<custom-block><code>$x$</code> $y$</custom-block>"));
+}
+
+TEST(T61) {
+    for (auto env : {"aligned","align","align*"}) {
+        const auto s = math("\\[\\begin{"s + env + "}long&=1\\\\&=\\frac{a}{b}\\\\z&=3\\end{" + env + "}\\]");
+        CHECK(occurrences(s,"<math ")==1 && occurrences(s,"<mtr>")==3);
+        CHECK(occurrences(s,"<maligngroup/>")==3 && occurrences(s,"<mo>=</mo>")==3);
+        CHECK(s.contains("<mfrac>") && !s.contains("mtr-glue") && !s.contains("class="));
+    }
+}
+TEST(T62) {
+    for (auto env : {"matrix","pmatrix","bmatrix"}) {
+        auto s=math("\\[\\begin{"s + env + "}1&&3\\\\&5&6\\\\7&8&\\end{" + env + "}\\]");
+        CHECK(occurrences(s, "<mtr>")==3 && occurrences(s,"<mtd>")==9);
+        CHECK(!s.contains("maligngroup"));
+        const std::array<View,9> values{"1","","3","","5","6","7","8",""};
+        auto pos = s.find("<mtd>");
+        for (auto value : values) {
+            CHECK(pos!=s.npos);
+            auto cell=View(s).substr(pos,s.find("</mtd>",pos)-pos);
+            if (value.empty()) CHECK(!cell.contains("<mn>"));
+            else CHECK(cell.contains("<mn>"s + std::string(value) + "</mn>"));
+            pos=s.find("<mtd>",pos+5);
+        }
+        if (env == "pmatrix"sv) CHECK(s.contains("stretchy=\"true\">("));
+    }
+}
+TEST(T63) {
+    const auto s=math(R"(\[\begin{cases}x^2 & x>0\\0&x=0\\-x&\text{否则}\end{cases}\])");
+    CHECK(occurrences(s,"<mtr>")==3 && occurrences(s,"<maligngroup/>")==3);
+    CHECK(s.contains("stretchy=\"true\">{") && !s.contains(">}</mo>"));
+    CHECK(s.find("<msup>") < s.find("&gt;") && s.find("&gt;") < s.find("<mo>=</mo>"));
+    CHECK(s.find("<mo>=</mo>") < s.find("否则"));
+}
+TEST(T64) {
+    const auto s=math(R"(\[\begin{gathered}a=1\\x=\sqrt{\frac{a}{b}}\end{gathered}\])");
+    CHECK(occurrences(s,"<mtr>")==2 && s.contains("<msqrt>") && s.contains("<mfrac>"));
+    const auto limits=math(R"(\[\int_0^1\vec{F}\cdot d\boldsymbol S\])");
+    CHECK(limits.contains("<msubsup>") && limits.contains("<mover") && limits.contains("bold-italic"));
+}
+TEST(T65) {
+    auto s=math(R"(\[\begin{aligned}A&=\begin{bmatrix}1&2\\3&4\end{bmatrix}\\B&=x\end{aligned}\])");
+    CHECK(occurrences(s,"<mtable ")==2 && occurrences(s,"<mtd>")==8);
+    CHECK(occurrences(s,"<math ")==1 && !s.contains("maligngroup"));
+    auto t=math(R"(\[\begin{aligned}a&=1 & b&=2\\c&=3&d&=4\end{aligned}\])");
+    CHECK(occurrences(t,"<mtd>")==8 && !t.contains("maligngroup"));
+}
+TEST(T66) {
+    const engine::Context c{{},engine::Clock::time_point::max()};
+    const auto m=math("$x$");
+    for (auto bad : {"<span style='display:none'>x</span>","<li>lost</li>",
+         "<span style='color:#00FF00;background:url(bad)'>x</span>",
+         "<span style='font-size:999%'>x</span>","<maligngroup/>",
+         "<table><tr><td onclick='x'>y</td></tr></table>"})
+        CHECK(!validate_fragment({m+bad,1,0},c));
+    CHECK(!validate_fragment({m,2,0},c));
+    CHECK(!validate_fragment({m+"<a href='javascript:bad'>label</a>",1,0},c));
+    auto url = converted("参考 $x$", R"(<a href="https://example.org/path?a=1&amp;b=2">参考</a> $x$)");
+    CHECK(url.contains("https://example.org/path?a=1&amp;b=2"));
+    auto neutral = converted("参考 $x$", R"(<a href="file:///private">参考</a> $x$)");
+    CHECK(!neutral.contains("href=") && neutral.contains("参考"));
+}
+TEST(T67) {
+    auto over = "<span data-math-source='"s+std::string(30001,'a')+"'>x</span>";
+    auto overflow = rich("x",over);
+    CHECK(!overflow && overflow.error().code==ConvertCode::LimitExceeded);
+    auto one=rich("x y","<span data-math-source='x'>x</span> <math><mi>y</mi></math>",{},
+                  {.max_formulas=1});
+    CHECK(!one && one.error().code==ConvertCode::LimitExceeded);
+    auto many = rich("x","<span data-math-source='x'>x</span>",{}, {.max_output_bytes=20});
+    CHECK(!many && many.error().code == ConvertCode::LimitExceeded);
+    auto r=rich("x","<span data-math-source='\\includegraphics{bad}'>x</span>");
+    CHECK(!r && r.error().code==ConvertCode::ForbiddenCommand);
+}
+} // namespace

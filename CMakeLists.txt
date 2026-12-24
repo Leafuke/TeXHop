@@ -1,0 +1,93 @@
+cmake_minimum_required(VERSION 4.4)
+project(TeXHop VERSION 0.3.0 LANGUAGES C CXX RC)
+include(CTest)
+option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
+
+if(NOT WIN32 OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR
+   CMAKE_CXX_COMPILER_VERSION VERSION_LESS "19.52.37029" OR
+   NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT MSVC_CXX_ARCHITECTURE_ID STREQUAL "x64")
+    message(FATAL_ERROR "TeXHop requires Windows x64 and MSVC 14.52 (cl 19.52.37029 or newer)")
+endif()
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+include(cmake/Dependencies.cmake)
+
+function(texhop_target name)
+    set_target_properties(${name} PROPERTIES CXX_EXTENSIONS OFF CXX_STANDARD_REQUIRED ON)
+    if(CMAKE_VERSION VERSION_LESS "4.5.1")
+        # Older CMake maps CXX_STANDARD 23 to the rolling preview mode on MSVC.
+        target_compile_options(${name} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/std:c++23>")
+    else()
+        set_property(TARGET ${name} PROPERTY CXX_STANDARD 23)
+    endif()
+    target_compile_definitions(${name} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
+                               _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    target_compile_options(${name} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/utf-8;/permissive-;/Zc:__cplusplus;/Gy;/Gw>")
+    target_include_directories(${name} PRIVATE src resources tests)
+    target_include_directories(${name} SYSTEM PRIVATE third_party/wil/include)
+    get_target_property(kind ${name} TYPE)
+    if(kind STREQUAL "EXECUTABLE")
+        target_link_options(${name} PRIVATE /STACK:8388608 "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/scripts.rc")
+    endif()
+endfunction()
+
+set(scripts_path "${CMAKE_CURRENT_SOURCE_DIR}")
+set(resource_hashes "")
+foreach(item IN ITEMS third_party/js/katex.min.js third_party/js/markdown-it.umd.min.js
+                      third_party/js/cdn.umd.js third_party/js/parse5.min.js
+                      scripts/math-rules.js scripts/office-math.js scripts/rich-input.js scripts/convert.js)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scripts_path}/${item}")
+    file(SHA256 "${scripts_path}/${item}" digest)
+    string(APPEND resource_hashes "${digest} ")
+endforeach()
+configure_file(resources/scripts.rc.in scripts.rc @ONLY)
+
+add_library(texhop_core STATIC
+    src/core/converter.cpp src/core/unicode.cpp src/core/resource.cpp
+    src/core/validate.cpp src/engine/quickjs_engine.cpp
+    src/core/cf_html.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
+texhop_target(texhop_core)
+target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
+
+add_library(texhop_windows STATIC src/win32/clipboard.cpp src/app/worker.cpp src/app/preferences.cpp)
+texhop_target(texhop_windows)
+target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
+
+add_executable(TeXHop WIN32 src/app/tray.cpp src/app/feedback.cpp src/app/settings.cpp resources/app.rc resources/app.manifest)
+texhop_target(TeXHop)
+target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl32 comdlg32)
+target_include_directories(TeXHop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+
+if(BUILD_TESTING)
+    add_executable(texhop_tests tests/main.cpp tests/unit/converter.cpp
+        tests/unit/clipboard.cpp tests/unit/scheduler.cpp tests/unit/worker.cpp tests/unit/automatic.cpp tests/unit/preferences.cpp tests/unit/rich.cpp tests/fixtures.rc)
+    texhop_target(texhop_tests)
+    target_link_libraries(texhop_tests PRIVATE texhop_windows)
+    foreach(id B01 B02 B03 T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15
+               T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36 T37 T38 T39 T40 T41 T42 T43 T44
+               T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T57 T58 T59 T60 T61 T62 T63 T64 T65
+               T66 T67 T68)
+        add_test(NAME ${id} COMMAND texhop_tests ${id})
+        set_tests_properties(${id} PROPERTIES TIMEOUT 60)
+    endforeach()
+    add_executable(texhop_bench tests/bench.cpp tests/fixtures.rc)
+    texhop_target(texhop_bench)
+    target_link_libraries(texhop_bench PRIVATE texhop_windows psapi)
+endif()
+
+if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
+    add_executable(texhop_settings_test tests/integration/settings_test.cpp src/app/settings.cpp
+        resources/app.rc resources/app.manifest)
+    texhop_target(texhop_settings_test)
+    target_include_directories(texhop_settings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(texhop_settings_test PRIVATE texhop_windows comctl32 comdlg32 gdi32)
+    foreach(tool IN ITEMS office_probe isolated_test selection_test live_test)
+        add_executable(texhop_${tool} "tests/integration/${tool}.cpp" tests/fixtures.rc)
+        texhop_target(texhop_${tool})
+        target_link_libraries(texhop_${tool} PRIVATE texhop_windows user32)
+    endforeach()
+endif()
+
+install(TARGETS TeXHop RUNTIME DESTINATION .)
+install(FILES README.md THIRD_PARTY_NOTICES.md CHANGELOG.md DESTINATION .)

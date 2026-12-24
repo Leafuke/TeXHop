@@ -1,0 +1,1 @@
+globalThis.echo = value => value;
