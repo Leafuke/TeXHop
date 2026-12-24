@@ -267,4 +267,25 @@ TEST(T68) {
     CHECK(p.port.body_reads==reads && p.port.empties==1);
     CHECK(p.run(Mode::Restore).commit.error==Error::Stale);
 }
+
+TEST(T71) {
+    Pipeline p;
+    for (auto mode : {Mode::Manual,Mode::Once,Mode::Auto}) {
+        p.port.replace(L"$x$ −x");
+        p.port.at(F::Html) = encode_cf_html("<p>$x$ <span data-math-source='x'>−x</span></p>").value();
+        const auto before = p.port.contents;
+        const auto r=p.run(mode);
+        CHECK(r.conversion_error && r.conversion_error->conflict==Conflict::Sign);
+        CHECK(r.commit.state==State::Unchanged && p.port.empties==0 && p.port.contents==before);
+    }
+    std::wstring text;
+    for(int i=0;i<19;++i) text+=L"$a$ ";
+    p.port.replace(text+L"$\\bad$");
+    const auto before=p.port.contents;
+    auto r=p.run();
+    CHECK(r.formulas==19 && r.conversion.literal==1 && r.conversion.first_issue);
+    CHECK(r.conversion.first_issue->formula_number==20);
+    CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==before);
+}
+
 } // namespace

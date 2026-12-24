@@ -160,6 +160,21 @@ ConvertCode parse_code(std::string_view name) noexcept {
     if (name == "LimitExceeded") return ConvertCode::LimitExceeded;
     return ConvertCode::EngineError;
 }
+ConvertReason reason_from(const Value& result) {
+    ConvertReason reason{parse_code(result.property("code").string(64)),
+        result.property("inputByte").number(), result.property("formulaNumber").number()};
+    const auto kind = result.property("conflict");
+    if (!JS_IsUndefined(kind.get())) {
+        const auto label = kind.string(32);
+        if (reason.code != ConvertCode::SourceMismatch) throw JsFailure{ConvertCode::InvalidStructure};
+        if (label == "Exponent") reason.conflict = Conflict::Exponent;
+        else if (label == "Subscript") reason.conflict = Conflict::Subscript;
+        else if (label == "Sign") reason.conflict = Conflict::Sign;
+        else if (label == "Value") reason.conflict = Conflict::Value;
+        else throw JsFailure{ConvertCode::InvalidStructure};
+    }
+    return reason;
+}
 } // namespace
 
 std::expected<Output, ConvertReason> render(std::string_view markdown, const Limits& limits,
@@ -208,8 +223,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     if (!JS_IsObject(result.get())) throw JsFailure{ConvertCode::EngineError};
     const auto code = result.property("code");
     if (!JS_IsUndefined(code.get())) {
-        return std::unexpected(ConvertReason{parse_code(code.string(64)),
-            result.property("inputByte").number(), result.property("formulaNumber").number()});
+        return std::unexpected(reason_from(result));
     }
     const auto inlines = result.property("inlineCount").number();
     const auto displays = result.property("displayCount").number();
@@ -219,8 +233,17 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     const auto total = result.property("total").number();
     if (!inlines || !displays || !preserved || !literal || !route || *route > 2 ||
         !total || *total != *inlines + *displays + *literal) throw JsFailure{ConvertCode::InvalidStructure};
+    std::optional<ConvertReason> issue;
+    if (*literal) {
+        const auto first = result.property("firstIssue");
+        if (!JS_IsObject(first.get())) throw JsFailure{ConvertCode::InvalidStructure};
+        issue = reason_from(first);
+        if (issue->code != ConvertCode::ParseFailed ||
+            (issue->formula_number && (*issue->formula_number == 0 || *issue->formula_number > *total)))
+            throw JsFailure{ConvertCode::InvalidStructure};
+    }
     return Output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
-        {*preserved, *literal, static_cast<InputPath>(*route)}};
+        {*preserved, *literal, static_cast<InputPath>(*route), issue}};
 } catch (JsFailure why) {
     return std::unexpected(ConvertReason{control.interruption().value_or(why.code), {}, {}});
 }

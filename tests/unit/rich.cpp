@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <tuple>
 
 namespace {
 using namespace texhop;
@@ -235,4 +236,33 @@ TEST(T67) {
     auto r=rich("x","<span data-math-source='\\includegraphics{bad}'>x</span>");
     CHECK(!r && r.error().code==ConvertCode::ForbiddenCommand);
 }
+
+TEST(T69) {
+    for (auto [visible, right, wrong, kind] : {
+        std::tuple{"E=mc²","E=mc^{2}","E=mc^3",Conflict::Exponent},
+        std::tuple{"x₁","x_1","x_2",Conflict::Subscript},
+        std::tuple{"−x","-x","x",Conflict::Sign},
+        std::tuple{"πr²","\\pi r^2","\\pi r^3",Conflict::Exponent}}) {
+        auto make = [&](View source) {
+            return rich("$a$ "s+visible,"$a$ <span data-math-source='"s+std::string(source)+"'>"+visible+"</span>");
+        };
+        auto ok = make(right);
+        CHECK(ok && ok->converted()==2);
+        auto bad = make(wrong);
+        CHECK(!bad && bad.error().code==ConvertCode::SourceMismatch);
+        CHECK(bad.error().conflict==kind && bad.error().formula_number==2);
+    }
+    CHECK(!rich("x2","<span data-math-source='x^2'>x2</span>"));
+    CHECK(rich("x2","<span data-math-source='x^2'>x<sup>2</sup></span>"));
+    CHECK(!rich("x² x³","<span data-math-source='x^2'>x²</span> <span data-math-source='x^2'>x³</span>"));
+}
+TEST(T70) {
+    auto r = rich("x $y$ $\\bad$ $\\oops$","<math><mi>x</mi></math> $y$ $\\bad$ $\\oops$");
+    CHECK(r && r->converted()==1 && r->report().preserved==1 && r->report().literal==2);
+    const auto& first = r->report().first_issue;
+    CHECK(first && first->code==ConvertCode::ParseFailed && first->formula_number==3);
+    CHECK(!rich("x2 $a$", "<math><semantics><msup><mi>x</mi><mn>2</mn></msup>"
+        "<annotation encoding='application/x-tex'>x^3</annotation></semantics></math> $a$"));
+}
+
 } // namespace

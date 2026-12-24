@@ -25,16 +25,19 @@ enum class ConvertCode {
     ForbiddenCommand, InvalidStructure, LimitExceeded, Cancelled, EngineError,
     AlreadyStructured, SourceMismatch, UnsupportedRich
 };
+enum class Conflict { None, Sign, Exponent, Subscript, Value };
 struct ConvertReason {
     ConvertCode code;
     std::optional<std::size_t> input_byte;
     std::optional<std::size_t> formula_number;
+    Conflict conflict{};
 };
 
 enum class InputPath { Markdown, Rich, Reflow };
 struct ConversionReport {
     std::size_t preserved{}, literal{}; // Existing MathML and unrenderable source, respectively.
     InputPath path{InputPath::Markdown};
+    std::optional<ConvertReason> first_issue{};
 };
 class RenderedFragment {
     friend class Converter;

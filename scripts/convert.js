@@ -156,6 +156,9 @@
         if (cache.size < 64 && token.content.length <= 1024 && markup.length <= 8192)
           cache.set(token.content, markup);
       }
+      if (token.evidence)
+        globalThis.verifyRichFormula(token,markup,entry.location,
+          () => renderFormula(this.doc,token,entry.location));
       this.append(markup, entry.location);
       if (display) ++this.displayCount;
       else ++this.inlineCount;
@@ -243,7 +246,8 @@
       if (this.inlineCount + this.displayCount === this.preserved && (!this.doc.dual || this.literal))
         throw this.firstFailure || new Rejection("AlreadyStructured");
       return { html: this.parts.join(""), inlineCount: this.inlineCount, displayCount: this.displayCount,
-               preserved: this.preserved, literal: this.literal, total, route: this.doc.route || 0 };
+               preserved: this.preserved, literal: this.literal, total, route: this.doc.route || 0,
+               firstIssue: this.firstFailure?.reason };
     }
   }
 

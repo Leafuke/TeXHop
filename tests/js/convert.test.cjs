@@ -360,3 +360,30 @@ test("T61–T65. Preserve alignment point, matrix holes and cases semantics", ()
   assert.equal(parts[4].match(/<mtr>/g).length,2);
   assert.equal(parts[5].match(/<mtable /g).length,2);
 });
+
+test("T69. Visible symbols, script positions and occurrence-specific conflicts", () => {
+  const atom=(v,t)=>'<span data-math-source="'+t+'">'+v+'</span>';
+  for(const [v,t] of [["E=mc²","E=mc^2"],["E=mc²","E=mc^{2}"],["−x","-x"],
+                      ["πr²","\\pi r^2"],["x₁","x_1"],["a⁻¹","a^{-1}"]]) {
+    assert.equal(selected(v,atom(v,t)).inlineCount,1,v);
+  }
+  for(const [v,t,kind] of [["E=mc²","E=mc^3","Exponent"],["x₁","x_2","Subscript"],
+      ["−x","x","Sign"],["πr²","\\pi r^3","Exponent"],["x2","x^2","Exponent"],
+      ["a+b","a-b","Sign"],["x²","x_2","Subscript"]]) {
+    const r=selected("$a$ "+v,"<p>$a$ "+atom(v,t)+"</p>");
+    assert.equal(r.code,"SourceMismatch",v);
+    assert.equal(r.formulaNumber,2);
+    assert.equal(r.conflict,kind);
+  }
+  const cached=selected("x² x³",atom("x²","x^2")+atom("x³","x^2"));
+  assert.equal(cached.formulaNumber,2);
+  const bad=selected("x2 $y$",'<math><semantics><msup><mi>x</mi><mn>2</mn></msup><annotation encoding="application/x-tex">x^3</annotation></semantics></math> $y$');
+  assert.equal(bad.code,"SourceMismatch");
+  assert.equal(selected("示意",atom("示意","\\frac{a}{b}")).code,"UnsupportedRich");
+});
+test("T70. Diagnostics count preserved and failed expressions",()=>{
+  const r=selected("x $y$ $\\bad$ $\\oops$","<math><mi>x</mi></math> $y$ $\\bad$ $\\oops$");
+  assert.equal(r.firstIssue.code,"ParseFailed");
+  assert.equal(r.firstIssue.formulaNumber,3);
+  assert.equal(r.literal,2);
+});

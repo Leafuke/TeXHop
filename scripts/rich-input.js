@@ -193,6 +193,85 @@
     return {tex:s};
   }
 
+
+  // Compare representation, never algebraic equivalence. Keep script runs
+  // delimited: x2, x², x₂ and x²³ cannot collapse to the same text.
+  const scripts = [
+    ["^", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ", "0123456789+-=()ni"],
+    ["_", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ", "0123456789+-=()aehijklmnoprstuvx"]
+  ];
+  const symbolText = s => folded(s).replace(/\u2212/g,"-").replace(/[\u2061\u2062]/g,"");
+  function scriptRun(key,s) { return key + "\x01" + s + "\x02"; }
+  function visualShape(s) {
+    let result = symbolText(s);
+    for (const [key,from,to] of scripts)
+      result = result.replace(new RegExp("["+from+"]+","gu"),
+        value => scriptRun(key,Array.from(value,c=>to[from.indexOf(c)]).join("")));
+    return result;
+  }
+  function markupShape(html) {
+    // The writer only calls this on its own serialized Presentation MathML.
+    const math = TeXHopHTML.parseFragment(html).childNodes[0];
+    function visit(node,depth) {
+      if (depth > 128) limit();
+      if (node.nodeName === "#text") return symbolText(node.value);
+      const values = node.childNodes.map(n => visit(n,depth+1));
+      switch (node.tagName) {
+        case "msup": return values[0] + scriptRun("^",values[1]);
+        case "msub": return values[0] + scriptRun("_",values[1]);
+        case "msubsup": return values[0] + scriptRun("_",values[1]) + scriptRun("^",values[2]);
+        case "math": case "mrow": case "mstyle": case "mi": case "mo":
+        case "mn": case "mtext": case "mspace": return values.join("");
+        default: return "\x03" + node.tagName + "\x01" + values.join("\x04") + "\x02";
+      }
+    }
+    return visit(math,0);
+  }
+
+  function conflict(number, kind) {
+    const error = new Rejection("SourceMismatch", undefined, number);
+    error.reason.conflict = kind;
+    throw error;
+  }
+  function compareShape(a,b,number) {
+    if (a === b) return;
+    let i=0;
+    while (i<a.length && i<b.length && a[i]===b[i]) ++i;
+    if ("+-".includes(a[i] || " ") || "+-".includes(b[i] || " ")) conflict(number,"Sign");
+    const scope = [];
+    for (let j=0;j<i;j++) {
+      if (a[j]==="\x01") scope.push(a[j-1]);
+      if (a[j]==="\x02") scope.pop();
+    }
+    if (scope.at(-1)==="_" || a[i]==="_" || b[i]==="_") conflict(number,"Subscript");
+    if (scope.at(-1)==="^" || a[i]==="^" || b[i]==="^") conflict(number,"Exponent");
+    conflict(number, "Value");
+  }
+  globalThis.verifyRichFormula = function(t, markup, location, render) {
+    if (!t.evidence) return;
+    const number = location.number;
+    const shape = markupShape(markup);
+    if (t.native) {
+      // A native tree is authoritative only when it agrees with its TeX.
+      if (t.evidence.source) {
+        let expected;
+        try { expected = render(); }
+        catch(e) {
+          if (!(e instanceof Rejection) || e.reason.code !== "ParseFailed") throw e;
+          throw new Rejection("UnsupportedRich",undefined,number);
+        }
+        compareShape(shape,markupShape(expected),number);
+      }
+      if (!t.evidence.dual) return;
+      // KaTeX's accessibility and visual copies may flatten superscripts.
+      // Their independent structured sources were checked immediately above.
+      if (t.evidence.source && (shape.includes("\x03") ||
+          symbolText(t.visible)===symbolText(t.evidence.flat))) return;
+    }
+    if (shape.includes("\x03")) throw new Rejection("UnsupportedRich",undefined,number);
+    compareShape(shape,t.evidence.visible,number);
+  };
+
   function atom(el, doc, getText) {
     let explicit = attr(el, "data-math-source");
     let display;
@@ -246,16 +325,20 @@
     }
     const content = source?.tex || visible;
     if (!content || (!visible.trim() && !explicit)) fail();
-    // Plain identifiers, numbers or simple equations that disagree are not
-    // alternative renderings. A fraction or superscript need not look like TeX.
-    if (source && /^[a-zA-Z0-9+=-]+$/.test(folded(content))) {
-      for (const equivalent of [printed.tex, native ? getTextInsideMath(el) : ""]) {
-        const v = folded(equivalent);
-        if (/^[a-zA-Z0-9+=-]+$/.test(v) && v !== folded(content)) mismatch();
-      }
-    }
+    let evidence;
     if (native && visual !== undefined) doc.dual = true;
-    return { content, native, display, visible, defaultDisplay:el.tagName === "div",
+    if (native || (visible.trim() && !printed.wrapped && normalize(visible)!==content)) {
+      const styled = n => {
+        if (n.nodeName === "#text") return visualShape(n.value);
+        if (n.tagName === "annotation") return "";
+        const body=(n.childNodes || []).map(styled).join("");
+        return n.tagName === "sup" ? scriptRun("^",body) :
+               n.tagName === "sub" ? scriptRun("_",body) : body;
+      };
+      evidence={source:!!source,dual:visual!==undefined,flat:native ? getTextInsideMath(el) : "",
+                visible:visual!==undefined ? visualShape(visual) : styled(el)};
+    }
+    return { content, native, display, visible, evidence, defaultDisplay:el.tagName === "div",
              literal:printed.wrapped ? visible : literal };
 
     function getTextInsideMath(n) {
@@ -479,8 +562,16 @@
         if (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end || loc.startOffset < last)
           fail();
         last = loc.endOffset;
-        const t = atom(n,doc,getText);
-        seen.formula(t);
+        let t;
+        const number=doc.formulas.length+1;
+        try {
+          t = atom(n,doc,getText);
+          seen.formula(t);
+          if (t.evidence) seen.canReflow=false;
+        } catch (e) {
+          if (e instanceof Rejection && e.reason.code==="SourceMismatch") conflict(number,"Value");
+          throw e;
+        }
         addEquation(t,styleFor(n,s,css));
         return;
       }

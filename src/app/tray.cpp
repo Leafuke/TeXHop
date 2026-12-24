@@ -33,7 +33,11 @@ std::wstring describe(const Report& result) {
             which = L"第 " + std::to_wstring(*error.formula_number) + L" 个公式";
         switch (error.code) {
         case ConvertCode::AlreadyStructured: return L"已有数学结构 · 无需重复转换";
-        case ConvertCode::SourceMismatch: return L"已跳过 · 选区与纯文本内容不一致";
+        case ConvertCode::SourceMismatch:
+            if (error.conflict == Conflict::Sign) return L"已跳过 · " + which + L"正负号不一致";
+            if (error.conflict == Conflict::Exponent) return L"已跳过 · " + which + L"上标不一致";
+            if (error.conflict == Conflict::Subscript) return L"已跳过 · " + which + L"下标不一致";
+            return L"已跳过 · " + which + L"选区与原文不一致";
         case ConvertCode::UnsupportedRich: return L"已跳过 · 无法完整保留选区内容";
         case ConvertCode::NoMath: return L"已跳过 · 未发现可转换的公式";
         case ConvertCode::AmbiguousTable: return L"已跳过 · 表格分栏有歧义，请检查竖线或多余的列";

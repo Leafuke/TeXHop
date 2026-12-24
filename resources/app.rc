@@ -11,8 +11,8 @@ IDI_TEXHOP_WARNING ICON "warning.ico"
 IDR_NOTICES RCDATA "docs/user/THIRD_PARTY_NOTICES.md"
 
 1 VERSIONINFO
-FILEVERSION 0,3,0,0
-PRODUCTVERSION 0,3,0,0
+FILEVERSION 0,3,1,0
+PRODUCTVERSION 0,3,1,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -23,11 +23,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", "TeXHop 随式贴"
-            VALUE "FileVersion", "0.3.0"
+            VALUE "FileVersion", "0.3.1"
             VALUE "LegalCopyright", TEXHOP_COPYRIGHT
             VALUE "OriginalFilename", "TeXHop.exe"
             VALUE "ProductName", "TeXHop"
-            VALUE "ProductVersion", "0.3.0"
+            VALUE "ProductVersion", "0.3.1"
         END
     END
     BLOCK "VarFileInfo"
@@ -42,7 +42,7 @@ CAPTION "关于随式贴"
 FONT 9, "Microsoft YaHei UI"
 BEGIN
     ICON IDI_HOP, -1, 12, 12, 22, 22
-    LTEXT "TeXHop   随式贴     0.3.0   ·   Windows x64", -1, 43, 11, 294, 13
+    LTEXT "TeXHop   随式贴     0.3.1   ·   Windows x64", -1, 43, 11, 294, 13
     LTEXT "启用自动转换后，复制带公式的文字，再在正文按 Ctrl+V。", -1, 43, 26, 300, 13
     LTEXT "本地处理，不保存历史。公式能否编辑取决于目标应用及粘贴选项。", -1, 12, 48, 332, 13
     LTEXT "第三方组件与许可", -1, 12, 67, 330, 12
@@ -61,7 +61,7 @@ BEGIN
     CONTROL "快捷键(&K)", IDC_KEYS, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE, 12, 57, 78, 20
     ICON IDI_HOP, -1, 14, 152, 20, 20
     LTEXT "TeXHop", -1, 14, 176, 76, 12
-    LTEXT "v0.3.0", -1, 14, 188, 72, 11
+    LTEXT "v0.3.1", -1, 14, 188, 72, 11
     CONTROL "", -1, "Static", SS_ETCHEDVERT, 99, 12, 1, 185
 
     AUTOCHECKBOX "启用自动转换(&T)", IDC_AUTO, 113, 13, 241, 14, WS_GROUP | WS_TABSTOP
