@@ -265,4 +265,30 @@ TEST(T70) {
         "<annotation encoding='application/x-tex'>x^3</annotation></semantics></math> $a$"));
 }
 
+
+TEST(T79) {
+    constexpr auto clip="<li>乙 $b$<ol start='8'><li>小项 $z$</li></ol></li><li>丙</li>";
+    const auto html="<ol start='4'><li>甲</li>"s+clip+"</ol>";
+    auto r=rich("5.乙 $b$ 8.小项 $z$ 6.丙",html,clip);
+    CHECK(r && r->converted()==2 && r->html().starts_with("<ol start=\"5\">"));
+    CHECK(r->html().contains("<ol start=\"8\">") && !r->html().contains("甲"));
+    auto jump=rich("乙 $a$", "<ol><li value='10'>甲</li><li>乙 $a$</li></ol>","乙 $a$");
+    CHECK(jump && jump->html().starts_with("<ol start=\"11\">"));
+    CHECK(!rich("x $a$","<ol reversed><li>x $a$</li></ol>"));
+}
+TEST(T80) {
+    const auto s=converted("标题 前 $a$，后。 引用 $b$ C D",
+        "<h2 style='margin-top:14px'>标题</h2><p style='margin-bottom:6pt'>前 $a$，后。</p>"
+        "<blockquote>引用 $b$</blockquote><hr><table><colgroup><col></colgroup>"
+        "<tr><td colspan='2'><p>C</p><p>D</p></td></tr></table>");
+    CHECK(s.contains("<h2 style=\"margin-top:8pt\">标题</h2><p style=\"margin-bottom:4pt\">前 <math "));
+    CHECK(s.contains("</math>，后。</p><blockquote>") && s.contains("</blockquote><hr /><table>"));
+    CHECK(s.contains("<td colspan=\"2\">C<br />D</td>"));
+    const auto m=math("$x$");
+    const engine::Context c{{},engine::Clock::time_point::max()};
+    for (auto bad:{"<h1 style='margin-top:100pt'>x</h1>","<p style='margin-top:4pt;background:url(x)'>x</p>",
+                  "<ol start='-2'><li>x</li></ol>","<ol><li value='bad'>x</li></ol>"})
+        CHECK(!validate_fragment({m+bad,1,0},c));
+}
+
 } // namespace

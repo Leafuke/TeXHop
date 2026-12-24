@@ -402,3 +402,22 @@ test("T72. KaTeX selection with Unicode script and independently converted text"
   assert.equal(selected("x² $y$",m).total,2);
   assert.equal(selected("x³ $y$",m).code,"SourceMismatch");
 });
+
+test("T79. Partial lists retain their actual start and nested counters",()=>{
+  const clip="<li>乙 $b$</li><li>丙 $c$</li>";
+  const list="<ol><li>甲 $a$</li>"+clip+"</ol>";
+  assert.match(selected("2. 乙 $b$ 3. 丙 $c$",list,clip).html,/^<ol start="2">/);
+  assert.match(selected("乙 $b$ 丙 $c$",list,"乙 $b$</li><li>丙 $c$").html,/^<ol start="2">/);
+  const sub="<li>乙 $b$<ol start='8'><li>小项 $z$</li></ol></li><li>丙</li>";
+  const html="<ol start='4'><li>甲</li>"+sub+"</ol>";
+  const out=selected("5.乙 $b$ 8.小项 $z$ 6.丙",html,sub);
+  assert.match(out.html,/^<ol start="5">.*<ol start="8">/);
+  assert.equal(out.total,2);
+});
+test("T80. Paragraph boundaries, safe spacing and merged cells",()=>{
+  const s=selected("标题 前 $a$，后。 引用 $b$ C D",'<h2 style="margin-top:14px">标题</h2><p style="margin-bottom:6pt; background:url(x)">前 $a$，后。</p><blockquote>引用 $b$</blockquote><hr><table><colgroup><col></colgroup><tr><td colspan="2"><p>C</p><p>D</p></td></tr></table>');
+  assert.match(s.html,/<h2 style="margin-top:8pt">标题/);
+  assert.match(s.html,/<p style="margin-bottom:4pt">前 <math .*<\/math>，后。/);
+  assert.match(s.html,/<\/blockquote><hr \/><table>.*<td colspan="2">C<br \/>D<\/td>/);
+  assert.doesNotMatch(s.html,/url/);
+});

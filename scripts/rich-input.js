@@ -559,7 +559,40 @@
       if (cursor !== string.length) fail();
     }
     const boundary = (tag = "", attrs = "") => { flush(); events.push({tag,attrs}); };
-    const optionalEnd = set("html head body p li tr td th thead tbody tfoot");
+    const optionalEnd = set("html head body p li tr td th thead tbody tfoot colgroup");
+    function listNumber(value) {
+      if (!/^\d{1,9}$/.test(value)) fail();
+      return Number(value);
+    }
+    // Count only direct items. An intervening nested list has its own
+    // counter; value resets, even before the selected range, affect start.
+    function listStart(list) {
+      if (has(list,"reversed")) fail();
+      const start=attr(list,"start");
+      let number=start===undefined ? 1 : listNumber(start);
+      for (const item of list.childNodes) {
+        if (item.tagName!=="li") continue;
+        const loc=item.sourceCodeLocation;
+        if (!loc || loc.startOffset>=end) break;
+        if (has(item,"hidden") || declarations(item).display==="none") continue;
+        if (has(item,"value")) number=listNumber(attr(item,"value"));
+        if (loc.endOffset>begin) break;
+        if (++number>999999999) limit();
+      }
+      return number===1 && start===undefined ? "" : ' start="'+number+'"';
+    }
+    // Emit a closed set of point sizes, never source CSS.
+    function spacing(css) {
+      const parts=[];
+      for (const side of ["top","bottom"]) {
+        const value=css["margin-"+side] ?? css.margin;
+        const m=/^(\d{1,3}(?:\.\d+)?)(px|pt|em|rem)?$/.exec(value || "");
+        if (!m || (!m[2] && +m[1]!==0)) continue;
+        const pt=+m[1]*(m[2]==="px" ? 0.75 : m[2]?.endsWith("em") ? 12 : 1);
+        parts.push("margin-"+side+":"+(pt===0 ? 0 : pt<=6 ? 4 : 8)+"pt");
+      }
+      return parts.length ? ' style="'+parts.join(";")+'"' : "";
+    }
     function walk(n, s) {
       const loc = n.sourceCodeLocation;
       if (loc && (loc.endOffset <= begin || loc.startOffset >= end)) return;
@@ -614,7 +647,11 @@
         return;
       }
       if (tag === "hr") { boundary("hr"); return; }
-      if (tag === "wbr") return;
+      if (tag === "wbr" || tag === "col") return;
+      if (tag === "colgroup") {
+        if (children(n).some(child=>child.tagName!=="col")) fail();
+        return;
+      }
       if (loc?.startTag && !loc.endTag && !optionalEnd.has(tag)) fail();
       const next = styleFor(n,s,css);
       let group = tag;
@@ -640,16 +677,19 @@
         if (marker && !folded(getText(n)).startsWith(marker)) seen.match(marker);
       }
       let attrs = "";
-      if (group === "ol") {
-        const start = attr(n,"start");
-        if (has(n,"reversed")) fail();
-        if (start !== undefined) {
-          if (!/^\d{1,9}$/.test(start)) fail();
-          attrs = ' start="' + start + '"';
-        }
+      if (group === "ol") attrs=listStart(n);
+      if (group === "li" && has(n,"value")) {
+        if (n.parentNode?.tagName!=="ol") fail();
+        attrs=' value="'+listNumber(attr(n,"value"))+'"';
       }
-      if (group === "li" && has(n,"value")) fail();
+      if (next.heading && /^h[1-6]$/.test(group)) attrs=spacing(css);
+      if (group==="p" && s.cell && n.parentNode===s.cell.node) {
+        flush();
+        if (s.cell.hasParagraph) events.push({br:true});
+        s.cell.hasParagraph=true;
+      }
       if (group === "td" || group === "th") {
+        next.cell={node:n,hasParagraph:false};
         for (const field of ["rowspan","colspan"]) {
           const value = attr(n,field);
           if (value !== undefined) {
@@ -661,7 +701,7 @@
       }
       if (group === "table") seen.canReflow = false;
       if (structural.has(group)) boundary(group,attrs);
-      else if (containers.has(group)) boundary();
+      else if (containers.has(group)) boundary("",group==="p" ? spacing(css) : "");
       else if (!transparent.has(group)) {
         // Reflow only if the original text independently accounts for every
         // selected character and expression. Never discard unknown children.
@@ -703,7 +743,7 @@
     const raw = content => output.push({type:"rich_markup",content});
     const inlineParent = set("h1 h2 h3 h4 h5 h6 td th pre");
     const blockOnly = set("ol ul tr thead tbody tfoot table");
-    let marks = [], paragraph = false;
+    let marks = [], paragraph = false, paragraphAttrs = "";
     function change(next) {
       let i = 0;
       while (i < marks.length && i < next.length &&
@@ -721,6 +761,7 @@
       const parent = groups.at(-1);
       if (e.tag !== undefined) {
         endLine();
+        paragraphAttrs=e.tag ? "" : e.attrs;
         if (!e.tag) continue;
         if (e.tag === "hr") { raw("<hr />"); continue; }
         if (e.tag.startsWith("/")) {
@@ -738,7 +779,7 @@
       if (e.str !== undefined && !e.str.trim() && !e.s.code && !paragraph &&
           !inlineParent.has(parent)) continue;
       if (blockOnly.has(parent)) fail();
-      if (!paragraph && !inlineParent.has(parent)) { raw("<p>"); paragraph = true; }
+      if (!paragraph && !inlineParent.has(parent)) { raw("<p"+paragraphAttrs+">"); paragraph = true; }
       if (e.br) { raw("<br />"); continue; }
       change(wrappers(e.s,base));
       if (e.token) output.push(e.token);

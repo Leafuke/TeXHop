@@ -95,6 +95,23 @@ bool valid_style(Text text) noexcept {
     return true;
 }
 
+bool valid_spacing(Text value) noexcept {
+    unsigned used{};
+    while (!value.empty()) {
+        const auto pos=value.find(L';');
+        auto part=value.substr(0,pos);
+        unsigned bit{};
+        if (part.starts_with(L"margin-top:")) { bit=1; part.remove_prefix(11); }
+        else if (part.starts_with(L"margin-bottom:")) { bit=2; part.remove_prefix(14); }
+        else return false;
+        if ((used&bit) || (part!=L"0pt" && part!=L"4pt" && part!=L"8pt")) return false;
+        used|=bit;
+        if (pos==Text::npos) return true;
+        value.remove_prefix(pos+1);
+    }
+    return false;
+}
+
 bool safe_link(Text href) noexcept {
     if (href.size() > 2048 || !href.starts_with(L"https://")) return false;
     href.remove_prefix(8);
@@ -130,10 +147,13 @@ bool attributes(IXmlReader* reader, const Element& e, bool& display) {
             if (key != L"href" || !safe_link(data)) return false;
         } else if (e.name == L"span") {
             if (key != L"style" || !valid_style(data)) return false;
+        } else if (e.name == L"p" || (e.name.size()==2 && e.name[0]==L'h' && e.name[1]>=L'1' && e.name[1]<=L'6')) {
+            if (key!=L"style" || !valid_spacing(data)) return false;
         } else if (e.name == L"td" || e.name == L"th") {
             if ((key != L"rowspan" && key != L"colspan") || data.empty() || data[0] == L'0' ||
                 data.size() > 3 || data.find_first_not_of(L"0123456789") != Text::npos) return false;
-        } else if (e.name != L"ol" || key != L"start" || data.empty() ||
+        } else if (!((e.name==L"ol" && key==L"start") || (e.name==L"li" && key==L"value")) ||
+                   data.empty() || data.size()>9 ||
                    data.find_first_not_of(L"0123456789") != Text::npos) return false;
         hr = reader->MoveToNextAttribute();
     }
