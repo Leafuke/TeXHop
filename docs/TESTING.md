@@ -1,0 +1,57 @@
+# 测试指南
+
+先选择能复现问题的最小测试层。默认回归使用仓库内的样例、伪剪贴板和临时配置，无需启动 Word、OneNote 或托盘程序。构建步骤见[开发指南](DEVELOPMENT.md)。
+
+## 定位回归
+
+在仓库根目录按需运行。第一条示例选跑讲义排版、跨模式一致性和工作线程的保护路径。
+
+```powershell
+ctest --preset release -R '^(T45|T60|T68)$'
+ctest --preset release
+node --test tests/js/convert.test.cjs
+```
+
+| 改动 | 推荐对照 | 要检查的内容 |
+|---|---|---|
+| 数学边界和渲染 | [电磁学六式](../tests/fixtures/electromagnetism.md)、T01–T06、T15–T23 | 公式顺序、三处分式、根式、方框、表格末列及转义。只数公式无法发现分母缺项 |
+| 选区及排版 | [讲义 HTML](../tests/fixtures/lecture.html) 与[同源文字](../tests/fixtures/lecture.txt)、T45–T56 | 三项列表后另起普通段落。「因此，」为普通字重，从「只有」开始加粗，L 仅出现一次且两侧仍加粗，下一节仍为小标题 |
+| 容错与回退 | T46、T57–T60、T66–T68 | 对照普通单式错误、未闭合、来源冲突和预算耗尽。分别检查新转换、保留已有、原位保留源码的数量，以及拒绝时零清空 |
+| 剪贴板与调度 | [伪剪贴板](../tests/fake_port.hpp)、T24–T37、T41、T44 | 注入延迟读取、版本变化、写入失败与外部复制。核对敏感路径零正文读取、自写不循环、暂停后恢复、旧备份失效 |
+| 复杂公式 | [复杂六式](../tests/fixtures/complex.md)、T61–T65 | 三行对齐点、矩阵九个位置及空格、分段函数左括号与中文条件、积分上下限、矢量与嵌套层级 |
+
+修复缺陷时用最小脱敏样例覆盖触发条件和邻近反例。选区问题应同时提供 HTML 与 Unicode，加入中文、表情和实体，再故意交换公式或截断边界。比较原始文本和恢复后的字节，避免只比对渲染结果。
+
+新增原生用例时检查 [CTest 注册](../CMakeLists.txt)。新增内嵌样例时同步[资源编号](../resources/ids.h)与[测试资源](../tests/fixtures.rc)。修改脚本后重建原生目标，验证 Node 和实际 QuickJS 宿主两条路径。
+
+## Office 验证
+
+### 先检查内存中的格式
+
+```powershell
+cmake --preset interactive
+cmake --build --preset interactive --parallel
+.\out\interactive\Release\texhop_office_probe.exe --check
+```
+
+`--check` 只在内存中编码和回读 CF_HTML。需要验证 Word 的 HTML 导入时，在没有打开的 Word 实例且具备桌面版 Word 的环境中，用 PowerShell 7.4 以上运行下列脚本。默认使用临时文件，不写系统剪贴板。
+
+```powershell
+pwsh -NoProfile -File tests/integration/Test-WordRich.ps1
+```
+
+### 再验证真实粘贴
+
+真实剪贴板测试会替换当前内容。仅在本次任务已授权、已有可替换输入且没有其他转换程序干预时执行。不要为测试擅自退出用户的常驻实例。遇到新的外部复制立即停止，不把旧内容写回。
+
+- [真实剪贴板工具](../tests/integration/live_test.cpp)和 [Word 脚本](../tests/integration/Test-WordRich.ps1)的 `-Live` 路径需要一次性纯文本标记 `TeXHop-QA-030`。工具只还原标记文字，无法恢复来源程序的额外格式。系统历史可能保留样例。
+- 在临时 Word 文档或可丢弃的 OneNote 测试页中分别粘贴原始选区和转换结果。先用默认粘贴，再按需试「保留源格式」。逐式检查能否修改、撤销、保存重开。加长等号左端后检查对齐，在矩阵空单元格填入数字再撤销。
+- 区分打开 HTML 文件、受控窗口发布样例和从实际来源复制。记录应用版本、复制方式、粘贴选项和可编辑数量。Word 的结果不能代替 OneNote 的验收。
+
+## 性能与记录
+
+`out/build/Release/texhop_bench.exe` 默认测试直接转换。加 `--pipeline` 或 `--rich` 分别测纯文本和富文本的内存剪贴板路径。真实延迟另用交互构建的 `texhop_live_test.exe --qa-marker` 测量，`--rich-paced` 和 `--rich` 分别对应间隔 300 ms 和无间隔连续复制，均受上述授权与标记条件限制。
+
+区分首笔、重复请求中位数和 P95。常规六式的目标是从观察到更新到写回完成的重复请求 P95 低于 50 ms，Office 导入耗时单独计算。高频轮次同时检查读写重试，避免把系统争用归因于渲染器。
+
+单次运行的报告、截图、计时和日志放在 `out/verify/`。有长期价值的发现优先写成可执行的回归用例。改变设计约束时更新[架构说明](ARCHITECTURE.md)，影响用户操作的限制写进[使用指南](user/README.md)。

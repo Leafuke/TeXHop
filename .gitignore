@@ -1,3 +1,7 @@
+# Local reference material and test reports (new reports go in out/verify/)
+/References/
+VERIFICATION.md
+
 # CMake presets, generated projects and portable releases
 /out/
 /build/

@@ -34,7 +34,7 @@ $package = New-Item -ItemType Directory -Path (Join-Path $destination.FullName $
 Copy-Item -LiteralPath $binary.FullName -Destination $package.FullName -Force
 $docs = 'README.md','CHANGELOG.md','THIRD_PARTY_NOTICES.md'
 foreach($file in $docs) {
-    Copy-Item -LiteralPath (Join-Path $root $file) -Destination $package.FullName -Force
+    Copy-Item -LiteralPath (Join-Path $root "docs/user/$file") -Destination $package.FullName -Force
 }
 $exe = Join-Path $package.FullName 'TeXHop.exe'
 $zip = Join-Path $destination.FullName ($name+'.zip')

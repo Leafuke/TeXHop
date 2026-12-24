@@ -1,0 +1,48 @@
+# 开发指南
+
+在 Windows x64 上使用 PowerShell，从仓库根目录执行下列命令。修改前先找到对应的代码和测试，涉及数据完整性时参阅[架构设计](ARCHITECTURE.md)。
+
+## 从现象定位代码
+
+| 现象或任务 | 先看哪里 | 回归入口 |
+|---|---|---|
+| 已复制却没有触发、暂停后重复处理 | [托盘监听](../src/app/tray.cpp)、[任务调度](../src/core/scheduler.cpp)、[来源和格式预检](../src/core/clipboard.cpp) | [调度](../tests/unit/scheduler.cpp)、[自动模式](../tests/unit/automatic.cpp) |
+| 读写失败、覆盖了新复制、无法恢复 | [工作线程](../src/app/worker.cpp)、[剪贴板协议](../src/core/clipboard.cpp)、[Win32 适配](../src/win32/clipboard.cpp) | [剪贴板](../tests/unit/clipboard.cpp)、[工作线程](../tests/unit/worker.cpp) |
+| 中文选区错位、加粗丢失、重复公式 | [CF_HTML 解码](../src/core/cf_html.cpp)、[选区重建](../scripts/rich-input.js) | [富文本](../tests/unit/rich.cpp) |
+| 定界符误判、表格丢列、公式渲染失败 | [数学边界](../scripts/math-rules.js)、[渲染](../scripts/convert.js)、[输出校验](../src/core/validate.cpp) | [脚本](../tests/js/convert.test.cjs)、[原生转换](../tests/unit/converter.cpp) |
+| Word 中对齐、括号或矩阵位置不对 | [Office 适配](../scripts/office-math.js)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
+| 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/quickjs_engine.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
+| 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc) | [偏好及快捷键](../tests/unit/preferences.cpp) |
+
+## 编译和测试
+
+使用 Visual Studio 2026 的 C++ 桌面工具、MSVC 14.52（`cl` 至少 19.52.37029）和 Windows SDK。项目已包含[离线依赖](DEPENDENCIES.md)。Node.js 只用于脚本测试和按需重建第三方脚本。
+
+```powershell
+cmake --preset windows
+cmake --build --preset release --parallel
+ctest --preset release
+node --test tests/js/convert.test.cjs
+```
+
+[预设](../CMakePresets.json)将默认构建放在 `out/build/`，主程序为 `Release/TeXHop.exe`。修改嵌入脚本后需重建原生目标。单独运行 Node 测试无法发现资源漏打包或 QuickJS 行为差异。
+
+- 自有代码使用正式 C++23。推荐 CMake 4.5.1。4.4 会把标准映射到预览模式，[构建配置](../CMakeLists.txt)为它显式传入 `/std:c++23`。更换工具链后检查编译参数及转换入口的静态断言。
+- QuickJS-NG 保留 C11，静态链接 `qjs`。Release 使用 `/MT`。执行脚本的每个 EXE 都要预留 8 MiB 原生栈，脚本栈另有独立上限。
+- 默认构建不启动托盘或访问真实剪贴板。定向测试、性能测量和桌面工具见[测试指南](TESTING.md)。
+
+## 打包和版本更新
+
+在 Release 构建完成后，先输出到独立目录，避免覆盖用户正在运行的便携版。
+
+```powershell
+pwsh -NoProfile -File tools/Package.ps1 -Output out/package-check
+```
+
+[打包脚本](../tools/Package.ps1)检查版本、x64、栈、导入 DLL、体积及 ZIP 内容，输出便携目录、ZIP 和 SHA-256。省略 `-Output` 时写入 `out/release/`。打包不会自动发布。
+
+更新版本时同步以下位置。
+
+1. [CMake 项目版本](../CMakeLists.txt)、[文件与界面版本](../resources/app.rc)、[应用清单](../resources/app.manifest)和[打包脚本](../tools/Package.ps1)中的版本检查与文件名。
+2. [使用指南](user/README.md)和[更新记录](user/CHANGELOG.md)只描述用户能感知的行为。程序内嵌的[第三方许可](user/THIRD_PARTY_NOTICES.md)与随包文件共用一份源文件。
+3. 对照 `cmake --install out/build --config Release --prefix out/install-check` 与便携包。两者都应包含程序和 [user/](user/) 下的三份文档。包内链接须在没有源码的情况下可用。

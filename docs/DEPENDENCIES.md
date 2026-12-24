@@ -1,6 +1,6 @@
 # TeXHop 离线依赖
 
-本目录是可直接构建的固定输入。CMake 读取 [逐文件 SHA-256](../cmake/dependencies.sha256) 校验，不联网。保留以下来源的原始文件，版本随源码分发。修改或升级时须重新核对许可、更新清单与 [随包声明](../THIRD_PARTY_NOTICES.md)，重复结构和 Office 验收。
+[third_party/](../third_party/) 存放构建所需的上游文件。下表的路径均相对于该目录。配置时 [CMake](../cmake/Dependencies.cmake) 离线核对[逐文件 SHA-256](../cmake/dependencies.sha256)，原始换行也参与校验。校验失败时先检查检出方式和上游文件来源。
 
 | 文件 | 来源 | 使用范围 |
 |---|---|---|
@@ -11,7 +11,13 @@
 | js/parse5.min.js | [parse5 8.0.0](https://registry.npmjs.org/parse5/-/parse5-8.0.0.tgz) 与 [entities 6.0.1](https://registry.npmjs.org/entities/-/entities-6.0.1.tgz) | 通过 esbuild 0.25.12 打包的无外部模块 IIFE。仅富文本转换加载，运行环境不依赖 Node.js |
 | wil | [Microsoft.Windows.ImplementationLibrary 1.0.260126.7](https://api.nuget.org/v3-flatcontainer/microsoft.windows.implementationlibrary/1.0.260126.7/microsoft.windows.implementationlibrary.1.0.260126.7.nupkg) | 保留 include、LICENSE、ThirdPartyNotices.txt。原始包 SHA-256 为 7d67bc71dd0edc342db44ea0334ac9b6a1776514f81694b0b5b3c7ac9d608e42 |
 
-### 复核 HTML 解析器
+## 升级依赖
+
+1. 核对上游发行包、传递依赖和再分发许可。将本地适配放在 [scripts/](../scripts/) 或 [src/](../src/)，便于与原版对照。
+2. 先核对新旧文件差异，再更新哈希清单、上表和[随包声明](user/THIRD_PARTY_NOTICES.md)。新增脚本还需检查[资源清单](../resources/scripts.rc.in)、[构建依赖](../CMakeLists.txt)及[加载顺序](../src/engine/quickjs_engine.cpp)。
+3. 在干净的构建目录跑[回归测试](TESTING.md)。变更渲染或解析时，对照同一份输入的公式位置、数学树和 Office 导入效果。
+
+## 复核 HTML 解析器
 
 在临时空目录中按下列命令重建，使用 LF、UTF-8 无 BOM 的入口。esbuild 只用于重建第三方资源。普通 CMake 构建使用已校验的成品。比对 `cmake/dependencies.sha256` 中的哈希，勿直接覆盖源码目录。
 
@@ -22,6 +28,6 @@ node node_modules/esbuild/bin/esbuild entry.mjs --bundle --platform=neutral --ta
 Get-FileHash -Algorithm SHA256 parse5.min.js
 ```
 
-parse5 的许可文件保存在 `notices/parse5.txt`。entities 6.0.1 与已收录的 8.1.0 许可文字相同，两者共用 `notices/entities.txt`。
+parse5 的[许可文件](../third_party/notices/parse5.txt)随源码保存。entities 6.0.1 与已收录的 8.1.0 许可文字相同，两者共用[一份声明](../third_party/notices/entities.txt)。
 
 notices 收录对应许可、Unicode 表声明及浏览器包相关的传递依赖声明。npm 的命令行参数处理器、Pandoc、Temml 及其他对照项目不随应用交付。
