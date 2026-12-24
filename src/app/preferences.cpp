@@ -1,4 +1,5 @@
 #include "app/preferences.hpp"
+#include "app/language.hpp"
 #include "core/unicode.hpp"
 #include <shlobj.h>
 #include <wil/resource.h>
@@ -134,9 +135,8 @@ std::optional<Preferences> load_config(const std::filesystem::path& path) noexce
     return decode(bytes);
 } catch (...) { return {}; }
 
-bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
-    auto data = encode(prefs);
-    if (!data || path.empty()) return false;
+static bool replace_file(const std::filesystem::path& path, std::string_view data) noexcept try {
+    if (data.empty() || path.empty()) return false;
     std::filesystem::create_directories(path.parent_path());
     auto temp = path;
     temp += L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
@@ -144,12 +144,43 @@ bool save_config(const std::filesystem::path& path, const Preferences& prefs) no
         CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!file) return false;
     DWORD n{};
-    const bool saved = WriteFile(file.get(), data->data(), static_cast<DWORD>(data->size()), &n, nullptr)
-        && n == data->size() && FlushFileBuffers(file.get());
+    const bool saved = WriteFile(file.get(), data.data(), static_cast<DWORD>(data.size()), &n, nullptr)
+        && n == data.size() && FlushFileBuffers(file.get());
     file.reset();
     if (saved && MoveFileExW(temp.c_str(), path.c_str(),
                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
     DeleteFileW(temp.c_str());
+    return false;
+} catch (...) { return false; }
+
+bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
+    auto data=encode(prefs);
+    return data && replace_file(path,*data);
+} catch (...) { return false; }
+
+Language load_language(const std::filesystem::path& config) noexcept try {
+    if (config.empty()) return Language::System;
+    const auto file=config.parent_path()/L"language.v1";
+    wil::unique_hfile handle(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+        nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+    char buffer[16]{};
+    DWORD n{};
+    if (handle && ReadFile(handle.get(),buffer,sizeof(buffer),&n,nullptr)) {
+        const std::string_view value{buffer,n};
+        if (value=="zh-CN") return Language::Chinese;
+        if (value=="en") return Language::English;
+    }
+    return Language::System;
+} catch (...) { return Language::System; }
+
+bool save_language(const std::filesystem::path& config, Language choice) noexcept try {
+    if (config.empty()) return false;
+    const auto file=config.parent_path()/L"language.v1";
+    switch (choice) {
+    case Language::Chinese: return replace_file(file,"zh-CN");
+    case Language::English: return replace_file(file,"en");
+    case Language::System: return replace_file(file,"system");
+    }
     return false;
 } catch (...) { return false; }
 

@@ -1,8 +1,15 @@
 #include "app/feedback.hpp"
 #include <utility>
+#include <algorithm>
 #include <windowsx.h>
 
 namespace texhop {
+namespace {
+HFONT tip_font(int unit) noexcept {
+    return CreateFontW(-unit*3/10,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+}
+}
 LRESULT CALLBACK Toast::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept {
     auto* self = reinterpret_cast<Toast*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_NCCREATE) {
@@ -24,15 +31,18 @@ void Toast::paint(HWND hwnd) noexcept {
     SetDCBrushColor(dc, RGB(26, 39, 51));
     FillRect(dc, &rect, GetStockBrush(DC_BRUSH));
     SetBkMode(dc, TRANSPARENT);
-    auto font = CreateFontW(-h * 3 / 10, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+    auto font = tip_font(unit_);
     auto old = SelectObject(dc, font);
     SetTextColor(dc, complete_ ? RGB(95, 232, 198) : RGB(252, 188, 87));
-    RECT badge{0, 0, h, h};
+    RECT badge{0, 0, unit_, h};
     DrawTextW(dc, complete_ ? L"✓" : L"π", -1, &badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
-    rect.left = h;
+    rect.left = unit_;
+    rect.right -= unit_/3;
     SetTextColor(dc, RGB(247, 251, 255));
-    DrawTextW(dc, text_.c_str(), -1, &rect, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+    RECT bounds=rect;
+    DrawTextW(dc,text_.c_str(),-1,&bounds,DT_WORDBREAK|DT_CALCRECT|DT_NOPREFIX);
+    rect.top=(std::max)(0L,(h-bounds.bottom)/2);
+    DrawTextW(dc,text_.c_str(),-1,&rect,DT_WORDBREAK|DT_LEFT|DT_NOPREFIX);
     SelectObject(dc, old);
     DeleteObject(font);
     EndPaint(hwnd, &ps);
@@ -59,10 +69,21 @@ void Toast::show(std::wstring text, bool complete) {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!GetMonitorInfoW(MonitorFromWindow(active, MONITOR_DEFAULTTONEAREST), &info)) return;
     const auto dpi = GetDpiForWindow(active);
-    const int h = MulDiv(46, dpi ? static_cast<int>(dpi) : 96, 96);
-    const int width = (text_.size() > 18 ? 10 : text_.size() > 12 ? 7 : 5) * h;
+    unit_=MulDiv(46,dpi ? static_cast<int>(dpi) : 96,96);
     const auto r = info.rcWork;
-    const auto region = CreateRoundRectRgn(0, 0, width + 1, h + 1, h / 2, h / 2);
+    const int maxWidth=(std::min)(unit_*13,int(r.right-r.left)-unit_);
+    const auto dc=GetDC(hwnd);
+    if (!dc) return;
+    const auto font=tip_font(unit_);
+    const auto previous=SelectObject(dc,font);
+    RECT bounds{0,0,maxWidth-unit_-unit_/3,0};
+    DrawTextW(dc,text_.c_str(),-1,&bounds,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+    SelectObject(dc,previous);
+    DeleteObject(font);
+    ReleaseDC(hwnd,dc);
+    const int width=(std::min)(maxWidth,int(bounds.right)+unit_+unit_/3+2);
+    const int h=(std::max)(unit_,int(bounds.bottom)+unit_/2);
+    const auto region = CreateRoundRectRgn(0, 0, width + 1, h + 1, unit_ / 2, unit_ / 2);
     if (region && !SetWindowRgn(hwnd, region, FALSE)) DeleteObject(region);
     SetWindowPos(hwnd, HWND_TOPMOST, r.right - width - h / 2, r.bottom - h * 3 / 2,
                  width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);

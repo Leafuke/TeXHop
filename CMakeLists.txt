@@ -50,7 +50,7 @@ add_library(texhop_core STATIC
 texhop_target(texhop_core)
 target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
 
-add_library(texhop_windows STATIC src/win32/clipboard.cpp src/app/worker.cpp src/app/preferences.cpp)
+add_library(texhop_windows STATIC src/win32/clipboard.cpp src/app/worker.cpp src/app/preferences.cpp src/app/result.cpp)
 texhop_target(texhop_windows)
 target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
 
@@ -67,7 +67,7 @@ if(BUILD_TESTING)
     foreach(id B01 B02 B03 T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15
                T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36 T37 T38 T39 T40 T41 T42 T43 T44
                T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T57 T58 T59 T60 T61 T62 T63 T64 T65
-               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75)
+               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()

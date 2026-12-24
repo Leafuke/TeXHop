@@ -61,6 +61,9 @@ CMakeUserPresets.json
 /general.bmp
 /sources.bmp
 /hotkeys.bmp
+/general-en.bmp
+/sources-en.bmp
+/hotkeys-en.bmp
 
 # Local configuration and signing material
 .env

@@ -53,6 +53,47 @@ void bindings(HWND window) {
     CHECK(UnregisterHotKey(window, 998));
     std::puts("OK isolated login add, move, repair, remove and system hotkey collision.");
 }
+// Measure the actual dialog labels with the dialog's font at three logical
+// DPIs. This does not alter the user's monitor scale or open a visible dialog.
+void measure(HWND dialog) {
+    LOGFONTW font{};
+    const auto original=reinterpret_cast<HFONT>(SendMessageW(dialog,WM_GETFONT,0,0));
+    CHECK(original && GetObjectW(original,sizeof(font),&font));
+    const auto base=GetDpiForWindow(dialog);
+    const auto dc=CreateCompatibleDC(nullptr);
+    CHECK(base && dc);
+    const auto height=font.lfHeight;
+    for (int dpi:{96,144,192}) {
+        font.lfHeight=MulDiv(height,dpi,base);
+        const auto scaled=CreateFontIndirectW(&font);
+        CHECK(scaled);
+        auto prev=SelectObject(dc,scaled);
+        for (auto item=GetWindow(dialog,GW_CHILD);item;item=GetWindow(item,GW_HWNDNEXT)) {
+            wchar_t cls[48]{}, label[512]{};
+            GetClassNameW(item,cls,48);
+            const bool button=std::wstring_view(cls)==L"Button";
+            if (!button && std::wstring_view(cls)!=L"Static") continue;
+            if (!GetWindowTextW(item,label,512)) continue;
+            if (!button && (GetWindowLongPtrW(item,GWL_STYLE)&SS_TYPEMASK)==SS_ICON) continue;
+            RECT area{};
+            GetClientRect(item,&area);
+            const auto type=GetWindowLongPtrW(item,GWL_STYLE)&BS_TYPEMASK;
+            const auto padding=button ? (type==BS_AUTOCHECKBOX ? 22 : 6) : 0;
+            const int width=MulDiv(area.right,dpi,base)-MulDiv(padding,dpi,96);
+            const int available=MulDiv(area.bottom,dpi,base);
+            RECT drawn{0,0,width,0};
+            DrawTextW(dc,label,-1,&drawn,DT_CALCRECT|(button?DT_SINGLELINE:DT_WORDBREAK));
+            if (drawn.right>width+1 || drawn.bottom>available+1) {
+                std::printf("Overflow ID %d at %d: %ldx%ld vs %dx%d\n",
+                    GetDlgCtrlID(item),dpi,drawn.right,drawn.bottom,width,available);
+                throw std::runtime_error("Dialog text clipping");
+            }
+        }
+        SelectObject(dc,prev);
+        DeleteObject(scaled);
+    }
+    DeleteDC(dc);
+}
 void capture(HWND dialog, const char* name) {
     RECT r{};
     GetClientRect(dialog, &r);
@@ -103,6 +144,8 @@ int main(int argc, char** argv) try {
         std::string_view(argv[1]) != "--bindings")) return 2;
     INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
     CHECK(InitCommonControlsEx(&init));
+    select_language(Language::Chinese);
+    int changes{};
     Preferences applied;
     int count{};
     std::optional<bool> login;
@@ -111,7 +154,7 @@ int main(int argc, char** argv) try {
         login = state;
         ++count;
         return std::wstring{};
-    });
+    },[&](Language next) { ++changes; select_language(next); return true; });
     wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
         nullptr, SettingsDialog::dispatch, reinterpret_cast<LPARAM>(&view)));
     const auto dialog = window.get();
@@ -123,6 +166,8 @@ int main(int argc, char** argv) try {
     auto click = [&](int id){ SendDlgItemMessageW(dialog, id, BM_CLICK, 0, 0); };
     auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(dialog,id), GWL_STYLE) & WS_VISIBLE) != 0; };
     CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1));
+    CHECK(visible(IDC_LANGUAGE));
+    measure(dialog);
     click(IDC_AUTO);
     click(IDC_LOGIN);
     capture(dialog, "general.bmp");
@@ -151,6 +196,28 @@ int main(int argc, char** argv) try {
     click(IDC_APPLY);
     CHECK(count == 2 && !login && applied.keys[0] == 0 && applied.excluded.empty());
     CHECK(!IsWindowVisible(dialog));
+    CHECK(!visible(IDC_LANGUAGE));
+    click(IDC_GENERAL);
+    CHECK(visible(IDC_LANGUAGE));
+    SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,2,0);
+    CHECK(language==Language::Chinese && changes==0);
+    click(IDC_APPLY);
+    CHECK(count==2 && changes==1 && language==Language::English);
+    wchar_t title[64]{};
+    GetWindowTextW(dialog,title,64);
+    CHECK(std::wstring_view(title)==L"TeXHop Settings");
+    measure(dialog);
+    capture(dialog,"general-en.bmp");
+    click(IDC_APPS);
+    measure(dialog);
+    capture(dialog,"sources-en.bmp");
+    click(IDC_KEYS);
+    capture(dialog,"hotkeys-en.bmp");
+    click(IDC_GENERAL);
+    SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,1,0);
+    click(IDC_APPLY);
+    CHECK(count==2 && changes==2 && language==Language::Chinese);
+    std::puts("OK languages, logical DPI 96/144/192, independent language apply.");
     std::puts("OK hidden general, source filtering, preset, clear, staged Apply, no OS changes.");
     return 0;
 } catch (const std::exception& ex) {std::fprintf(stderr,"%s\n",ex.what()); return 1;}

@@ -30,12 +30,14 @@ private:
 class Toast final {
 public:
     void show(std::wstring text, bool complete);
+    bool visible() const noexcept { return window_ && IsWindowVisible(window_.get()); }
     void hide() noexcept { if (window_) ShowWindow(window_.get(), SW_HIDE); }
 private:
     static LRESULT CALLBACK dispatch(HWND, UINT, WPARAM, LPARAM) noexcept;
     void paint(HWND hwnd) noexcept;
     std::wstring text_;
     bool complete_{};
+    int unit_{46};
     wil::unique_hwnd window_;
 };
 } // namespace texhop

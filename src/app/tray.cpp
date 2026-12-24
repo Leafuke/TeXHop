@@ -1,4 +1,5 @@
 #include "app/worker.hpp"
+#include "app/result.hpp"
 #include "app/feedback.hpp"
 #include "app/settings.hpp"
 #include "core/resource.hpp"
@@ -22,79 +23,17 @@ constexpr UINT_PTR hide_timer = 4;
 constexpr UINT_PTR arm_timer = 1;
 constexpr UINT_PTR shell_timer = 2;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
-constexpr wchar_t title[] = L"TeXHop · 随式贴";
-enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings };
 
-std::wstring describe(const Report& result) {
-    if (result.conversion_error) {
-        const auto& error = *result.conversion_error;
-        std::wstring which;
-        if (error.formula_number)
-            which = L"第 " + std::to_wstring(*error.formula_number) + L" 个公式";
-        switch (error.code) {
-        case ConvertCode::AlreadyStructured: return L"已有数学结构 · 无需重复转换";
-        case ConvertCode::SourceMismatch:
-            if (error.conflict == Conflict::Sign) return L"已跳过 · " + which + L"正负号不一致";
-            if (error.conflict == Conflict::Exponent) return L"已跳过 · " + which + L"上标不一致";
-            if (error.conflict == Conflict::Subscript) return L"已跳过 · " + which + L"下标不一致";
-            return L"已跳过 · " + which + L"选区与原文不一致";
-        case ConvertCode::UnsupportedRich: return L"已跳过 · 无法完整保留选区内容";
-        case ConvertCode::NoMath: return L"已跳过 · 未发现可转换的公式";
-        case ConvertCode::AmbiguousTable: return L"已跳过 · 表格分栏有歧义，请检查竖线或多余的列";
-        case ConvertCode::InvalidInput: return L"已跳过 · 文字包含无效字符";
-        case ConvertCode::UnclosedDelimiter: return L"未转换 · " + which + L"缺少配对定界符";
-        case ConvertCode::ForbiddenCommand: return L"未转换 · " + which + L"含外部资源或受限命令";
-        case ConvertCode::InvalidStructure: return L"未转换 · 无法确认公式或正文完整";
-        case ConvertCode::ParseFailed: return L"未转换 · " + which + L"语法不受支持，剪贴板未修改";
-        case ConvertCode::LimitExceeded: return L"未转换 · 超出长度、数量或资源限制";
-        case ConvertCode::Cancelled: return L"已取消转换";
-        default: return L"转换引擎出错 · 剪贴板未修改";
-        }
-    }
-    const auto& commit = result.commit;
-    switch (commit.state) {
-    case CommitState::Published: {
-        const auto& counts = result.conversion;
-        std::wstring text;
-        if (result.formulas) text = L"已转换 " + std::to_wstring(result.formulas) + L" 个公式";
-        else text = L"已合并重复显示";
-        if (counts.preserved) text += L" · 保留 " + std::to_wstring(counts.preserved) + L" 个已有公式";
-        if (counts.literal) text += L" · " + std::to_wstring(counts.literal) + L" 个保留源码";
-        if (counts.path == InputPath::Reflow) text += L" · 已按纯文本重排，部分格式未保留";
-        else if (counts.path == InputPath::Rich) text += L" · 智能保真";
-        else if (!counts.preserved && !counts.literal) text += L" · 按 Ctrl+V 粘贴";
-        return text;
-    }
-    case CommitState::Restored:
-        if (commit.error == ClipboardError::None) return L"已恢复原始剪贴板";
-        return L"写入失败 · 原格式已恢复";
-    case CommitState::TextOnly: return L"仅恢复了文字 · 其他格式可能丢失";
-    case CommitState::Unconfirmed: return L"无法确认剪贴板已恢复 · 请回到来源重新复制";
-    default: break;
-    }
-    switch (commit.error) {
-    case ClipboardError::Busy: return L"剪贴板正忙 · 请稍后再试";
-    case ClipboardError::Stale: return L"已跳过 · 剪贴板内容已变化";
-    case ClipboardError::Cancelled: return L"已取消转换";
-    case ClipboardError::Expired: return L"单次模式已超时";
-    case ClipboardError::OwnWrite: return L"已跳过 · 剪贴板由随式贴写入";
-    case ClipboardError::AlreadyStructured: return L"已有数学结构 · 请直接粘贴";
-    case ClipboardError::Protected: return L"已跳过 · 内容受保护";
-    case ClipboardError::SourceDenied: return L"已跳过 · 来源未识别或被过滤";
-    case ClipboardError::Unsupported: return L"已跳过 · 请使用「复制回答」或复制纯文本";
-    case ClipboardError::NoMath: return L"已跳过 · 未发现公式定界符";
-    case ClipboardError::TooLarge: return L"已跳过 · 内容过长，请分段复制";
-    case ClipboardError::InvalidHtml:
-    case ClipboardError::InvalidText: return L"已跳过 · 无法安全读取原格式";
-    case ClipboardError::ReadFailed: return L"无法读取剪贴板 · 请重新复制";
-    case ClipboardError::CloseFailed: return L"关闭剪贴板失败 · 请退出后重试";
-    default: return L"未能写入 · 剪贴板未修改";
-    }
-}
+enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings };
 
 INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcept {
     if (msg == WM_INITDIALOG) {
         try {
+            SetWindowTextW(dlg,tr(Msg::AboutTitle));
+            SetDlgItemTextW(dlg,IDC_ABOUT_HELP,tr(Msg::AboutHelp));
+            SetDlgItemTextW(dlg,IDC_ABOUT_PRIVACY,tr(Msg::AboutPrivacy));
+            SetDlgItemTextW(dlg,IDC_ABOUT_LICENSE,tr(Msg::Notices));
+            SetDlgItemTextW(dlg,IDOK,tr(Msg::Close));
             const auto source = to_utf16(resource(IDR_NOTICES));
             if (source) {
                 std::wstring text;
@@ -127,7 +66,7 @@ public:
         if (!RegisterClassW(&wc)) return 1;
         taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
         // A hidden top-level window receives TaskbarCreated after Explorer restarts.
-        if (!CreateWindowExW(WS_EX_TOOLWINDOW, window_class, title, WS_POPUP, 0, 0, 0, 0,
+        if (!CreateWindowExW(WS_EX_TOOLWINDOW, window_class, tr(Msg::AppTitle), WS_POPUP, 0, 0, 0, 0,
                              nullptr, nullptr, instance, this)) return 1;
         worker_ = std::make_unique<Worker>([this](const Report& report) noexcept {
             try {
@@ -149,16 +88,16 @@ public:
         }
         sources_ = std::make_shared<SourcePolicy>(prefs_.policy());
         automatic_ = prefs_.automatic;
-        status_ = L"手动模式 · 复制后点击图标转换";
+        status_ = tr(status_key_);
         add_icon();
         const bool ready = !automatic_ || start_auto();
         if (config_invalid_) {
-            set_status(L"设置无法读取 · 已回到手动模式，请在设置中检查应用范围", true, true);
+            set_status(Msg::Unreadable, true, true);
         } else if (!hotkeys_->apply(prefs_.keys)) {
-            set_status(L"快捷键冲突 · 本次未绑定，请从托盘打开设置", true, true);
+            set_status(Msg::HotkeyLost, true, true);
         } else if (has_icon_ && !quiet && ready) {
-            notify(automatic_ ? L"自动转换已就绪，直接复制含公式的文字即可。" :
-                   L"当前为手动模式。点击托盘图标可开启自动转换。", false);
+            notify(automatic_ ? tr(Msg::AutoIntro) :
+                   tr(Msg::ManualIntro), false);
         }
 
         MSG msg{};
@@ -200,7 +139,7 @@ private:
         icon.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id),
             IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
         StringCchPrintfW(icon.szTip, std::size(icon.szTip), L"TeXHop · %s · %s",
-            paused_ ? L"暂停" : automatic_ ? L"自动" : L"手动", status_.c_str());
+            paused_ ? tr(Msg::Paused) : automatic_ ? tr(Msg::Auto) : tr(Msg::Manual), status_.c_str());
     }
     void add_icon() noexcept {
         auto icon = data();
@@ -218,11 +157,16 @@ private:
         auto icon = data();
         icon.uFlags = NIF_INFO;
         icon.dwInfoFlags = (warning ? NIIF_WARNING : NIIF_INFO) | NIIF_NOSOUND;
-        StringCchCopyW(icon.szInfoTitle, std::size(icon.szInfoTitle), title);
+        StringCchCopyW(icon.szInfoTitle, std::size(icon.szInfoTitle), tr(Msg::AppTitle));
         StringCchCopyW(icon.szInfo, std::size(icon.szInfo), info);
         Shell_NotifyIconW(NIM_MODIFY, &icon);
     }
-    void set_status(std::wstring status, bool announce = true, bool warning = false) {
+    void set_status(Msg key, bool announce = true, bool warning = false) {
+        status_key_=key;
+        status_report_.reset();
+        display(tr(key),announce,warning);
+    }
+    void display(std::wstring status, bool announce, bool warning) {
         error_ = warning;
         status_ = std::move(status);
         auto icon = data();
@@ -254,34 +198,34 @@ private:
         if (!listening_ || !auto_gate_.start(GetClipboardSequenceNumber())) {
             stop_listening();
             automatic_ = false;
-            set_status(L"无法监听剪贴板 · 请使用手动转换", true, true);
+            set_status(Msg::ListenFailed, true, true);
             return false;
         }
         worker_->prewarm();
-        set_status(L"自动转换已就绪", false);
+        set_status(Msg::AutoReady, false);
         return true;
     }
     void toggle() {
         if (config_invalid_) {
-            set_status(L"请先打开设置，检查应用范围并保存", true, true);
+            set_status(Msg::ReviewScope, true, true);
             return;
         }
         invalidate();
         automatic_ = !automatic_;
         if (automatic_) start_auto();
-        else set_status(L"已切换到手动模式", false);
+        else set_status(Msg::NowManual, false);
         prefs_.automatic = automatic_;
         if (!save_config(config_, prefs_))
-            set_status(L"仅本次生效 · 无法保存模式，请检查设置目录", true, true);
+            set_status(Msg::ModeNotSaved, true, true);
     }
     std::wstring apply_preferences(const Preferences& next, std::optional<bool> login) {
         auto policy = std::make_shared<SourcePolicy>(next.policy());
         if (!hotkeys_->apply(next.keys))
-            return L"快捷键已被占用，原绑定未更改。请调整组合键后重试。";
+            return tr(Msg::KeyConflict);
         if (!save_config(config_, next)) {
             const bool rolled_back = hotkeys_->apply(prefs_.keys);
-            return rolled_back ? L"无法保存设置。请检查当前用户的本地应用数据目录。" :
-                L"无法保存设置，旧快捷键已被占用。请重新设置快捷键。";
+            return rolled_back ? tr(Msg::SaveFailed) :
+                tr(Msg::KeyRollback);
         }
         const bool changed = automatic_ != next.automatic || *sources_ != *policy;
         config_invalid_ = false;
@@ -291,17 +235,17 @@ private:
             invalidate();
             sources_ = std::move(policy);
             automatic_ = prefs_.automatic;
-            if (paused_) set_status(L"已暂停 · 新设置将在恢复后生效", false);
+            if (paused_) set_status(Msg::PausedSettings, false);
             else if (automatic_) {
                 if (!start_auto()) {
                     prefs_.automatic = false;
                     save_config(config_, prefs_);
-                    return L"无法启用剪贴板监听，已切换到手动模式。请稍后再试。";
+                    return tr(Msg::ListenReset);
                 }
-            } else set_status(L"手动模式已就绪", false);
+            } else set_status(Msg::ManualReady, false);
         }
         if (login && !change_login(*login))
-            return L"其他设置已保存。无法修改登录启动项，请检查程序路径和系统权限。";
+            return tr(Msg::LoginSave);
         return {};
     }
     void settings() {
@@ -309,17 +253,29 @@ private:
         settings_open_ = true;
         SettingsDialog dialog(prefs_, login_state(), [this](const Preferences& value, std::optional<bool> login) {
             return apply_preferences(value, login);
+        }, [this](Language choice) {
+            if (!save_language(config_,choice)) return false;
+            select_language(choice);
+            SetWindowTextW(hwnd_,tr(Msg::AppTitle));
+            display(status_report_ ? describe(*status_report_) : std::wstring(tr(status_key_)),false,error_);
+            if (toast_.visible()) {
+                if (working_) toast_.show(tr(Msg::Progress),false);
+                else if (status_report_ && status_report_->commit.state==CommitState::Published)
+                    toast_.show(conversion_line(*status_report_,true),true);
+                else toast_.hide();
+            }
+            return true;
         });
         const bool opened = dialog.show(hwnd_);
         settings_open_ = false;
-        if (!opened) set_status(L"无法显示设置窗口", true, true);
+        if (!opened) set_status(Msg::SettingsFailed, true, true);
     }
     void pause() {
         invalidate();
         paused_ = !paused_;
-        if (paused_) set_status(L"已暂停 · 重启后恢复原模式", false);
+        if (paused_) set_status(Msg::PauseStatus, false);
         else if (automatic_) start_auto();
-        else set_status(L"已恢复 · 手动模式", false);
+        else set_status(Msg::ResumeManual, false);
     }
     bool can_restore() const noexcept {
         const auto seq = worker_->recovery_sequence();
@@ -327,19 +283,19 @@ private:
         return seq && owner && seq == GetClipboardSequenceNumber() && GetClipboardOwner() == owner;
     }
     void restore() {
-        if (!can_restore()) { set_status(L"原文已失效 · 剪贴板未修改", false); return; }
+        if (!can_restore()) { set_status(Msg::StaleOriginal, false); return; }
         submit(Mode::Restore, worker_->recovery_sequence());
     }
     void show_progress() {
         if (!feedback_.slow(current_, Clock::now())) return;
         KillTimer(hwnd_, show_timer);
-        toast_.show(L"正在转换公式…", false);
+        toast_.show(tr(Msg::Progress), false);
     }
     void math_found(std::uint64_t id) {
         if (quitting_ || !id || id != current_) return;
         feedback_.parsed(id);
         working_ = true;
-        set_status(L"正在转换公式…", false);
+        set_status(Msg::Progress, false);
         const auto left = std::chrono::ceil<std::chrono::milliseconds>(feedback_.deadline() - Clock::now());
         if (left.count() <= 0) show_progress();
         else SetTimer(hwnd_, show_timer, static_cast<UINT>(left.count()), nullptr);
@@ -347,15 +303,15 @@ private:
     void arm() {
         const bool was_armed = gate_.armed();
         invalidate();
-        if (was_armed) { set_status(L"单次模式已取消"); return; }
+        if (was_armed) { set_status(Msg::OnceCanceled); return; }
         listening_ = AddClipboardFormatListener(hwnd_) != FALSE;
         if (!listening_ || !gate_.arm(GetClipboardSequenceNumber(), Clock::now()) ||
             !SetTimer(hwnd_, arm_timer, 30000, nullptr)) {
             stop_listening();
-            set_status(L"无法监听剪贴板 · 请使用手动转换");
+            set_status(Msg::ListenFailed);
             return;
         }
-        set_status(L"单次模式就绪 · 请在 30 秒内复制");
+        set_status(Msg::OnceReady);
     }
     void submit(Mode mode, DWORD seq, std::optional<Clock::time_point> until = {}) {
         if (!automatic_ && listening_) stop_listening();
@@ -363,13 +319,13 @@ private:
         if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
         current_ = worker_->submit(mode, seq, until, sources_);
         mode_ = mode;
-        if (!current_) { worker_->cancel(); set_status(L"无法确认剪贴板版本 · 已跳过", false); return; }
+        if (!current_) { worker_->cancel(); set_status(Msg::VersionLost, false); return; }
         if (mode == Mode::Auto) {
             feedback_.begin(current_, Clock::now());
-            set_status(L"自动转换已就绪", false);
+            set_status(Msg::AutoReady, false);
         } else {
             working_ = true;
-            set_status(mode == Mode::Restore ? L"恢复中…" : L"转换中…", false);
+            set_status(mode == Mode::Restore ? Msg::Restoring : Msg::Working, false);
         }
     }
     void clipboard_event() {
@@ -382,7 +338,7 @@ private:
                 current_ = 0;
                 worker_->cancel();
                 dismiss();
-                set_status(L"无法确认剪贴板版本 · 已跳过", false);
+                set_status(Msg::VersionLost, false);
             } else if (auto_gate_.take(seq, own)) submit(Mode::Auto, seq);
             return;
         }
@@ -390,9 +346,9 @@ private:
         switch (gate_.observe(seq, own, Clock::now())) {
         case OnceGate::Decision::Ignore: return;
         case OnceGate::Decision::Take: submit(Mode::Once, seq, deadline); return;
-        case OnceGate::Decision::Expired: stop_listening(); set_status(L"单次模式已超时"); return;
+        case OnceGate::Decision::Expired: stop_listening(); set_status(Msg::OnceExpired); return;
         case OnceGate::Decision::Unavailable:
-            stop_listening(); set_status(L"无法确认剪贴板版本 · 已跳过"); return;
+            stop_listening(); set_status(Msg::VersionLost); return;
         }
     }
     void menu(POINT at) {
@@ -404,16 +360,16 @@ private:
         AppendMenuW(m, MF_GRAYED, 0, status_.c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         const UINT flag = paused_ ? MF_GRAYED : MF_STRING;
-        AppendMenuW(m, flag | (automatic_ ? MF_CHECKED : 0), Toggle, L"自动转换(&T)");
-        AppendMenuW(m, flag, Convert, L"转换当前剪贴板(&C)");
+        AppendMenuW(m, flag | (automatic_ ? MF_CHECKED : 0), Toggle, tr(Msg::MenuAuto));
+        AppendMenuW(m, flag, Convert, tr(Msg::MenuConvert));
         AppendMenuW(m, flag | (automatic_ ? MF_GRAYED : 0) | (gate_.armed() ? MF_CHECKED : 0), Arm,
-                    gate_.armed() ? L"取消下一次转换(&N)" : L"转换下一次复制(&N)");
-        AppendMenuW(m, can_restore() ? MF_STRING : MF_GRAYED, Restore, L"恢复原始剪贴板(&R)");
-        AppendMenuW(m, MF_STRING, Pause, paused_ ? L"恢复转换(&P)" : L"暂停转换(&P)");
+                    gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
+        AppendMenuW(m, can_restore() ? MF_STRING : MF_GRAYED, Restore, tr(Msg::MenuRestore));
+        AppendMenuW(m, MF_STRING, Pause, paused_ ? tr(Msg::MenuResume) : tr(Msg::MenuPause));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, config_.empty() ? MF_GRAYED : MF_STRING, Settings, L"设置…(&S)");
-        AppendMenuW(m, MF_STRING, About, L"关于与第三方许可(&A)");
-        AppendMenuW(m, MF_STRING, Exit, L"退出(&X)");
+        AppendMenuW(m, config_.empty() ? MF_GRAYED : MF_STRING, Settings, tr(Msg::MenuSettings));
+        AppendMenuW(m, MF_STRING, About, tr(Msg::MenuAbout));
+        AppendMenuW(m, MF_STRING, Exit, tr(Msg::MenuExit));
         SetMenuDefaultItem(m, Convert, FALSE);
         SetForegroundWindow(hwnd_);
         const int cmd = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
@@ -443,7 +399,7 @@ private:
             if (report.worker_stopped) {
                 if (report.worker_failed) {
                     failed_ = true;
-                    MessageBoxW(hwnd_, L"无法初始化或继续运行剪贴板线程。", title, MB_ICONERROR);
+                    MessageBoxW(hwnd_, tr(Msg::WorkerFailed), tr(Msg::AppTitle), MB_ICONERROR);
                 }
                 stop_listening();
                 hotkeys_.reset();
@@ -467,30 +423,27 @@ private:
                     report.commit.error == ClipboardError::Unsupported ||
                     report.commit.error == ClipboardError::SourceDenied ||
                     report.commit.error == ClipboardError::Protected)) {
-                    set_status(L"自动转换已就绪", false);
+                    set_status(Msg::AutoReady, false);
                 } else {
                     const bool formula_error = automatic && report.conversion_error.has_value() &&
                         report.conversion_error->code != ConvertCode::Cancelled;
-                    set_status(describe(report), !automatic || warning, warning || formula_error);
+                    status_report_=report;
+                    display(describe(report), !automatic || warning, warning || formula_error);
                 }
                 const bool reflow = report.conversion.path == InputPath::Reflow;
                 const bool partial = report.conversion.literal != 0;
                 if (automatic && report.conversion_error &&
                     report.conversion_error->code == ConvertCode::ParseFailed) {
-                    toast_.show(L"未转换 · 剪贴板未修改", false);
+                    toast_.show(tr(Msg::Unchanged), false);
                     if (!SetTimer(hwnd_, hide_timer, 2600, nullptr)) toast_.hide();
                 }
                 if (automatic && (slow || partial || reflow) && success &&
                     report.commit.written_seq == GetClipboardSequenceNumber()) {
-                    auto prompt = report.formulas ? L"已转换 " + std::to_wstring(report.formulas) + L" 式" :
-                        L"已保留 " + std::to_wstring(report.conversion.preserved) + L" 式";
-                    if (partial) prompt += L" · " + std::to_wstring(report.conversion.literal) + L" 式保留源码";
-                    if (reflow) prompt += L" · 排版已简化";
-                    toast_.show(std::move(prompt), true);
+                    toast_.show(conversion_line(report,true), true);
                     if (!SetTimer(hwnd_, hide_timer, (partial || reflow) ? 2600 : 1400, nullptr)) toast_.hide();
                 }
             } else if (warning) {
-                MessageBoxW(hwnd_, describe(report).c_str(), title, MB_ICONWARNING);
+                MessageBoxW(hwnd_, describe(report).c_str(), tr(Msg::AppTitle), MB_ICONWARNING);
             }
         }
     }
@@ -524,7 +477,7 @@ private:
             if (w == show_timer) show_progress();
             else if (w == hide_timer) { KillTimer(hwnd_, hide_timer); toast_.hide(); }
             else if (w == arm_timer && gate_.armed() && Clock::now() >= gate_.deadline()) {
-                stop_listening(); set_status(L"单次模式已超时");
+                stop_listening(); set_status(Msg::OnceExpired);
             } else if (w == shell_timer && !quitting_) add_icon();
             return 0;
         case results_message: results(); return 0;
@@ -549,6 +502,8 @@ private:
     std::unique_ptr<Hotkeys> hotkeys_;
     bool paused_{}, listening_{}, has_icon_{}, quitting_{}, failed_{};
     std::wstring status_;
+    Msg status_key_{Msg::Initial};
+    std::optional<Report> status_report_;
     std::mutex mutex_;
     std::deque<Report> inbox_;
     std::unique_ptr<Worker> worker_;
@@ -557,19 +512,22 @@ private:
 } // namespace texhop
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) try {
+    using namespace texhop;
     const std::wstring_view options = args ? args : L"";
     const bool idle_test = options == L"--idle-test";
     const bool quiet = idle_test || options == L"--quiet";
+    if (!idle_test) select_language(load_language(user_config()));
     wil::unique_handle single(CreateMutexW(nullptr, FALSE, L"Local\\TeXHop.Tray.v1"));
     if (!single) return 1;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (quiet) return 0;
-        MessageBoxW(nullptr, L"随式贴已在运行，请点击任务栏通知区域的 π 图标。",
+        MessageBoxW(nullptr, tr(Msg::AlreadyRunning),
                     L"TeXHop", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
     return texhop::Tray{}.run(instance, quiet, idle_test);
 } catch (...) {
-    MessageBoxW(nullptr, L"随式贴启动失败。", L"TeXHop", MB_OK | MB_ICONERROR);
+    using namespace texhop;
+    MessageBoxW(nullptr, tr(Msg::StartupFailed), L"TeXHop", MB_OK | MB_ICONERROR);
     return 1;
 }

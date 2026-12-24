@@ -8,8 +8,40 @@
 #include <utility>
 
 namespace texhop {
-SettingsDialog::SettingsDialog(Preferences current, Login login, Apply apply)
-    : draft_(std::move(current)), login_(login), apply_(std::move(apply)) {}
+namespace {
+// The native hotkey field uses the Windows language for its empty value.
+// Localize only that idle placeholder. Keep all editing in the native control.
+LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (msg==WM_NCDESTROY) RemoveWindowSubclass(field,hotkey_hint,id);
+    if ((msg==WM_PAINT || msg==WM_PRINTCLIENT) && GetFocus()!=field &&
+        !SendMessageW(field,HKM_GETHOTKEY,0,0)) {
+        PAINTSTRUCT ps{};
+        auto dc=msg==WM_PAINT ? BeginPaint(field,&ps) : reinterpret_cast<HDC>(w);
+        if (dc) {
+            const int state=SaveDC(dc);
+            RECT rect{};
+            GetClientRect(field,&rect);
+            FillRect(dc,&rect,GetSysColorBrush(COLOR_WINDOW));
+            SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(field,WM_GETFONT,0,0)));
+            SetTextColor(dc,GetSysColor(COLOR_GRAYTEXT));
+            SetBkMode(dc,TRANSPARENT);
+            rect.left+=MulDiv(3,GetDpiForWindow(field),96);
+            DrawTextW(dc,tr(Msg::NotSet),-1,&rect,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            RestoreDC(dc,state);
+        }
+        if (msg==WM_PAINT) EndPaint(field,&ps);
+        return 0;
+    }
+    const auto result=DefSubclassProc(field,msg,w,l);
+    if (msg==WM_KILLFOCUS || msg==WM_SETFOCUS || msg==HKM_SETHOTKEY)
+        InvalidateRect(field,nullptr,TRUE);
+    return result;
+}
+}
+
+SettingsDialog::SettingsDialog(Preferences current, Login login, Apply apply, ApplyLanguage choose)
+    : saved_(current), draft_(std::move(current)), login_(login), apply_(std::move(apply)),
+      apply_language_(std::move(choose)) {}
 
 bool SettingsDialog::show(HWND owner) {
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
@@ -39,13 +71,38 @@ void SettingsDialog::init() {
     const auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_HOP));
     SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
     CheckDlgButton(hwnd_, IDC_AUTO, draft_.automatic ? BST_CHECKED : BST_UNCHECKED);
-    show_login();
-    for (const auto text : {L"全局智能", L"黑名单 · 排除以下应用", L"白名单 · 仅允许以下应用"})
-        SendDlgItemMessageW(hwnd_, IDC_SCOPE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text));
-    SendDlgItemMessageW(hwnd_, IDC_SCOPE, CB_SETCURSEL, static_cast<WPARAM>(draft_.scope), 0);
+    translate();
     SendDlgItemMessageW(hwnd_, IDC_PROCESS, CB_LIMITTEXT, 255, 0);
+    for(int i=0;i<4;++i) SetWindowSubclass(GetDlgItem(hwnd_,IDC_HOTKEY1+i),hotkey_hint,1,0);
     put_keys(draft_.keys);
     page(IDC_GENERAL);
+}
+
+void SettingsDialog::translate() {
+    SetWindowTextW(hwnd_,tr(Msg::SettingsTitle));
+    for(int i=0;i<4;++i) InvalidateRect(GetDlgItem(hwnd_,IDC_HOTKEY1+i),nullptr,TRUE);
+    static constexpr std::pair<int,Msg> labels[]{
+        {IDC_GENERAL,Msg::General},{IDC_APPS,Msg::Apps},{IDC_KEYS,Msg::Keys},
+        {IDC_AUTO,Msg::EnableAuto},{401,Msg::AutoHint},{IDC_LOGIN,Msg::Login},
+        {IDC_REPAIR,Msg::Repair},{404,Msg::Prompt},{405,Msg::PromptHint},{406,Msg::PauseHint},
+        {IDC_LANGUAGE_LABEL,Msg::Language},{410,Msg::SourcesTitle},{412,Msg::SourcesHint},
+        {IDC_ADD,Msg::Add},{IDC_BROWSE,Msg::Browse},{IDC_REMOVE,Msg::Remove},
+        {420,Msg::KeyHint},{421,Msg::KeyConvert},{422,Msg::KeyRestore},{423,Msg::KeyPause},
+        {424,Msg::KeyToggle},{429,Msg::Clear},{430,Msg::Clear},{431,Msg::Clear},{432,Msg::Clear},
+        {IDC_SUGGEST,Msg::Suggested},{434,Msg::KeyGuide},{IDOK,Msg::OK},{IDCANCEL,Msg::Cancel},
+        {IDC_APPLY,Msg::Apply}
+    };
+    for (const auto& [id,msg] : labels) SetDlgItemTextW(hwnd_,id,tr(msg));
+    auto combo=[&](int id, std::initializer_list<const wchar_t*> values, WPARAM selected) {
+        SendDlgItemMessageW(hwnd_,id,CB_RESETCONTENT,0,0);
+        for (const auto text:values)
+            SendDlgItemMessageW(hwnd_,id,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text));
+        SendDlgItemMessageW(hwnd_,id,CB_SETCURSEL,selected,0);
+    };
+    combo(IDC_SCOPE,{tr(Msg::AllApps),tr(Msg::Excluded),tr(Msg::Included)},static_cast<WPARAM>(draft_.scope));
+    combo(IDC_LANGUAGE,{tr(Msg::Follow),L"简体中文",L"English"},static_cast<WPARAM>(language));
+    refresh_list();
+    show_login();
 }
 
 void SettingsDialog::show_login() {
@@ -54,9 +111,9 @@ void SettingsDialog::show_login() {
     CheckDlgButton(hwnd_, IDC_LOGIN, (login_ == Login::Enabled || login_ == Login::Moved) ? BST_CHECKED : BST_UNCHECKED);
     EnableWindow(GetDlgItem(hwnd_, IDC_LOGIN), login_ != Login::Unavailable);
     const auto hint = login_ == Login::Moved ?
-        L"检测到旧版路径。可修复为本程序，或取消勾选后应用以移除旧启动项。" :
-        login_ == Login::Unavailable ? L"启动项无法安全更新，请检查程序路径或系统权限。" :
-        L"只为当前用户注册。自启动与自动转换可分别设置。";
+        tr(Msg::Moved) :
+        login_ == Login::Unavailable ? tr(Msg::Unavailable) :
+        tr(Msg::LoginHint);
     SetDlgItemTextW(hwnd_, IDC_LOGIN_INFO, hint);
 }
 
@@ -86,8 +143,8 @@ void SettingsDialog::refresh_list() {
             SendDlgItemMessageW(hwnd_, IDC_NAMES, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(value.c_str()));
     }
     SetDlgItemTextW(hwnd_, IDC_SCOPE_HINT, !active ?
-        L"所有可识别的应用均可触发。切换到黑名单或白名单后即可编辑。\n来源不明时请使用手动转换。" :
-        L"按复制程序的文件名匹配，同名程序和同一浏览器的所有网站共用规则。手动转换不受名单限制。");
+        tr(Msg::GlobalHint) :
+        tr(Msg::ListHint));
 }
 
 void SettingsDialog::processes() {
@@ -105,12 +162,12 @@ void SettingsDialog::processes() {
 }
 
 void SettingsDialog::warn(const wchar_t* text) const {
-    MessageBoxW(hwnd_, text, L"随式贴设置", MB_OK | MB_ICONWARNING);
+    MessageBoxW(hwnd_, text, tr(Msg::SettingsTitle), MB_OK | MB_ICONWARNING);
 }
 
 void SettingsDialog::add(std::wstring name) {
     if (draft_.scope == Scope::Global) return;
-    if (!valid_app(name)) { warn(L"请输入可执行文件名，例如 Code.exe。"); return; }
+    if (!valid_app(name)) { warn(tr(Msg::BadApp)); return; }
     auto& list = draft_.scope == Scope::Exclude ? draft_.excluded : draft_.included;
     const auto existing = SendDlgItemMessageW(hwnd_, IDC_NAMES, LB_FINDSTRINGEXACT,
         static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(name.c_str()));
@@ -118,7 +175,7 @@ void SettingsDialog::add(std::wstring name) {
         SendDlgItemMessageW(hwnd_, IDC_NAMES, LB_SETCURSEL, existing, 0);
         return;
     }
-    if (list.size() >= 256) { warn(L"每个名单最多可添加 256 个应用。"); return; }
+    if (list.size() >= 256) { warn(tr(Msg::ListFull)); return; }
     list.push_back(std::move(name));
     refresh_list();
     SendDlgItemMessageW(hwnd_, IDC_NAMES, LB_SETCURSEL, list.size()-1, 0);
@@ -129,7 +186,7 @@ void SettingsDialog::browse() {
     std::wstring file(32768, L'\0');
     OPENFILENAMEW picker{sizeof(OPENFILENAMEW)};
     picker.hwndOwner = hwnd_;
-    picker.lpstrFilter = L"应用程序 (*.exe)\0*.exe\0";
+    picker.lpstrFilter = tr(Msg::Files);
     picker.lpstrFile = file.data();
     picker.nMaxFile = static_cast<DWORD>(file.size());
     picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
@@ -148,17 +205,31 @@ void SettingsDialog::apply(bool close) {
     }
     if (!valid_keys(draft_.keys)) {
         page(IDC_KEYS);
-        warn(L"请用 Ctrl 或 Alt 搭配字母、数字或 F1–F11，避免重复。请保留 Ctrl+C、Ctrl+V、Ctrl+X 和 Ctrl+Alt+V。");
+        warn(tr(Msg::InvalidKeys));
         return;
     }
     std::optional<bool> login;
     if (login_touched_) login = IsDlgButtonChecked(hwnd_, IDC_LOGIN) == BST_CHECKED;
-    const auto problem = apply_(draft_, login);
-    if (!problem.empty()) { warn(problem.c_str()); return; }
+    const auto index=SendDlgItemMessageW(hwnd_,IDC_LANGUAGE,CB_GETCURSEL,0,0);
+    if (index<0 || index>2) { warn(tr(Msg::LangSave)); return; }
+    const auto choice=static_cast<Language>(index);
+    const bool changed=login.has_value() || draft_!=saved_;
+    if (changed || choice==language) {
+        const auto problem=apply_(draft_,login);
+        if (!problem.empty()) { warn(problem.c_str()); return; }
+        saved_=draft_;
+    }
     if (login) {
         login_ = *login ? Login::Enabled : Login::Disabled;
         login_touched_ = false;
         show_login();
+    }
+    if (choice!=language) {
+        if (!apply_language_ || !apply_language_(choice)) {
+            warn(tr(changed ? Msg::LangPartial : Msg::LangSave));
+            return;
+        }
+        translate();
     }
     if (close) EndDialog(hwnd_, IDOK);
 }
@@ -174,7 +245,7 @@ bool SettingsDialog::command(int id, int event) {
         if (login_ == Login::Moved) {
             CheckDlgButton(hwnd_, IDC_LOGIN, BST_CHECKED);
             login_touched_ = true;
-            SetDlgItemTextW(hwnd_, IDC_LOGIN_INFO, L"点击「应用」后，登录时会启动当前版本。");
+            SetDlgItemTextW(hwnd_, IDC_LOGIN_INFO, tr(Msg::RepairHint));
         }
         break;
     case IDC_LOGIN: if (event == BN_CLICKED) login_touched_ = true; break;

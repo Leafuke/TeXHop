@@ -1,4 +1,5 @@
 #include "app/preferences.hpp"
+#include "app/result.hpp"
 #include "fake_port.hpp"
 #include <fstream>
 #include <set>
@@ -114,4 +115,60 @@ TEST(T43) {
     CHECK(login_command(L"x\" -extra").empty());
     CHECK(classify_login({}, {}) == Login::Unavailable);
 }
+
+TEST(T76) {
+    const auto dir=std::filesystem::temp_directory_path() /
+        (L"TeXHop-Locale-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    CHECK(std::filesystem::create_directory(dir));
+    auto file=dir/L"settings.v1";
+    const auto side=dir/L"language.v1";
+    const Preferences old{true,Scope::Include,{L"Editor.exe"},{L"Test.exe"},recommended};
+    CHECK(save_config(file,old));
+    const auto stamp=std::filesystem::last_write_time(file);
+    CHECK(load_language(file)==Language::System);
+    for (auto choice : {Language::English,Language::Chinese,Language::System}) {
+        CHECK(save_language(file,choice) && load_language(file)==choice);
+        CHECK(load_config(file)==old && std::filesystem::last_write_time(file)==stamp);
+    }
+    { std::ofstream invalid(side); invalid<<"zh-CN-extra"; }
+    CHECK(load_language(file)==Language::System && load_config(file)==old);
+    CHECK(std::filesystem::remove(side) && std::filesystem::create_directory(side));
+    CHECK(!save_language(file,Language::English) && load_config(file)==old);
+    CHECK(std::filesystem::remove(side));
+    CHECK(std::filesystem::remove(file));
+    CHECK(std::filesystem::remove(dir));
+}
+TEST(T77) {
+    CHECK(resolve_language(Language::System,0x0804)==Language::Chinese);
+    CHECK(resolve_language(Language::System,0x0404)==Language::Chinese);
+    CHECK(resolve_language(Language::System,0x0409)==Language::English);
+    CHECK(resolve_language(Language::System,0x040c)==Language::English);
+    CHECK(resolve_language(Language::Chinese,0x0409)==Language::Chinese);
+    auto placeholders=[](std::wstring_view value) {
+        std::multiset<std::wstring> result;
+        for(auto i=value.find(L'{');i!=value.npos;i=value.find(L'{',i+1)) {
+            auto end=value.find(L'}',i);
+            CHECK(end!=value.npos && end==i+2);
+            result.emplace(value.substr(i,end-i+1));
+        }
+        return result;
+    };
+    for(const auto& t:translations) {
+        CHECK(*t.zh && *t.en);
+        CHECK(placeholders(t.zh)==placeholders(t.en));
+        if (placeholders(t.zh).empty()) continue;
+        for (auto fmt:{t.zh,t.en}) {
+            int n=1;
+            CHECK(!std::vformat(fmt,std::make_wformat_args(n,n,n,n,n,n,n,n)).empty());
+        }
+    }
+    select_language(Language::English);
+    CHECK(quantity(1,Msg::ConvertedOne,Msg::ConvertedMany)==L"Converted 1 equation");
+    CHECK(quantity(2,Msg::ConvertedOne,Msg::ConvertedMany)==L"Converted 2 equations");
+    CHECK(problem_text({ConvertCode::SourceMismatch,{},8,Conflict::Sign})==L"Equation 8 · Signs disagree");
+    select_language(Language::Chinese);
+    CHECK(problem_text({ConvertCode::SourceMismatch,{},8,Conflict::Sign})==L"第 8 式 · 正负号不一致");
+    select_language(Language::System);
+}
+
 } // namespace

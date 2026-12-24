@@ -1,4 +1,5 @@
 #include "app/worker.hpp"
+#include "app/language.hpp"
 #include "app/feedback.hpp"
 #include "fake_port.hpp"
 #include <condition_variable>
@@ -286,6 +287,28 @@ TEST(T71) {
     CHECK(r.formulas==19 && r.conversion.literal==1 && r.conversion.first_issue);
     CHECK(r.conversion.first_issue->formula_number==20);
     CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==before);
+}
+
+
+TEST(T78) {
+    Pipeline p;
+    Bytes reference;
+    const auto text=to_utf16(resource(IDR_LECTURE_TEXT)).value();
+    const auto html=encode_cf_html(resource(IDR_LECTURE_HTML)).value();
+    for(auto lang:{Language::Chinese,Language::English}) for(auto mode:{Mode::Auto,Mode::Manual,Mode::Once}) {
+        select_language(lang);
+        p.port.replace(text);
+        p.port.at(F::Html)=html;
+        CHECK(p.run(mode).commit.state==State::Published);
+        if(reference.empty()) reference=p.port.at(F::Html);
+        CHECK(reference==p.port.at(F::Html) && p.port.at(F::Text)==unicode(text));
+        const auto seq=p.worker.recovery_sequence();
+        select_language(lang==Language::Chinese ? Language::English : Language::Chinese);
+        CHECK(seq && seq==p.worker.recovery_sequence());
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored);
+        CHECK(html==p.port.at(F::Html) && p.port.at(F::Text)==unicode(text));
+    }
+    select_language(Language::System);
 }
 
 } // namespace

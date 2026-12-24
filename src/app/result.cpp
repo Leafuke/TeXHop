@@ -1,0 +1,81 @@
+#include "app/result.hpp"
+
+namespace texhop {
+namespace {
+Msg reason(const ConvertReason& error) noexcept {
+    switch(error.code) {
+    case ConvertCode::AlreadyStructured: return Msg::NativeOnly;
+    case ConvertCode::SourceMismatch:
+        switch (error.conflict) {
+        case Conflict::Sign: return Msg::SignConflict;
+        case Conflict::Exponent: return Msg::ExponentConflict;
+        case Conflict::Subscript: return Msg::SubConflict;
+        default: return Msg::Mismatch;
+        }
+    case ConvertCode::UnsupportedRich: return Msg::Incomplete;
+    case ConvertCode::NoMath: return Msg::NoFormula;
+    case ConvertCode::AmbiguousTable: return Msg::Columns;
+    case ConvertCode::InvalidInput: return Msg::InvalidCharacters;
+    case ConvertCode::UnclosedDelimiter: return Msg::Unclosed;
+    case ConvertCode::ForbiddenCommand: return Msg::Forbidden;
+    case ConvertCode::InvalidStructure: return Msg::InvalidStructure;
+    case ConvertCode::ParseFailed: return Msg::Syntax;
+    case ConvertCode::LimitExceeded: return Msg::Limit;
+    case ConvertCode::Cancelled: return Msg::Cancelled;
+    default: return Msg::EngineError;
+    }
+}
+Msg commit_message(const CommitResult& commit) noexcept {
+    switch(commit.state) {
+    case CommitState::Restored: return commit.error == ClipboardError::None ? Msg::Restored : Msg::WriteFailed;
+    case CommitState::TextOnly: return Msg::TextOnly;
+    case CommitState::Unconfirmed: return Msg::Unconfirmed;
+    default: break;
+    }
+    switch (commit.error) {
+    case ClipboardError::Busy: return Msg::Busy;
+    case ClipboardError::Stale: return Msg::Stale;
+    case ClipboardError::Cancelled: return Msg::Cancelled;
+    case ClipboardError::Expired: return Msg::OnceExpired;
+    case ClipboardError::OwnWrite: return Msg::OwnWrite;
+    case ClipboardError::AlreadyStructured: return Msg::AlreadyMath;
+    case ClipboardError::Protected: return Msg::Protected;
+    case ClipboardError::SourceDenied: return Msg::Denied;
+    case ClipboardError::Unsupported: return Msg::Unsupported;
+    case ClipboardError::NoMath: return Msg::NoDelimiter;
+    case ClipboardError::TooLarge: return Msg::TooLarge;
+    case ClipboardError::InvalidHtml: case ClipboardError::InvalidText: return Msg::UnsafeFormat;
+    case ClipboardError::ReadFailed: return Msg::ReadFailed;
+    case ClipboardError::CloseFailed: return Msg::CloseFailed;
+    default: return Msg::NotWritten;
+    }
+}
+}
+std::wstring problem_text(const ConvertReason& error) {
+    const auto label=tr(reason(error));
+    return error.formula_number ? message_text(Msg::ProblemAt,*error.formula_number,label) : std::wstring(label);
+}
+
+std::wstring conversion_line(const Report& result,bool compact) {
+    const auto& counts=result.conversion;
+    std::wstring line;
+    auto add=[&](std::wstring_view field) {
+        if (!line.empty()) line+=L" · ";
+        line+=field;
+    };
+    if (result.formulas) add(quantity(result.formulas,Msg::ConvertedOne,Msg::ConvertedMany));
+    else add(tr(Msg::Merged));
+    if (counts.preserved && (!compact || !result.formulas))
+        add(quantity(counts.preserved,Msg::KeptOne,Msg::KeptMany));
+    if (counts.literal) add(quantity(counts.literal,Msg::SourceOne,Msg::SourceMany));
+    if (counts.path==InputPath::Reflow) add(tr(compact ? Msg::Simplified : Msg::Reflow));
+    else if (!compact && counts.path==InputPath::Rich) add(tr(Msg::Rich));
+    else if (!compact && !counts.preserved && !counts.literal) add(tr(Msg::Paste));
+    return line;
+}
+std::wstring describe(const Report& result) {
+    if (result.conversion_error) return problem_text(*result.conversion_error);
+    if (result.commit.state==CommitState::Published) return conversion_line(result,false);
+    return tr(commit_message(result.commit));
+}
+} // namespace texhop
