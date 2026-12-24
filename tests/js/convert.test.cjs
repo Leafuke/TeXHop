@@ -387,3 +387,18 @@ test("T70. Diagnostics count preserved and failed expressions",()=>{
   assert.equal(r.firstIssue.formulaNumber,3);
   assert.equal(r.literal,2);
 });
+
+test("T72. KaTeX selection with Unicode script and independently converted text",()=>{
+  for (const [tex,plain] of [["x^2","x²"],["x_1","x₁"],["\\pi r^2","πr²"],["E=mc^2","E=mc²"]]) {
+    const h=ctx.katex.renderToString(tex);
+    for (const text of [plain,"\\("+tex+"\\)"]) {
+      const result=selected(text+" $z$",h+" $z$");
+      assert.equal(result.total,2,tex);
+      assert.equal(result.preserved,1);
+    }
+    assert.equal(selected(plain+"3 $z$",h+" $z$").code,"SourceMismatch");
+  }
+  const m="<math><msup><mi>x</mi><mn>2</mn></msup></math> $y$";
+  assert.equal(selected("x² $y$",m).total,2);
+  assert.equal(selected("x³ $y$",m).code,"SourceMismatch");
+});

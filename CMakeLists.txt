@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(TeXHop VERSION 0.3.1 LANGUAGES C CXX RC)
+project(TeXHop VERSION 0.4.0 LANGUAGES C CXX RC)
 include(CTest)
 option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
 
@@ -60,14 +60,14 @@ target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl3
 target_include_directories(TeXHop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(BUILD_TESTING)
-    add_executable(texhop_tests tests/main.cpp tests/unit/converter.cpp
+    add_executable(texhop_tests tests/main.cpp tests/inspection.cpp tests/unit/inspection.cpp tests/unit/converter.cpp
         tests/unit/clipboard.cpp tests/unit/scheduler.cpp tests/unit/worker.cpp tests/unit/automatic.cpp tests/unit/preferences.cpp tests/unit/rich.cpp tests/fixtures.rc)
     texhop_target(texhop_tests)
     target_link_libraries(texhop_tests PRIVATE texhop_windows)
     foreach(id B01 B02 B03 T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15
                T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36 T37 T38 T39 T40 T41 T42 T43 T44
                T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T57 T58 T59 T60 T61 T62 T63 T64 T65
-               T66 T67 T68 T69 T70 T71)
+               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()
@@ -87,6 +87,7 @@ if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
         texhop_target(texhop_${tool})
         target_link_libraries(texhop_${tool} PRIVATE texhop_windows user32)
     endforeach()
+    target_sources(texhop_selection_test PRIVATE tests/inspection.cpp)
 endif()
 
 install(TARGETS TeXHop RUNTIME DESTINATION .)

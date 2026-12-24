@@ -228,6 +228,24 @@
     return visit(math,0);
   }
 
+  // A selection can expose native scripts as Unicode even when textContent
+  // of the same MathML subtree has lost the script position. Project only
+  // script runs representable without ambiguity in Unicode.
+  function unicodeProjection(native) {
+    const shape = markupShape(native);
+    const plain = shape.replace(/([_^])\x01([^\x01-\x04]+)\x02/g, (whole,key,value) => {
+      const [,to,from] = scripts[Number(key === "_")];
+      let result="";
+      for (const c of value) {
+        const i=from.indexOf(c);
+        if (i<0) return whole;
+        result+=to[i];
+      }
+      return result;
+    });
+    return /[\x01-\x04]/.test(plain) ? "" : plain;
+  }
+
   function conflict(number, kind) {
     const error = new Rejection("SourceMismatch", undefined, number);
     error.reason.conflict = kind;
@@ -395,9 +413,15 @@
           variants.push(a + tex + b);
         }
       }
-      if (t.native) this.canReflow = false;
+      if (t.native) {
+        this.canReflow = false;
+        if (bytes(t.native)>30000) limit();
+        const projection=unicodeProjection(t.native);
+        if (projection) variants.push(projection.replaceAll("-","−"),projection);
+      }
       if (t.visible && !unpack(t.visible).wrapped) variants.push(t.visible);
       if (!t.native && t.visible && !unpack(t.visible).wrapped) variants.push(t.content);
+      variants.sort((a,b) => folded(b).length - folded(a).length);
       for (const value of variants) {
         const key = folded(value);
         if (!key || !this.input.startsWith(key, start)) continue;

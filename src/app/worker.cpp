@@ -1,5 +1,5 @@
 #include "app/worker.hpp"
-#include "core/unicode.hpp"
+#include "core/selection.hpp"
 #include "win32/clipboard.hpp"
 
 #include <algorithm>
@@ -177,17 +177,8 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     }
     const auto captured = Clock::now();
     report.read_time = captured - start;
-    std::optional<DecodedHtml> rich;
-    if (snapshot->has_html()) {
-        const auto decoded = decode_cf_html(snapshot->html_backup);
-        if (!decoded) { report.commit.error = ClipboardError::InvalidHtml; return report; }
-        rich = *decoded;
-    }
-    const auto source = to_utf8(snapshot->original);
-    if (!source) {
-        report.commit.error = ClipboardError::InvalidText;
-        return report;
-    }
+    const auto input = prepare_selection(*snapshot);
+    if (!input) { report.commit.error = input.error(); return report; }
     Limits limits;
     if (request.deadline) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -201,7 +192,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     std::function<void()> signal;
     if (request.mode == Mode::Auto && progress_)
         signal = [&] { if (!request.stop.stop_requested()) progress_(request.job_id); };
-    auto fragment = Converter{}.convert(*source, limits, request.stop, signal, rich ? &*rich : nullptr);
+    auto fragment = input->convert(limits, request.stop, signal);
     if (!fragment) {
         if (request.deadline && Clock::now() >= *request.deadline)
             report.commit.error = ClipboardError::Expired;

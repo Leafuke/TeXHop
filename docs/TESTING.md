@@ -40,6 +40,23 @@ cmake --build --preset interactive --parallel
 pwsh -NoProfile -File tests/integration/Test-WordRich.ps1
 ```
 
+### 分析和重放选区
+
+交互构建包含 [texhop_selection_test](../tests/integration/selection_test.cpp)。在仓库根目录运行，工具不会随程序发布。以下命令仅使用合成数据，`--example` 输出可供重放的目录。
+
+```powershell
+$tool = '.\out\interactive\Release\texhop_selection_test.exe'
+$case = & $tool --example
+$case
+& $tool --replay ($case[-1] -replace '^Synthetic case: ', '')
+```
+
+`--inspect` 和 `--export` 会读取真实剪贴板，须先取得本次授权。两者只读，沿用格式、隐私与版本检查，使用与正式程序相同的 Unicode 和 CF_HTML 选区。摘要包含 UTF-8 选区在 HTML 上下文内的起止位置、布局类别、处理阶段及首个问题。布局只是概括，不代表还原了原始页面。
+
+`--export` 只根据类别和计数生成新的 `input.txt` 与可选的 `input.cfhtml`，放入 `out/verify/case-*/`。结构类别、处理路径、错误和计数重放不一致时仅保留摘要。不要将原文或网页直接写入测试目录。`--convert-fixture` 是单独的真实写入入口，只接收完全匹配的三式测试文本，遵守下方的真实桌面约束。
+
+按 Codex 桌面端、ChatGPT 网页和其他可用网页分别对照选中整段、局部选区和复制回答。把 Unicode 与 HTML 的配对差异、脚本生成结果、实际粘贴效果分开定位。KaTeX 的视觉副本、带注释的原生公式和 Unicode 脚标可用 T72–T75 做离线复验。
+
 ### 再验证真实粘贴
 
 真实剪贴板测试会替换当前内容。仅在本次任务已授权、已有可替换输入且没有其他转换程序干预时执行。不要为测试擅自退出用户的常驻实例。遇到新的外部复制立即停止，不把旧内容写回。

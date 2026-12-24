@@ -2,6 +2,9 @@
 // Never prints either clipboard representation. Only a byte-exact match for the
 // public three-equation fixture may be submitted by --convert-fixture.
 #include "app/worker.hpp"
+#include "inspection.hpp"
+#include <filesystem>
+#include <fstream>
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -10,11 +13,62 @@
 #include <condition_variable>
 #include <string_view>
 
-int main(int argc, char** argv) try {
+namespace {
+using namespace texhop;
+namespace fs=std::filesystem;
+int show(const qa::Review& review, bool save) {
+    std::puts(qa::describe(review).c_str());
+    if (!review) return 4;
+    if (!save) return 0;
+    auto sample=qa::synthesize(*review);
+    if (!sample) { std::puts("Summary only: no equivalent synthetic example."); return 5; }
+    const auto dir=fs::path("out/verify")/("case-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+    fs::create_directories(dir.parent_path());
+    if (!fs::create_directory(dir)) return 6;
+    auto write=[&](const char* name, const void* data, std::size_t size) {
+        std::ofstream file(dir/name,std::ios::binary);
+        file.exceptions(std::ios::failbit|std::ios::badbit);
+        file.write(static_cast<const char*>(data),static_cast<std::streamsize>(size));
+        file.close();
+    };
+    const auto text=to_utf8(sample->original).value();
+    write("input.txt",text.data(),text.size());
+    if (sample->has_html()) write("input.cfhtml",sample->html_backup.data(),sample->html_backup.size());
+    std::puts(("Synthetic case: "+dir.generic_string()).c_str());
+    return 0;
+}
+
+int replay(const fs::path& dir) {
+    Snapshot sample{};
+    const auto text=dir/"input.txt", html=dir/"input.cfhtml";
+    auto read=[](const fs::path& path, auto& buffer, std::size_t max) {
+        auto n=fs::file_size(path);
+        if (n>max) throw std::length_error("oversized");
+        buffer.resize(static_cast<std::size_t>(n));
+        std::ifstream file(path,std::ios::binary);
+        file.exceptions(std::ios::failbit|std::ios::badbit);
+        file.read(reinterpret_cast<char*>(buffer.data()),static_cast<std::streamsize>(n));
+    };
+    std::string raw;
+    read(text,raw,1u<<20);
+    sample.original=to_utf16(raw).value();
+    if (fs::exists(html)) read(html,sample.html_backup,max_cf_html_bytes);
+    return show(qa::inspect(sample),false);
+}
+}
+
+int wmain(int argc, wchar_t** argv) try {
     using namespace texhop;
-    const std::string_view action = argc == 2 ? argv[1] : "";
-    if (action != "--inspect" && action != "--convert-fixture") {
-        std::puts("Use --inspect (read only) or --convert-fixture (replaces only the exact sample).");
+    if (argc==3 && std::wstring_view(argv[1])==L"--replay") return replay(argv[2]);
+    const std::wstring_view action = argc == 2 ? argv[1] : L"";
+    if (action==L"--example") {
+        Snapshot sample{};
+        sample.original=L"测试 x²";
+        sample.html_backup=encode_cf_html("测试 <span data-math-source='x^3'>x²</span>").value();
+        return show(qa::inspect(sample),true);
+    }
+    if (action != L"--inspect" && action != L"--export" && action != L"--convert-fixture") {
+        std::puts("Offline: --example | --replay DIR. Live: --inspect | --export | --convert-fixture (fixed sample only).");
         return 2;
     }
     const auto seq = GetClipboardSequenceNumber();
@@ -22,6 +76,8 @@ int main(int argc, char** argv) try {
         0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr));
     if (!win || !seq) return 3;
     WinClipboard source(win.get());
+    if (action != L"--convert-fixture")
+        return show(qa::read_only(source,seq),action==L"--export");
     const auto selection = source.read(Request{1, Mode::Manual, seq, {}, {}});
     if (!selection) {
         std::printf("Read skipped: %s (code %d). No write.\n",
@@ -36,7 +92,9 @@ int main(int argc, char** argv) try {
         std::puts("Not the fixed selection. No write.");
         return 5;
     }
-    const auto html = Converter{}.convert(*text);
+    const auto input=prepare_selection(*selection);
+    if (!input) return 6;
+    const auto html = input->convert();
     if (!html || html->display_count() != 3 || html->inline_count() ||
         !html->html().contains("<mfrac>") || !html->html().contains("我们来检查一下单位。")) {
         std::puts("Unexpected structure. No write.");
@@ -44,7 +102,6 @@ int main(int argc, char** argv) try {
     }
     std::printf("Source matched. CF_HTML=%d. 3 display equations, unit fraction retained.\n",
                 int(selection->has_html()));
-    if (action == "--inspect") return 0;
 
     std::mutex mutex;
     std::condition_variable cv;
