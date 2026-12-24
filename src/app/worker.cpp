@@ -129,12 +129,17 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
             continue;
         }
         Report report;
+        const auto began=Clock::now();
         try {
             report = process(*clipboard, *request);
         } catch (...) {
             report.commit.job_id = request->job_id;
             report.commit.error = ClipboardError::PrepareFailed;
         }
+        report.elapsed=Clock::now()-began;
+        report.mode=request->mode;
+        if (report.commit.written_seq) report.sequence=report.commit.written_seq;
+        if (!report.sequence) report.sequence=request->request_seq;
         scheduler_.finish(request->job_id);
         observer_(report);
     }
@@ -175,6 +180,9 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         report.commit.error = snapshot.error();
         return report;
     }
+    report.sequence=snapshot->snapshot_seq;
+    report.source_exe=std::move(snapshot->source_exe);
+    report.rich_input=snapshot->has_html();
     const auto captured = Clock::now();
     report.read_time = captured - start;
     const auto input = prepare_selection(*snapshot);
@@ -193,6 +201,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     if (request.mode == Mode::Auto && progress_)
         signal = [&] { if (!request.stop.stop_requested()) progress_(request.job_id); };
     auto fragment = input->convert(limits, request.stop, signal);
+    report.render_time = Clock::now() - captured;
     if (!fragment) {
         if (request.deadline && Clock::now() >= *request.deadline)
             report.commit.error = ClipboardError::Expired;
@@ -200,7 +209,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         return report;
     }
     const auto converted = Clock::now();
-    report.render_time = converted - captured;
+    report.rendered=true;
     report.formulas = fragment->converted();
     report.conversion = fragment->report();
     const auto commit = [&] {

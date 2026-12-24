@@ -1,5 +1,5 @@
 #include "app/worker.hpp"
-#include "app/result.hpp"
+#include "app/details.hpp"
 #include "app/feedback.hpp"
 #include "app/settings.hpp"
 #include "core/resource.hpp"
@@ -24,7 +24,7 @@ constexpr UINT_PTR arm_timer = 1;
 constexpr UINT_PTR shell_timer = 2;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
-enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings };
+enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details };
 
 INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcept {
     if (msg == WM_INITDIALOG) {
@@ -163,7 +163,7 @@ private:
     }
     void set_status(Msg key, bool announce = true, bool warning = false) {
         status_key_=key;
-        status_report_.reset();
+        result_status_=false;
         display(tr(key),announce,warning);
     }
     void display(std::wstring status, bool announce, bool warning) {
@@ -174,9 +174,32 @@ private:
         if (has_icon_) Shell_NotifyIconW(NIM_MODIFY, &icon);
         if (announce) notify(status_.c_str(), warning);
     }
+    // A paused/manual session still discards its one in-memory result on
+    // the next external change. This watcher never dispatches a read.
+    bool watch() noexcept {
+        if (!registered_) registered_ = AddClipboardFormatListener(hwnd_) != FALSE;
+        return registered_;
+    }
+    void sync_watcher() noexcept {
+        if (!quitting_ && (listening_ || recent_.get())) {
+            watch();
+        } else if (registered_) {
+            RemoveClipboardFormatListener(hwnd_);
+            registered_=false;
+        }
+    }
+    void expire_summary(DWORD seq) {
+        if (!recent_.expire(seq)) return;
+        if (result_status_ && !working_) {
+            set_status(paused_ ? Msg::PauseStatus : automatic_ ? Msg::AutoReady : Msg::ManualReady,false);
+            toast_.hide();
+        }
+        details_.refresh();
+        sync_watcher();
+    }
     void stop_listening() noexcept {
-        if (listening_) RemoveClipboardFormatListener(hwnd_);
         listening_ = false;
+        sync_watcher();
         gate_.reset();
         KillTimer(hwnd_, arm_timer);
     }
@@ -194,7 +217,7 @@ private:
         if (worker_) worker_->cancel();
     }
     bool start_auto() {
-        listening_ = AddClipboardFormatListener(hwnd_) != FALSE;
+        listening_ = watch();
         if (!listening_ || !auto_gate_.start(GetClipboardSequenceNumber())) {
             stop_listening();
             automatic_ = false;
@@ -257,11 +280,12 @@ private:
             if (!save_language(config_,choice)) return false;
             select_language(choice);
             SetWindowTextW(hwnd_,tr(Msg::AppTitle));
-            display(status_report_ ? describe(*status_report_) : std::wstring(tr(status_key_)),false,error_);
+            const auto* report=recent_.get();
+            display(result_status_ && report ? describe(*report) : std::wstring(tr(status_key_)),false,error_);
             if (toast_.visible()) {
                 if (working_) toast_.show(tr(Msg::Progress),false);
-                else if (status_report_ && status_report_->commit.state==CommitState::Published)
-                    toast_.show(conversion_line(*status_report_,true),true);
+                else if (report && report->commit.state==CommitState::Published)
+                    toast_.show(conversion_line(*report,true),true);
                 else toast_.hide();
             }
             return true;
@@ -304,7 +328,7 @@ private:
         const bool was_armed = gate_.armed();
         invalidate();
         if (was_armed) { set_status(Msg::OnceCanceled); return; }
-        listening_ = AddClipboardFormatListener(hwnd_) != FALSE;
+        listening_ = watch();
         if (!listening_ || !gate_.arm(GetClipboardSequenceNumber(), Clock::now()) ||
             !SetTimer(hwnd_, arm_timer, 30000, nullptr)) {
             stop_listening();
@@ -329,9 +353,11 @@ private:
         }
     }
     void clipboard_event() {
-        if (paused_ || !listening_ || quitting_) return;
-        const auto owner = GetClipboardOwner();
+        if (quitting_) return;
         const DWORD seq = GetClipboardSequenceNumber();
+        expire_summary(seq);
+        if (paused_ || !listening_) return;
+        const auto owner = GetClipboardOwner();
         const bool own = owner && worker_->window() == owner && GetClipboardOwner() == owner;
         if (automatic_) {
             if (!seq) {
@@ -353,6 +379,7 @@ private:
     }
     void menu(POINT at) {
         if (quitting_ || !worker_ || settings_open_) return;
+        expire_summary(GetClipboardSequenceNumber());
         if (at.x == -1 && at.y == -1) GetCursorPos(&at);
         wil::unique_hmenu popup(CreatePopupMenu());
         if (!popup) return;
@@ -364,6 +391,7 @@ private:
         AppendMenuW(m, flag, Convert, tr(Msg::MenuConvert));
         AppendMenuW(m, flag | (automatic_ ? MF_GRAYED : 0) | (gate_.armed() ? MF_CHECKED : 0), Arm,
                     gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
+        AppendMenuW(m, MF_STRING, Details, tr(Msg::MenuDetails));
         AppendMenuW(m, can_restore() ? MF_STRING : MF_GRAYED, Restore, tr(Msg::MenuRestore));
         AppendMenuW(m, MF_STRING, Pause, paused_ ? tr(Msg::MenuResume) : tr(Msg::MenuPause));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -381,6 +409,14 @@ private:
     void command(int cmd) {
         switch (cmd) {
         case Settings: settings(); break;
+        case Details: {
+            expire_summary(GetClipboardSequenceNumber());
+            settings_open_=true;
+            const bool requested=details_.show(hwnd_);
+            settings_open_=false;
+            if (requested && !quitting_) restore();
+            break;
+        }
         case Convert: if (!paused_) submit(Mode::Manual, GetClipboardSequenceNumber()); break;
         case Arm: if (!paused_ && !automatic_) arm(); break;
         case Toggle: if (!paused_) toggle(); break;
@@ -414,8 +450,17 @@ private:
                 const bool slow = feedback_.slow(current_, Clock::now());
                 const bool automatic = mode_ == Mode::Auto;
                 const bool success = report.commit.state == CommitState::Published;
+                const auto seq=GetClipboardSequenceNumber();
+                const bool recorded=recent_.accept(report,current_,seq);
                 current_ = 0;
                 dismiss();
+                sync_watcher();
+                expire_summary(GetClipboardSequenceNumber());
+                details_.refresh();
+                if (!warning && (report.sequence!=seq || !seq || (recorded && !recent_.get()))) {
+                    set_status(automatic_ ? Msg::AutoReady : Msg::Stale,false);
+                    continue;
+                }
                 if (automatic && !warning && !success && ((report.conversion_error &&
                     (report.conversion_error->code == ConvertCode::NoMath ||
                      report.conversion_error->code == ConvertCode::AlreadyStructured)) ||
@@ -427,7 +472,8 @@ private:
                 } else {
                     const bool formula_error = automatic && report.conversion_error.has_value() &&
                         report.conversion_error->code != ConvertCode::Cancelled;
-                    status_report_=report;
+                    result_status_=recorded;
+                    status_key_=automatic_ ? Msg::AutoReady : paused_ ? Msg::PauseStatus : Msg::ManualReady;
                     display(describe(report), !automatic || warning, warning || formula_error);
                 }
                 const bool reflow = report.conversion.path == InputPath::Reflow;
@@ -503,7 +549,9 @@ private:
     bool paused_{}, listening_{}, has_icon_{}, quitting_{}, failed_{};
     std::wstring status_;
     Msg status_key_{Msg::Initial};
-    std::optional<Report> status_report_;
+    bool result_status_{}, registered_{};
+    RecentConversion recent_;
+    DetailsDialog details_{recent_,[this]{ return can_restore(); }};
     std::mutex mutex_;
     std::deque<Report> inbox_;
     std::unique_ptr<Worker> worker_;

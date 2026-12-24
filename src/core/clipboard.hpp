@@ -44,6 +44,7 @@ struct Snapshot {
     std::uint32_t request_seq{};
     std::uint32_t snapshot_seq{};
     std::wstring original;
+    std::wstring source_exe; // Optional basename, never an executable path.
     CfHtmlBytes html_backup;
     bool history_requested{};
     bool cloud_requested{};

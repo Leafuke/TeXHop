@@ -86,8 +86,9 @@ ClipboardError recheck(ClipboardPort& port, const ClipboardFormats& original, Mo
 Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_write) {
     if (port.sequence() != request.request_seq) return std::unexpected(Stale);
     if (request.request_seq == last_write && port.own_window()) return std::unexpected(OwnWrite);
+    std::wstring source;
     if (request.mode == Mode::Auto || request.mode == Mode::Once) {
-        const auto source = port.source_name();
+        source = port.source_name();
         if (source.empty() || (request.sources && !request.sources->allows(source)))
             return std::unexpected(SourceDenied);
     }
@@ -139,6 +140,17 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         if (auto reason = recheck(port, *formats, request.mode); reason != None)
             return std::unexpected(reason);
     }
+    // Manual conversion is not subject to the source list. Only ask for
+    // its label after all preflight checks, in this same open session.
+    if (request.mode==Mode::Manual) {
+        try { source=port.source_name(); } catch (...) { source.clear(); }
+    }
+    if (source.size()>4 && source.size()<=255 &&
+        CompareStringOrdinal(source.data()+source.size()-4,4,L".exe",4,TRUE)==CSTR_EQUAL &&
+        source.find_first_of(L"\\/:<>\"|?*")==source.npos &&
+        std::ranges::none_of(source,[](wchar_t c) {
+            return c<32 || (c>=0x202a && c<=0x202e) || (c>=0x2066 && c<=0x2069);
+        })) snapshot.source_exe=std::move(source);
     return snapshot;
 }
 

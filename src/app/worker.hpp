@@ -14,7 +14,12 @@ struct Report {
     ConversionReport conversion;
     bool worker_stopped{};
     bool worker_failed{};
-    // Aggregate-only performance measurements. No source identity or content.
+    std::uint32_t sequence{};
+    Mode mode{};
+    bool rich_input{}, rendered{};
+    std::wstring source_exe;
+    Clock::duration elapsed{};
+    // The UI never receives clipboard text, HTML or an executable path.
     Clock::duration read_time{}, render_time{}, publish_time{};
     unsigned read_retries{}, publish_retries{};
 };

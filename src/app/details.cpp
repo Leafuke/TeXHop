@@ -1,0 +1,96 @@
+#include "app/details.hpp"
+#include "ids.h"
+
+namespace texhop {
+namespace {
+std::wstring route(const Report& r) {
+    const Msg action=r.mode==Mode::Once ? Msg::Once : r.mode==Mode::Auto ? Msg::Auto : Msg::Manual;
+    std::wstring result=tr(action);
+    result+=L" · ";
+    if (!r.rendered && !r.conversion_error) result+=tr(Msg::NoSource);
+    else if (r.conversion.path==InputPath::Reflow) result+=tr(Msg::SimplePath);
+    else if (r.rich_input) result+=tr(r.rendered ? Msg::Rich : Msg::RichInput);
+    else result+=L"Markdown";
+    return result;
+}
+std::wstring notes(const Report& r) {
+    if (r.commit.state!=CommitState::Published) return describe(r);
+    std::wstring line;
+    if (r.conversion.first_issue)
+        line=message_text(Msg::ProblemNote,problem_text(*r.conversion.first_issue),tr(Msg::KeptSource));
+    if (r.conversion.path==InputPath::Reflow) {
+        if (!line.empty()) line+=L"\n";
+        line+=tr(Msg::Reflow);
+    }
+    return line.empty() ? tr(Msg::CanPaste) : line;
+}
+std::wstring timings(const Report& r) {
+    auto ms=[](Clock::duration t){ return std::chrono::round<std::chrono::milliseconds>(t).count(); };
+    auto line=message_text(Msg::Timing,ms(r.elapsed),ms(r.read_time),ms(r.render_time),ms(r.publish_time));
+    if (r.read_retries || r.publish_retries)
+        line+=L"\n"+message_text(Msg::Retries,r.read_retries,r.publish_retries);
+    return line;
+}
+}
+bool DetailsDialog::show(HWND owner) {
+    return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_DETAILS),owner,
+        dispatch,reinterpret_cast<LPARAM>(this))==IDC_DETAIL_RESTORE;
+}
+INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l) noexcept {
+    auto* self=reinterpret_cast<DetailsDialog*>(GetWindowLongPtrW(dialog,DWLP_USER));
+    try {
+        if (msg==WM_INITDIALOG) {
+            self=reinterpret_cast<DetailsDialog*>(l);
+            SetWindowLongPtrW(dialog,DWLP_USER,l);
+            self->window_=dialog;
+            self->refresh();
+            return TRUE;
+        }
+        if (msg==WM_NCDESTROY && self) self->window_=nullptr;
+        if (msg==WM_CLOSE || (msg==WM_COMMAND && (LOWORD(w)==IDOK || LOWORD(w)==IDCANCEL))) {
+            EndDialog(dialog,IDCANCEL);
+            return TRUE;
+        }
+        if (msg==WM_COMMAND && LOWORD(w)==IDC_DETAIL_RESTORE && self) {
+            if (self->recent_.get() && self->can_restore_()) EndDialog(dialog,IDC_DETAIL_RESTORE);
+            else self->refresh();
+            return TRUE;
+        }
+    } catch (...) { EndDialog(dialog,IDCANCEL); }
+    return FALSE;
+}
+void DetailsDialog::refresh() {
+    if (!window_) return;
+    const auto* r=recent_.get();
+    const bool written=r && r->commit.state==CommitState::Published;
+    const bool warn=r && (r->commit.state==CommitState::Unconfirmed || r->commit.state==CommitState::TextOnly);
+    const int icon=warn ? IDI_TEXHOP_WARNING : written ? IDI_AUTO : IDI_HOP;
+    SendDlgItemMessageW(window_,IDC_DETAIL_ICON,STM_SETICON,reinterpret_cast<WPARAM>(
+        LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(icon))),0);
+    SetWindowTextW(window_,tr(Msg::LastTitle));
+    const auto heading=!r ? Msg::NoRecent : warn ? Msg::RestoreAlert :
+        !written ? (r->commit.state==CommitState::Restored ? Msg::WriteFailed : Msg::Skipped) :
+        r->conversion.literal ? Msg::Partial : Msg::Updated;
+    SetDlgItemTextW(window_,IDC_DETAIL_TITLE,tr(heading));
+    SetDlgItemTextW(window_,IDC_DETAIL_HELP,tr(Msg::NoRecentHelp));
+    ShowWindow(GetDlgItem(window_,IDC_DETAIL_HELP),r ? SW_HIDE : SW_SHOWNA);
+    SetDlgItemTextW(window_,IDOK,tr(Msg::Close));
+    const auto restore=GetDlgItem(window_,IDC_DETAIL_RESTORE);
+    SetWindowTextW(restore,tr(Msg::DetailRestore));
+    ShowWindow(restore,written ? SW_SHOWNA : SW_HIDE);
+    EnableWindow(restore,written && can_restore_());
+    auto field=[&](int index, Msg key, const std::wstring& value) {
+        const int visible=value.empty() ? SW_HIDE : SW_SHOWNA;
+        SetDlgItemTextW(window_,IDC_DETAIL_FIRST_LABEL+index,tr(key));
+        SetDlgItemTextW(window_,IDC_DETAIL_FIRST_VALUE+index,value.c_str());
+        ShowWindow(GetDlgItem(window_,IDC_DETAIL_FIRST_LABEL+index),visible);
+        ShowWindow(GetDlgItem(window_,IDC_DETAIL_FIRST_VALUE+index),visible);
+    };
+    field(0,Msg::DetailSource,r ? r->source_exe : L"");
+    field(1,Msg::DetailPath,r ? route(*r) : L"");
+    field(2,Msg::DetailCounts,written ? message_text(Msg::Breakdown,r->formulas,
+        r->conversion.preserved,r->conversion.literal) : L"");
+    field(3,Msg::DetailTime,r ? timings(*r) : L"");
+    field(4,Msg::DetailIssue,r ? notes(*r) : L"");
+}
+} // namespace texhop

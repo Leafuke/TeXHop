@@ -51,6 +51,27 @@ Msg commit_message(const CommitResult& commit) noexcept {
     }
 }
 }
+bool RecentConversion::expire(std::uint32_t sequence) noexcept {
+    if (!report_ || (sequence && report_->sequence==sequence)) return false;
+    report_.reset();
+    return true;
+}
+
+bool RecentConversion::accept(const Report& report,std::uint64_t current,std::uint32_t sequence) {
+    if (!current || current!=report.commit.job_id) return false;
+    expire(sequence);
+    if (!sequence || sequence!=report.sequence) return false;
+    if (report.mode==Mode::Restore && report.commit.state==CommitState::Restored) {
+        report_.reset();
+        return false;
+    }
+    if (report.commit.error==ClipboardError::OwnWrite || report.commit.error==ClipboardError::Stale ||
+        report.commit.error==ClipboardError::Cancelled ||
+        (report.mode==Mode::Restore && report.commit.state==CommitState::Unchanged)) return false;
+    report_=report;
+    return true;
+}
+
 std::wstring problem_text(const ConvertReason& error) {
     const auto label=tr(reason(error));
     return error.formula_number ? message_text(Msg::ProblemAt,*error.formula_number,label) : std::wstring(label);

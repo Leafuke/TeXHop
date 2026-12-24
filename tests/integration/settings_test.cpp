@@ -2,6 +2,7 @@
 // No real user preferences, clipboard access, or login changes. --bindings
 // additionally checks an ephemeral registry tree and briefly holds a test chord.
 #include "app/settings.hpp"
+#include "app/details.hpp"
 #include "test.hpp"
 #include "ids.h"
 #include <wil/resource.h>
@@ -120,9 +121,19 @@ void capture(HWND dialog, const char* name) {
                  GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0,
                  SWP_NOZORDER | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
     RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
-    const auto rendered = PrintWindow(dialog, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
+    bool painted=false;
+    for(int attempt=0;attempt<3 && !painted;++attempt) {
+        if (attempt) Sleep(60);
+        RedrawWindow(dialog,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        if (!PrintWindow(dialog,dc,PW_CLIENTONLY|PW_RENDERFULLCONTENT)) continue;
+        GdiFlush();
+        const auto pixels=static_cast<DWORD*>(data);
+        for(int i=1;i<width*height;++i) {
+            if ((pixels[i]&0xffffff)!=(pixels[0]&0xffffff)) { painted=true; break; }
+        }
+    }
     ShowWindow(dialog, SW_HIDE);
-    CHECK(rendered);
+    CHECK(painted);
     GdiFlush();
     BITMAPFILEHEADER header{};
     header.bfType = 0x4D42;
@@ -217,6 +228,53 @@ int main(int argc, char** argv) try {
     SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,1,0);
     click(IDC_APPLY);
     CHECK(count==2 && changes==2 && language==Language::Chinese);
+    RecentConversion recent;
+    bool canRestore=false;
+    DetailsDialog status(recent,[&]{return canRestore;});
+    wil::unique_hwnd detail(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_DETAILS),
+        nullptr,DetailsDialog::dispatch,reinterpret_cast<LPARAM>(&status)));
+    CHECK(detail && !IsWindowVisible(detail.get()));
+    const auto button=GetDlgItem(detail.get(),IDC_DETAIL_RESTORE);
+    CHECK(button && !(GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE));
+    capture(detail.get(),"empty.bmp");
+    Report sample;
+    sample.commit.job_id=7;
+    sample.commit.state=CommitState::Published;
+    sample.sequence=8;
+    sample.source_exe=L"Codex.exe";
+    sample.formulas=12;
+    sample.mode=Mode::Auto;
+    sample.rich_input=sample.rendered=true;
+    sample.elapsed=std::chrono::milliseconds(38);
+    sample.read_time=std::chrono::milliseconds(11);
+    sample.render_time=std::chrono::milliseconds(24);
+    sample.publish_time=std::chrono::milliseconds(3);
+    sample.conversion={3,1,InputPath::Rich,ConvertReason{ConvertCode::ParseFailed,{},8}};
+    CHECK(recent.accept(sample,7,8));
+    canRestore=true;
+    for(auto lang:{Language::Chinese,Language::English}) {
+        select_language(lang);
+        status.refresh();
+        CHECK(IsWindowEnabled(button) && (GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE));
+        measure(detail.get());
+        capture(detail.get(),lang==Language::English ? "details-en.bmp":"details.bmp");
+    }
+    canRestore=false;
+    status.refresh();
+    CHECK(!IsWindowEnabled(button));
+    CHECK(recent.expire(9));
+    status.refresh();
+    CHECK(!(GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE));
+    CHECK(GetWindowTextLengthW(GetDlgItem(detail.get(),IDC_DETAIL_FIRST_VALUE))==0);
+    sample.rendered=false;
+    sample.source_exe.clear();
+    sample.commit.state=CommitState::Unchanged;
+    sample.conversion_error=ConvertReason{ConvertCode::SourceMismatch,{},2,Conflict::Sign};
+    CHECK(recent.accept(sample,7,8));
+    status.refresh();
+    CHECK(!IsWindowEnabled(button));
+    measure(detail.get());
+    capture(detail.get(),"mismatch-en.bmp");
     std::puts("OK languages, logical DPI 96/144/192, independent language apply.");
     std::puts("OK hidden general, source filtering, preset, clear, staged Apply, no OS changes.");
     return 0;

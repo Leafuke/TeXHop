@@ -1,5 +1,5 @@
 #include "app/worker.hpp"
-#include "app/language.hpp"
+#include "app/result.hpp"
 #include "app/feedback.hpp"
 #include "fake_port.hpp"
 #include <condition_variable>
@@ -308,6 +308,74 @@ TEST(T78) {
         CHECK(p.run(Mode::Restore).commit.state==State::Restored);
         CHECK(html==p.port.at(F::Html) && p.port.at(F::Text)==unicode(text));
     }
+    select_language(Language::System);
+}
+
+
+TEST(T81) {
+    Pipeline p;
+    RecentConversion latest;
+    CHECK(!latest.get());
+    p.port.source=L"Codex.exe";
+    p.port.replace(L"private $a$ $\\bad$");
+    auto r=p.run(Mode::Once);
+    CHECK(r.mode==Mode::Once && r.rendered && r.source_exe==L"Codex.exe");
+    CHECK(r.sequence==p.port.seq && r.elapsed>=r.render_time);
+    CHECK(r.conversion.first_issue && r.conversion.first_issue->formula_number==2);
+    CHECK(!latest.accept(r,r.commit.job_id+1,p.port.seq));
+    CHECK(latest.accept(r,r.commit.job_id,p.port.seq));
+    p.worker.cancel();
+    select_language(Language::Chinese);
+    CHECK(describe(*latest.get()).contains(L"保留源码"));
+    select_language(Language::English);
+    CHECK(describe(*latest.get()).contains(L"1 equation left as LaTeX"));
+    CHECK(!latest.expire(p.port.seq));
+    p.port.replace(L"$b$");
+    CHECK(latest.expire(p.port.seq) && !latest.get());
+    CHECK(!latest.accept(r,r.commit.job_id,p.port.seq));
+    auto next=p.run(Mode::Manual);
+    CHECK(latest.accept(next,next.commit.job_id,p.port.seq));
+    CHECK(!latest.accept(r,next.commit.job_id,p.port.seq));
+    CHECK(latest.get()->commit.job_id==next.commit.job_id);
+    auto restore=p.run(Mode::Restore);
+    CHECK(restore.commit.state==State::Restored);
+    CHECK(!latest.accept(restore,restore.commit.job_id,p.port.seq) && !latest.get());
+    select_language(Language::System);
+}
+TEST(T82) {
+    Pipeline p;
+    p.port.replace(L"$x$");
+    p.port.extra.excluded=true;
+    for(auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+        auto r=p.run(mode);
+        CHECK(r.commit.error==Error::Protected && r.source_exe.empty() && !p.port.body_reads);
+    }
+    p.port.extra.excluded=false;
+    auto policy=std::make_shared<SourcePolicy>();
+    policy->scope=SourcePolicy::Scope::Include;
+    CHECK(p.run(Mode::Auto,policy).source_exe.empty() && !p.port.body_reads);
+    for (auto name : {L"C:\\private\\app.exe", L"not an app", L"bad\n.exe",L"test\u202e.exe"}) {
+        p.port.replace(L"$x$");
+        p.port.source=name;
+        auto r=p.run(Mode::Manual);
+        CHECK(r.commit.state==State::Published && r.source_exe.empty());
+    }
+}
+TEST(T83) {
+    RecentConversion latest;
+    Report r;
+    r.commit.job_id=5;
+    r.sequence=71;
+    r.conversion_error=ConvertReason{ConvertCode::SourceMismatch,{},8,Conflict::Exponent};
+    CHECK(latest.accept(r,5,71));
+    select_language(Language::English);
+    CHECK(describe(*latest.get())==L"Equation 8 · Superscripts disagree");
+    r.conversion_error.reset();
+    r.commit.state=State::TextOnly;
+    CHECK(latest.accept(r,5,71) && describe(*latest.get())==tr(Msg::TextOnly));
+    r.commit.state=State::Unconfirmed;
+    CHECK(latest.accept(r,5,71) && describe(*latest.get())==tr(Msg::Unconfirmed));
+    CHECK(latest.expire(0) && !latest.get());
     select_language(Language::System);
 }
 
