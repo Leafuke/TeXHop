@@ -3,7 +3,7 @@ param([string]$Build = 'out/build', [string]$Output = 'out/release')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $binary = Get-Item -LiteralPath (Join-Path $Build 'Release/TeXHop.exe')
-if ($binary.VersionInfo.ProductVersion -ne '0.4.0') { throw 'Unexpected product version' }
+if ($binary.VersionInfo.ProductVersion -ne '0.5.0') { throw 'Unexpected product version' }
 if ($binary.Length -ge 5MB) { throw 'EXE size exceeds the 5 MiB target' }
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $dump = & $vswhere -products '*' -prerelease -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' |
@@ -29,12 +29,17 @@ foreach($dll in $dlls) {
 }
 "Release dependencies: $($dlls -join ', ')"
 $destination = New-Item -ItemType Directory -Path $Output -Force
-$name = 'TeXHop-v0.4.0-windows-x64'
+$name = 'TeXHop-v0.5.0-windows-x64'
 $package = New-Item -ItemType Directory -Path (Join-Path $destination.FullName $name) -Force
 Copy-Item -LiteralPath $binary.FullName -Destination $package.FullName -Force
-$docs = 'README.md','CHANGELOG.md','THIRD_PARTY_NOTICES.md'
+$docs = 'README.md','README.en.md','CHANGELOG.md','CHANGELOG.en.md','THIRD_PARTY_NOTICES.md'
 foreach($file in $docs) {
-    Copy-Item -LiteralPath (Join-Path $root "docs/user/$file") -Destination $package.FullName -Force
+    $docPath = Join-Path $root "docs/user/$file"
+    $docText = Get-Content -LiteralPath $docPath -Raw -Encoding utf8
+    foreach ($link in [regex]::Matches($docText, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')) {
+        if ($link.Groups[1].Value -cnotin $docs) { throw "Broken offline link in $file" }
+    }
+    Copy-Item -LiteralPath $docPath -Destination $package.FullName -Force
 }
 $exe = Join-Path $package.FullName 'TeXHop.exe'
 $zip = Join-Path $destination.FullName ($name+'.zip')

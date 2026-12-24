@@ -121,6 +121,8 @@ void capture(HWND dialog, const char* name) {
                  GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0,
                  SWP_NOZORDER | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
     RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    // Let the themed radio buttons finish the transition before printing.
+    Sleep(220);
     bool painted=false;
     for(int attempt=0;attempt<3 && !painted;++attempt) {
         if (attempt) Sleep(60);
@@ -209,7 +211,7 @@ int main(int argc, char** argv) try {
     CHECK(!IsWindowVisible(dialog));
     CHECK(!visible(IDC_LANGUAGE));
     click(IDC_GENERAL);
-    CHECK(visible(IDC_LANGUAGE));
+    CHECK(visible(IDC_LANGUAGE) && IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
     SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,2,0);
     CHECK(language==Language::Chinese && changes==0);
     click(IDC_APPLY);
@@ -218,11 +220,14 @@ int main(int argc, char** argv) try {
     GetWindowTextW(dialog,title,64);
     CHECK(std::wstring_view(title)==L"TeXHop Settings");
     measure(dialog);
+    CHECK(IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
     capture(dialog,"general-en.bmp");
     click(IDC_APPS);
     measure(dialog);
+    CHECK(IsDlgButtonChecked(dialog,IDC_APPS)==BST_CHECKED);
     capture(dialog,"sources-en.bmp");
     click(IDC_KEYS);
+    CHECK(IsDlgButtonChecked(dialog,IDC_KEYS)==BST_CHECKED);
     capture(dialog,"hotkeys-en.bmp");
     click(IDC_GENERAL);
     SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,1,0);

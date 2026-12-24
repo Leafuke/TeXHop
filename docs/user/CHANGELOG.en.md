@@ -1,0 +1,40 @@
+# TeXHop release notes
+
+[简体中文](CHANGELOG.md) · [User guide](README.en.md)
+
+## 0.5.0 · 2026-12-25
+
+- Switch between Simplified Chinese, English and the Windows display language in General settings. The language preference is independent of earlier settings.
+- Open **Last conversion details** to check the source, outcome, time and first problem. Restore the original copy if it is still available.
+- Preserve numbering when copying part of an ordered list with sufficient context. Improve nested lists, paragraph spacing and line breaks inside merged table cells.
+- The portable package includes guides and release notes in both languages.
+
+## 0.4.0 · 2026-12-25
+
+- Compare Unicode superscripts and subscripts with existing MathML in web selections, reducing unnecessary skips and duplicate equations.
+- Distinguish conflicting sources from ordinary errors in individual formulas.
+
+## 0.3.1 · 2026-12-25
+
+- Keep the original clipboard when signs, scripts or values in visible text conflict with the formula source. Identify the affected equation where possible.
+- Check repeated expressions at each location and retain the original Unicode text.
+
+## 0.3.0 · 2026-12-24
+
+- Preserve headings, emphasis across equations, lists, tables, quotes and local highlights in all three modes.
+- Use explicit sources in HTML and preserve validated existing equations. Keep individual unsupported expressions as LaTeX when other equations convert.
+- Improve multiline alignment, empty matrix cells and piecewise functions.
+
+## 0.2.0 · 2026-12-24
+
+- Added automatic conversion, pause and restore, progress tips, source filters, custom hotkeys and optional startup at sign-in.
+- Fixed restore availability when Windows adds clipboard formats.
+
+## 0.1.1 · 2026-12-24
+
+- Fixed manual conversion of some Codex selections carrying browser-specific metadata.
+
+## 0.1.0 · 2026-12-24
+
+- Introduced the Windows tray app with manual and one-time conversion.
+- Publish mixed text and MathML while preserving the original Unicode text. Verify the clipboard version before writing and attempt recovery after a failed write.

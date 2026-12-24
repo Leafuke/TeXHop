@@ -1,6 +1,6 @@
 # TeXHop 随式贴
 
-**Windows x64 · 便携预览版** · [更新记录](CHANGELOG.md)
+**Windows x64 · 便携预览版** · [English](README.en.md) · [更新记录](CHANGELOG.md)
 
 从对话或网页选中带公式的讲义，复制后直接粘贴到 OneNote 或 Word。随式贴优先保留标题、加粗、分段、列表和表格，将公式转换为可导入的 MathML。粘贴到纯文本编辑器时保留原始文字。
 

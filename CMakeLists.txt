@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(TeXHop VERSION 0.4.0 LANGUAGES C CXX RC)
+project(TeXHop VERSION 0.5.0 LANGUAGES C CXX RC)
 include(CTest)
 option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
 
@@ -91,4 +91,6 @@ if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
 endif()
 
 install(TARGETS TeXHop RUNTIME DESTINATION .)
-install(FILES docs/user/README.md docs/user/THIRD_PARTY_NOTICES.md docs/user/CHANGELOG.md DESTINATION .)
+install(FILES docs/user/README.md docs/user/README.en.md
+              docs/user/CHANGELOG.md docs/user/CHANGELOG.en.md
+              docs/user/THIRD_PARTY_NOTICES.md DESTINATION .)

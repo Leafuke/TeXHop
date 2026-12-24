@@ -12,7 +12,7 @@
 | 定界符误判、表格丢列、公式渲染失败 | [数学边界](../scripts/math-rules.js)、[渲染](../scripts/convert.js)、[输出校验](../src/core/validate.cpp) | [脚本](../tests/js/convert.test.cjs)、[原生转换](../tests/unit/converter.cpp) |
 | Word 中对齐、括号或矩阵位置不对 | [Office 适配](../scripts/office-math.js)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
 | 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/quickjs_engine.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
-| 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc) | [偏好及快捷键](../tests/unit/preferences.cpp) |
+| 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc) | [偏好及快捷键](../tests/unit/preferences.cpp) |
 
 ## 编译和测试
 
@@ -31,6 +31,12 @@ node --test tests/js/convert.test.cjs
 - QuickJS-NG 保留 C11，静态链接 `qjs`。Release 使用 `/MT`。执行脚本的每个 EXE 都要预留 8 MiB 原生栈，脚本栈另有独立上限。
 - 默认构建不启动托盘或访问真实剪贴板。定向测试、性能测量和桌面工具见[测试指南](TESTING.md)。
 
+## 界面语言
+
+[双语文案表](../resources/messages.inc)中的每个 ID 对应一组中英文完整文案，动态值使用编号占位符。通过 [language.hpp](../src/app/language.hpp) 读取界面线程当前语言，转换器不依赖界面语言。错误和计数留到显示时再翻译。控件使用[资源模板](../resources/app.rc)，加入新设置项时检查[页面分组](../src/app/settings.cpp)、助记键和两种语言的文字宽度。
+
+语言存放在应用设置同目录的 `language.v1`。缺失或损坏时按系统显示语言选择中文或英文。旧版会对 `settings.v1` 重新编码并进行完整比较，修改这份文件的格式前必须考虑向前和向后兼容性。
+
 ## 打包和版本更新
 
 在 Release 构建完成后，先输出到独立目录，避免覆盖用户正在运行的便携版。
@@ -45,4 +51,4 @@ pwsh -NoProfile -File tools/Package.ps1 -Output out/package-check
 
 1. [CMake 项目版本](../CMakeLists.txt)、[文件与界面版本](../resources/app.rc)、[应用清单](../resources/app.manifest)和[打包脚本](../tools/Package.ps1)中的版本检查与文件名。
 2. [使用指南](user/README.md)和[更新记录](user/CHANGELOG.md)只描述用户能感知的行为。程序内嵌的[第三方许可](user/THIRD_PARTY_NOTICES.md)与随包文件共用一份源文件。
-3. 对照 `cmake --install out/build --config Release --prefix out/install-check` 与便携包。两者都应包含程序和 [user/](user/) 下的三份文档。包内链接须在没有源码的情况下可用。
+3. 对照 `cmake --install out/build --config Release --prefix out/install-check` 与便携包。两者都应包含程序和 [user/](user/) 下的中英文指南、两份更新记录和第三方声明，共五份文档。包内链接须在没有源码的情况下可用。

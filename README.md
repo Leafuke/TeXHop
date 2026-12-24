@@ -2,7 +2,7 @@
 
 将带有 LaTeX 公式的对话或笔记复制到 Word、OneNote。随式贴在本机把公式转换为 MathML，尽量保留原文的标题、加粗和列表。粘贴到纯文本编辑器时仍能取回原文。
 
-**Windows x64 · 便携预览版**　[使用指南](docs/user/README.md) · [更新记录](docs/user/CHANGELOG.md)
+**Windows x64 · v0.5.0 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
 
 ## 第一次使用
 
@@ -12,6 +12,8 @@
 电流为 \(I\)，距导线 d 处的磁场为
 \[ B=\frac{\mu_0 I}{2\pi d} \]
 ```
+
+在「设置 → 常规」可选择跟随系统、简体中文或 English。转换后可在托盘的「最近一次转换」中查看本次结果，或恢复仍有效的原文。
 
 在 Word 的普通正文中按 `Ctrl+V`，点进分母尝试编辑。需要保留网页排版时，直接选中正文复制。只想处理一次时，可从托盘选择「转换当前剪贴板」。OneNote 的原生编辑效果仍待独立确认。
 
