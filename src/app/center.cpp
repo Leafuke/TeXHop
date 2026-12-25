@@ -1,4 +1,5 @@
 #include "app/center.hpp"
+#include "app/export_dialog.hpp"
 #include "app/result.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -101,6 +102,7 @@ std::vector<Event> DiagnosticsDialog::selected() const {
 
 void DiagnosticsDialog::selection() {
     const auto chosen=selected();
+    EnableWindow(GetDlgItem(window_,IDC_RECORD_EXPORT),!chosen.empty());
     std::wstring line;
     if (chosen.empty()) line=tr(history_.entries().empty()?Msg::RecordEmpty:Msg::RecordSelect);
     else if (chosen.size()>1) line=message_text(Msg::RecordChosen,chosen.size());
@@ -156,6 +158,7 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
         SetWindowTextW(hwnd,tr(Msg::Center));
         SetDlgItemTextW(hwnd,IDC_RECORD_HELP,tr(Msg::RecordPrivacy));
         SetDlgItemTextW(hwnd,IDC_RECORD_CLEAR,tr(Msg::RecordClear));
+        SetDlgItemTextW(hwnd,IDC_RECORD_EXPORT,tr(Msg::Export));
         SetDlgItemTextW(hwnd,IDOK,tr(Msg::Close));
         for (auto [id,key] : {std::pair{IDC_RECORD_TIME,Msg::RecordTime},{IDC_RECORD_MODE,Msg::RecordMode},
             {IDC_RECORD_STATE,Msg::RecordState},{IDC_RECORD_COUNT,Msg::RecordCount},{IDC_RECORD_TOTAL,Msg::RecordTotal}})
@@ -180,6 +183,12 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
     switch (LOWORD(w)) {
     case IDC_RECORD_TOGGLE: if (log.active(now)) log.stop(); else log.start(now); break;
     case IDC_RECORD_CLEAR: log.clear(now); break;
+    case IDC_RECORD_EXPORT: {
+        self->refresh();
+        auto chosen=self->selected();
+        if (!chosen.empty()) ExportDialog(std::move(chosen)).show(hwnd);
+        break;
+    }
     case IDC_RECORD_LIST: if (HIWORD(w)==LBN_SELCHANGE) self->selection(); break;
     default: return FALSE;
     }

@@ -1,5 +1,6 @@
 #include "app/details.hpp"
 #include "app/center.hpp"
+#include "app/export_dialog.hpp"
 #include "ids.h"
 
 namespace texhop {
@@ -46,6 +47,10 @@ INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l)
             EndDialog(dialog,IDCANCEL);
             return TRUE;
         }
+        if (msg==WM_COMMAND && LOWORD(w)==IDC_RECORD_EXPORT && self) {
+            if (auto* report=self->recent_.get()) ExportDialog({diagnostics::summarize(*report)}).show(dialog);
+            return TRUE;
+        }
         if (msg==WM_COMMAND && LOWORD(w)==IDC_DETAIL_TECH && self) {
             self->expanded_=!self->expanded_;
             self->refresh();
@@ -75,6 +80,8 @@ void DetailsDialog::refresh() {
     SetDlgItemTextW(window_,IDC_DETAIL_HELP,tr(Msg::NoRecentHelp));
     ShowWindow(GetDlgItem(window_,IDC_DETAIL_HELP),r ? SW_HIDE : SW_SHOWNA);
     SetDlgItemTextW(window_,IDOK,tr(Msg::Close));
+    SetDlgItemTextW(window_,IDC_RECORD_EXPORT,tr(Msg::Export));
+    ShowWindow(GetDlgItem(window_,IDC_RECORD_EXPORT),r ? SW_SHOWNA : SW_HIDE);
     const auto restore=GetDlgItem(window_,IDC_DETAIL_RESTORE);
     SetWindowTextW(restore,tr(Msg::DetailRestore));
     ShowWindow(restore,written ? SW_SHOWNA : SW_HIDE);

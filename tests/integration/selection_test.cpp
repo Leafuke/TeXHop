@@ -53,7 +53,18 @@ int replay(const fs::path& dir) {
     read(text,raw,1u<<20);
     sample.original=to_utf16(raw).value();
     if (fs::exists(html)) read(html,sample.html_backup,max_cf_html_bytes);
-    return show(inspection::inspect(sample),false);
+    const auto replay=inspection::inspect(sample);
+    const auto expected=dir/"expected.json";
+    if (fs::exists(expected)) {
+        std::string wanted;
+        read(expected,wanted,4096);
+        if (!replay || inspection::expectation(*replay)!=wanted) {
+            std::puts("Synthetic result differs from expected.json.");
+            return 8;
+        }
+        std::puts("Synthetic result matches expected.json.");
+    }
+    return show(replay,false);
 }
 }
 

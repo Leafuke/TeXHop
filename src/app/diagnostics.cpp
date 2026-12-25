@@ -66,10 +66,6 @@ const char* reason(ClipboardError c) noexcept {
 std::string details(const Event& e) {
     constexpr const char* modes[]{"manual","once","auto","restore"};
     constexpr const char* states[]{"unchanged","published","restored","text-only","unconfirmed"};
-    constexpr const char* layouts[]{"plain","paragraph","emphasis","list","table","other"};
-    constexpr const char* structures[]{"delimiters","attribute","mathml","katex","mixed"};
-    constexpr const char* paths[]{"markdown","rich","reflow"};
-    constexpr const char* conflicts[]{"none","sign","exponent","subscript","value"};
     auto duration=[](std::optional<long long> t){return t ? std::to_string(*t) : "null";};
     auto value=std::format(
         R"({{"mode":"{}","state":"{}","stage":"{}","clipboard":"{}","close_failed":{},)"
@@ -77,15 +73,7 @@ std::string details(const Event& e) {
         modes[std::size_t(e.mode)],states[std::size_t(e.state)],stage(e),reason(e.clipboard),e.close_failed,
         e.total_ms,duration(e.read_ms),duration(e.convert_ms),duration(e.write_ms),e.read_retries,e.write_retries);
     if (!e.profile) return value+R"("input":null})";
-    const auto& s=*e.profile;
-    return value+std::format(
-        R"("input":{{"format":"{}","layout":"{}","structure":"{}","route":"{}","validated":{},)"
-        R"("inline":{},"display":{},"converted":{},"preserved":{},"literal":{},)"
-        R"("issue":"{}","first":{},"conflict":"{}"}}}})",
-        s.html?"unicode+html":"unicode",layouts[std::size_t(s.layout)],structures[std::size_t(s.structure)],
-        paths[std::size_t(s.route)],s.published_candidate,s.inlines,s.displays,
-        s.inlines+s.displays-s.preserved,s.preserved,s.literal,s.issue?inspection::label(*s.issue):"none",
-        s.first?std::to_string(s.first):"null",conflicts[std::size_t(s.conflict)]);
+    return value+R"("input":)"+inspection::expectation(*e.profile)+"}";
 }
 void History::start(Clock::time_point now) noexcept {
     expire(now);

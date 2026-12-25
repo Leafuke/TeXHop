@@ -4,6 +4,7 @@
 #include "app/settings.hpp"
 #include "app/details.hpp"
 #include "app/center.hpp"
+#include "app/export_dialog.hpp"
 #include "test.hpp"
 #include "ids.h"
 #include <wil/resource.h>
@@ -294,9 +295,42 @@ int main(int argc, char** argv) try {
         CHECK(GetWindowTextLengthW(GetDlgItem(diag.get(),IDC_RECORD_INFO))>0);
         measure(diag.get());
         capture(diag.get(),lang==Language::English ? "center-en.bmp":"center.bmp");
+        CHECK(IsWindowEnabled(GetDlgItem(diag.get(),IDC_RECORD_EXPORT)));
+        SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_SETSEL,TRUE,1);
+        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_LIST,LBN_SELCHANGE),0);
+        auto conflict=record;
+        conflict.profile=inspection::Profile{true,inspection::Structure::Attribute,inspection::Layout::Paragraph,
+            InputPath::Rich,0,0,0,0,2,ConvertCode::SourceMismatch,Conflict::Exponent,false};
+        conflict.commit.error=ClipboardError::None;
+        conflict.render_attempted=true;
+        std::vector reports{diagnostics::summarize(conflict),diagnostics::summarize(record)};
+        ExportDialog exporter(reports);
+        wil::unique_hwnd preview(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_EXPORT),
+            nullptr,ExportDialog::dispatch,reinterpret_cast<LPARAM>(&exporter)));
+        CHECK(preview && IsWindowEnabled(GetDlgItem(preview.get(),IDOK)));
+        measure(preview.get());
+        SendDlgItemMessageW(preview.get(),IDC_EXPORT_TARGET,CB_SETCURSEL,1,0);
+        SendDlgItemMessageW(preview.get(),IDC_EXPORT_SYMPTOM,CB_SETCURSEL,3,0);
+        SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
+        for (int i=0;i<200 && !IsWindowEnabled(GetDlgItem(preview.get(),IDOK));++i) {
+            Sleep(20);
+            SendMessageW(preview.get(),WM_TIMER,1,0);
+        }
+        CHECK(IsWindowEnabled(GetDlgItem(preview.get(),IDOK)));
+        wchar_t shown[8192]{};
+        GetDlgItemTextW(preview.get(),IDC_EXPORT_PREVIEW,shown,8192);
+        diagnostics::Package expected(reports,true);
+        expected.configure(diagnostics::Target::OneNote,diagnostics::Symptom::WrongMath);
+        CHECK(expected.preview()==shown && expected.cases()==1);
+        CHECK(expected.save(lang==Language::English ? "diagnostics-en.zip" : "diagnostics.zip"));
+        measure(preview.get());
+        capture(preview.get(),lang==Language::English ? "export-en.bmp":"export.bmp");
+        preview.reset();
+        CHECK(IsWindow(diag.get()) && log.active(Clock::now()));
+        CHECK(log.entries().size()==2);
         SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
         CHECK(!log.active(Clock::now()) && log.entries().size()==2);
-        SendDlgItemMessageW(diag.get(),IDC_RECORD_CLEAR,BM_CLICK,0,0);
+        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_CLEAR,BN_CLICKED),0);
         CHECK(log.entries().empty() && !SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_GETCOUNT,0,0));
     }
     canRestore=false;

@@ -19,6 +19,7 @@ struct Profile {
 Profile profile(const SelectionInput& input, const Conversion& result) noexcept;
 const char* stage(ConvertCode code) noexcept;
 const char* label(ConvertCode code) noexcept;
+std::string expectation(const Profile& profile);
 // Additional information for the development-only read-only inspector.
 struct Summary : Profile {
     std::size_t begin{}, end{};

@@ -1,7 +1,6 @@
 #include "core/inspection.hpp"
 #include <algorithm>
 #include <format>
-#include <tuple>
 
 namespace texhop::inspection {
 namespace {
@@ -41,11 +40,19 @@ const char* label(ConvertCode c) noexcept {
     default: return "engine";
     }
 }
-namespace {
-auto identity(const Profile& s) {
-    return std::tuple{s.html,s.structure,s.layout,s.route,s.inlines,s.displays,s.preserved,s.literal,
-                      s.first,s.issue,s.conflict,s.published_candidate};
-}
+std::string expectation(const Profile& s) {
+    constexpr const char* layouts[]{"plain","paragraph","emphasis","list","table","other"};
+    constexpr const char* structures[]{"delimiters","attribute","mathml","katex","mixed"};
+    constexpr const char* paths[]{"markdown","rich","reflow"};
+    constexpr const char* conflicts[]{"none","sign","exponent","subscript","value"};
+    return std::format(
+        R"({{"format":"{}","layout":"{}","structure":"{}","route":"{}","validated":{},)"
+        R"("inline":{},"display":{},"converted":{},"preserved":{},"literal":{},)"
+        R"("issue":"{}","first":{},"conflict":"{}"}})",
+        s.html?"unicode+html":"unicode",layouts[std::size_t(s.layout)],structures[std::size_t(s.structure)],
+        paths[std::size_t(s.route)],s.published_candidate,s.inlines,s.displays,
+        s.inlines+s.displays-s.preserved,s.preserved,s.literal,s.issue?label(*s.issue):"none",
+        s.first?std::to_string(s.first):"null",conflicts[std::size_t(s.conflict)]);
 }
 
 Review inspect(const Snapshot& snapshot) {
@@ -174,7 +181,7 @@ std::optional<Snapshot> synthesize(const Profile& s) {
         sample.html_backup=std::move(*packet);
     }
     const auto replay=inspect(sample);
-    if (!replay || identity(*replay)!=identity(s)) return {};
+    if (!replay || expectation(*replay)!=expectation(s)) return {};
     return sample;
 }
 } // namespace texhop::inspection
