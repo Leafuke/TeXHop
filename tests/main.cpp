@@ -15,6 +15,9 @@ std::expected<texhop::Snapshot,texhop::ClipboardError> mock_read(const texhop::R
     if (r.job_id==9003) port->extra.excluded=true;
     if (r.job_id==9004) port->extra.embedded=true;
     if (r.job_id==9005) port->after_read=[&p=*port]{ ++p.seq; };
+    if (r.job_id==9008)
+        port->at(ClipboardFormat::Text)=testing::unicode(
+            L"电流为 \\(I\\)，距导线 d 处的磁场为\r\n\\[ B=\\frac{\\mu_0 I}{2\\pi d} \\]");
     if (r.job_id==9006 || r.job_id==9007) {
         if (r.job_id==9007) port->extra={.unknown=true,.metafile=true};
         port->at(ClipboardFormat::Html)=encode_cf_html(testing::prior).value();

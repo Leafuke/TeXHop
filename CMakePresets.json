@@ -31,6 +31,11 @@
       "name": "interactive",
       "configurePreset": "interactive",
       "configuration": "Release"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "windows",
+      "configuration": "Debug"
     }
   ],
   "testPresets": [

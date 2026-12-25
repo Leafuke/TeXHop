@@ -23,7 +23,7 @@ Msg state_label(const Event& e) {
         return (e.profile && e.profile->literal) || e.wps_literal || e.clipboard==ClipboardError::WpsFailed
             ? Msg::RecordPartial : Msg::RecordOK;
     case CommitState::Restored: return Msg::RecordRestored;
-    case CommitState::Unchanged: return Msg::RecordSkipped;
+    case CommitState::Unchanged: return processing_failed(e.clipboard) ? Msg::RecordFailed : Msg::RecordSkipped;
     default: return Msg::RecordFailed;
     }
 }

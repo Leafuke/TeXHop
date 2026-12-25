@@ -9,6 +9,16 @@
 
 namespace texhop {
 namespace reader {class Client;}
+constexpr bool processing_failed(ClipboardError error) noexcept {
+    using enum ClipboardError;
+    switch (error) {
+    case Busy: case ReadTimeout: case ReaderFailed: case ServicePaused:
+    case ConversionTimeout: case TaskTimeout: case CloseFailed: case ReadFailed:
+    case PrepareFailed: case EmptyFailed: case HtmlFailed: case TextFailed:
+        return true;
+    default: return false;
+    }
+}
 enum class Phase { Idle, Queued, Reading, Converting, Confirming, Publishing, Recovering };
 struct StartupTimes {
     long long config_ms{},shell_ms{},ready_ms{};

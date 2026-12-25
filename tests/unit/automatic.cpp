@@ -694,6 +694,30 @@ TEST(T109_Word) {
     CHECK(r.limited_restore && p.port.reads==3);
 }
 
+TEST(T109_Firefox) {
+    Pipeline p;
+    p.port.source=L"firefox.exe";
+    auto& f=p.port.extra;
+    classify_registered(f,L"DataObject");
+    for (auto id:{CF_UNICODETEXT,CF_TEXT,CF_LOCALE,CF_OEMTEXT})
+        CHECK(classify_standard(f,id));
+    classify_registered(f,L"text/x-moz-url-priv");
+    classify_registered(f,L"Ole Private Data");
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        p.port.replace(L"Test \\(x^2+1\\)");
+        const auto reads=p.port.reads;
+        const auto r=p.run(mode);
+        CHECK(!r.awaiting_confirmation && r.commit.state==State::Published && r.formulas==1);
+        CHECK(p.port.reads==reads+1 && decode_cf_html(p.port.at(F::Html))->fragment.contains("<msup>"));
+    }
+    p.port.replace(L"Test \\(x^2+1\\)");
+    f.excluded=true;
+    CHECK(p.run().commit.error==Error::Protected);
+    f.excluded=false;
+    classify_registered(f,L"text/x-moz-url-priv-extra");
+    CHECK(p.run().commit.error==Error::NeedsConfirmation && p.port.empties==3);
+}
+
 TEST(T109_Extra) {
     Pipeline p;
     classify_registered(p.port.extra,L"Private editor metadata");
@@ -861,11 +885,13 @@ TEST(T124) {
                    Error::Unsupported,Error::NeedsConfirmation}) {
         r.commit.error=why;
         CHECK(automatic_cue(r,Notice::Smart,true,45)==Cue::Silent);
+        CHECK(!processing_failed(why));
     }
     r.formulas=1;
     for (auto why:{Error::NeedsConfirmation,Error::ConversionTimeout,Error::ReadTimeout,Error::ReaderFailed,
-                   Error::ServicePaused,Error::Busy,Error::TaskTimeout}) {
+                   Error::ServicePaused,Error::Busy,Error::TaskTimeout,Error::ReadFailed,Error::CloseFailed}) {
         r.commit.error=why;
+        CHECK(processing_failed(why)==(why!=Error::NeedsConfirmation));
         CHECK(automatic_cue(r,Notice::Smart,false,45)==Cue::Failed);
         CHECK(automatic_cue(r,Notice::Smart,true,46)==Cue::Silent);
     }
