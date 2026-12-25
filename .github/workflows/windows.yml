@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +42,24 @@ jobs:
               throw 'Unexpected MSVC switch'
           }
       - run: ctest --preset release
+      - run: ./out/build/Release/texhop_tests.exe
       - run: node --test tests/js/convert.test.cjs
       - name: Verify and stage the portable package locally
-        run: ./tools/Package.ps1
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          ./tools/Package.ps1 -Tag $env:RELEASE_TAG
+          cmake --install out/build --config Release --prefix out/install-check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/Test-Package.ps1 -Install out/install-check
+      - name: Pass only verified assets to the release job
+        if: inputs.release_tag != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: TeXHop-x64
+          path: |
+            out/release/TeXHop.exe
+            out/release/TeXHop-*-windows-x64.zip
+            out/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

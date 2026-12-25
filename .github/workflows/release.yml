@@ -1,0 +1,45 @@
+name: Prepare a draft release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    uses: ./.github/workflows/windows.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  draft:
+    needs: verify
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: TeXHop-x64
+          path: out/release
+      - name: Check the downloaded bytes
+        shell: pwsh
+        run: ./tools/Test-Package.ps1
+      - name: Create draft for an existing tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Unexpected tag' }
+          $notes = "docs/releases/$tag.md"
+          if (!(Test-Path -LiteralPath $notes)) { throw 'Missing bilingual release notes' }
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title "TeXHop $tag · 随式贴" --notes-file $notes out/release/TeXHop.exe "out/release/TeXHop-$tag-windows-x64.zip" out/release/SHA256SUMS.txt
