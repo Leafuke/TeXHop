@@ -4,7 +4,8 @@ param(
     [string]$Reference,
     [string]$Output = 'out/verify/performance',
     [ValidateRange(1,20)][int]$Batches = 3,
-    [ValidateRange(1,100)][int]$Starts = 20
+    [ValidateRange(1,100)][int]$Starts = 20,
+    [switch]$IncludeReader
 )
 $ErrorActionPreference = 'Stop'
 $folder = New-Item -ItemType Directory -Path $Output -Force
@@ -23,17 +24,20 @@ function Invoke-TexHopBenchmark([string]$Label,[string]$Option,[int]$Round) {
     $result = $LASTEXITCODE
     @("[$Label $Option $Round]") + $output | Add-Content -LiteralPath $raw
     if ($result) {throw "$Label $Option round $Round failed ($result)"}
-    if ($Option -in 'cold','warm','rich','record','pipeline' -and
+    if ($Option -in 'cold','warm','rich','record','pipeline','ipc-cold','ipc-warm','ipc','ipc-rich' -and
         !($output -match '^Simulated clipboard: first=')) {throw "Invalid benchmark mode $Option"}
+    if ($Option -like 'ipc*' -and !($output -match '^Reader:')) {throw "Missing reader sample for $Option"}
     foreach ($line in $output) {
         $values = @{}
         foreach ($match in [regex]::Matches($line,'(\w+)=([\d.]+)')) {
             $values[$match.Groups[1].Value] = [double]::Parse($match.Groups[2].Value,[Globalization.CultureInfo]::InvariantCulture)
         }
-        if ($null -eq $values.p95 -and $null -eq $values.first -and $null -eq $values.warmup_ms) {continue}
+        $reader = $line -match '^Reader:'
+        if (!$reader -and $null -eq $values.p95 -and $null -eq $values.first -and $null -eq $values.warmup_ms) {continue}
         $case = $Option
         if ($values.formulas) { $case = "$Option-$($values.formulas)-$($values.input_bytes)" }
-        if ($values.warmup_ms) { $case = 'preparation' }
+        if ($values.warmup_ms) { $case = if ($Option -eq 'ipc-warm') { 'ipc-preparation' } else { 'preparation' } }
+        if ($reader) { $case = "$Option-reader" }
         $rows.Add([pscustomobject]@{version=$Label;round=$Round;sample=$case;first=$values.first;
             median=$values.median;p95=$values.p95;preparation=$values.warmup_ms;
             private=$values.PrivateBytes;working=$values.WorkingSet;handles=$values.Handles;cpu=$values.CPU_ms})
@@ -41,9 +45,16 @@ function Invoke-TexHopBenchmark([string]$Label,[string]$Option,[int]$Round) {
 }
 foreach ($round in 1..$Starts) {
     $options = if ($round%2) { 'cold','warm' } else { 'warm','cold' }
-    foreach ($option in $options) { Invoke-TexHopBenchmark current $option $round }
+    foreach ($option in $options) {
+        Invoke-TexHopBenchmark current $option $round
+        if ($IncludeReader) { Invoke-TexHopBenchmark current "ipc-$option" $round }
+    }
 }
 foreach ($round in 1..$Batches) {
+    # Older reference binaries have no isolated-reader entry point.
+    if ($IncludeReader) {
+        foreach ($option in 'ipc','ipc-rich') { Invoke-TexHopBenchmark current $option $round }
+    }
     $labels = @($versions.Keys)
     if ($round%2 -eq 0) { [array]::Reverse($labels) }
     foreach ($option in 'pipeline','rich','record','cases','direct') {

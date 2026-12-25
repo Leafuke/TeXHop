@@ -271,9 +271,9 @@ int main(int argc, char** argv) {
     if (option=="--ipc-idle") return idle_reader()?0:1;
     if (option=="--ipc-stress" || option=="--ipc-soak") return soak(option=="--ipc-soak",true)?0:1;
     if (option=="--ipc") return pipeline(base,100,false,false,false,true)?0:1;
-    if (option=="--ipc-rich") {
+    if (option=="--ipc-rich" || option=="--ipc-warm" || option=="--ipc-cold") {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
-        return pipeline(text+text,100,true,false,false,true)?0:1;
+        return pipeline(text+text,option=="--ipc-rich"?100:1,true,false,option=="--ipc-warm",true)?0:1;
     }
     if (option=="--soak" || option=="--stress") return soak(option=="--soak")?0:1;
     if (option=="--cases") {
