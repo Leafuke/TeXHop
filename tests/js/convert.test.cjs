@@ -421,3 +421,26 @@ test("T80. Paragraph boundaries, safe spacing and merged cells",()=>{
   assert.match(s.html,/<\/blockquote><hr \/><table>.*<td colspan="2">C<br \/>D<\/td>/);
   assert.doesNotMatch(s.html,/url/);
 });
+
+test("T84. Structured scripts survive flat text, including cached and CSS sources", () => {
+  for (const [kind, tag, css, op, digit] of [
+    ["Exponent","sup","super","^","²"], ["Subscript","sub","sub","_","₂"]]) {
+    for (const styled of ["<"+tag+">2</"+tag+">",
+                          '<span style="vertical-align:'+css+'"><i>2</i></span>']) {
+      const atom = t => '<span data-math-source="'+t+'">x'+styled+'</span>';
+      const bad=selected("$x2$ x2","$x2$ "+atom("x2"));
+      assert.equal(bad.code,"SourceMismatch");
+      assert.equal(bad.conflict,kind);
+      assert.equal(bad.formulaNumber,2);
+      for (const label of ["x2","x"+digit]) {
+        assert.ok(selected(label,atom("x"+op+"2")).html.includes("<m"+tag+">"));
+      }
+      assert.equal(selected("x2",atom("x"+op+"3")).conflict,kind);
+      assert.equal(selected("$x2$","$x"+styled+"$").conflict,kind);
+    }
+  }
+  assert.match(selected("$x2$", "<b>$x</b>2$").html, /<mi>x<\/mi><mn>2/);
+  assert.match(selected("$x^2$", "$<i>x</i>^2$").html, /<msup>/);
+  assert.equal(selected("x2", '<span data-math-source="x2">x2</span>').total,1);
+  assert.equal(selected("x2 $a$", '<unknown><span data-math-source="x2">x<sup>2</sup></span> $a$</unknown>').html,undefined);
+});

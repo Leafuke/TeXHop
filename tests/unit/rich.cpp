@@ -291,4 +291,26 @@ TEST(T80) {
         CHECK(!validate_fragment({m+bad,1,0},c));
 }
 
+TEST(T84) {
+    for (const auto& [tag, css, op, digit, kind] : {
+        std::tuple{"sup","super","^","²",Conflict::Exponent},
+        std::tuple{"sub","sub","_","₂",Conflict::Subscript}}) {
+        for (const auto& part : {"<"s+tag+">2</"+tag+">",
+                "<span style='vertical-align:"s+css+"'><b>2</b></span>"}) {
+            const auto atom=[&](std::string source) {
+                return "<span data-math-source='"+source+"'>x"+part+"</span>";
+            };
+            auto bad=rich("$x2$ x2","$x2$ "+atom("x2"));
+            CHECK(!bad && bad.error().code==ConvertCode::SourceMismatch);
+            CHECK(bad.error().conflict==kind && bad.error().formula_number==2);
+            auto good=atom("x"s+op+"2");
+            CHECK(converted("x2",good).contains("<m"s+tag+">"));
+            CHECK(rich("x"s+digit,good));
+            CHECK(!rich("x2",atom("x"s+op+"3")));
+            CHECK(!rich("$x2$","$x"+part+"$"));
+        }
+    }
+    CHECK(converted("$x2$","<i>$x</i>2$").contains("<mi>x</mi><mn>2</mn>"));
+}
+
 } // namespace

@@ -379,4 +379,19 @@ TEST(T83) {
     select_language(Language::System);
 }
 
+TEST(T85) {
+    Pipeline p;
+    for (auto mode : {Mode::Manual, Mode::Once, Mode::Auto}) {
+        for (auto html : {"$a$ $x<sup>2</sup>$", "$a$ $x<span style='vertical-align:sub'>2</span>$",
+                          "$a$ <span data-math-source='x2'>x<sub>2</sub></span>"}) {
+            p.port.replace(std::string_view(html).contains("data-math") ? L"$a$ x2" : L"$a$ $x2$");
+            p.port.at(F::Html)=encode_cf_html(html).value();
+            const auto original=p.port.contents;
+            auto r=p.run(mode);
+            CHECK(r.conversion_error && r.conversion_error->code==ConvertCode::SourceMismatch);
+            CHECK(r.conversion_error->formula_number==2 && p.port.empties==0 && p.port.contents==original);
+        }
+    }
+}
+
 } // namespace

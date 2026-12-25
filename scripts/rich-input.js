@@ -68,7 +68,8 @@
     if (tag === "em" || tag === "i" || tag === "cite") s.italic = true;
     if (tag === "u" || tag === "ins") s.underline = true;
     if (["s", "strike", "del"].includes(tag)) s.strike = true;
-    if (tag === "sub" || tag === "sup") s.script = tag;
+    const script = scriptStyle(el, css);
+    if (script) s.script = script;
     if (tag === "mark") s.mark = true;
     const weight = css["font-weight"];
     if (/^(?:bold|bolder|[6-9]00|1000)$/.test(weight)) s.bold = true;
@@ -77,8 +78,6 @@
     const deco = css["text-decoration-line"] || css["text-decoration"] || "";
     if (deco.includes("underline")) s.underline = true;
     if (deco.includes("line-through")) s.strike = true;
-    if (css["vertical-align"] === "super") s.script = "sup";
-    if (css["vertical-align"] === "sub") s.script = "sub";
     s.fg = color(css.color || attr(el,"color")?.toLowerCase()) || s.fg;
     s.bg = color(css["background-color"] || css.background) || s.bg;
     if (/^h[1-6]$/.test(tag)) s.heading = true;
@@ -202,6 +201,11 @@
   ];
   const symbolText = s => folded(s).replace(/\u2212/g,"-").replace(/[\u2061\u2062]/g,"");
   function scriptRun(key,s) { return key + "\x01" + s + "\x02"; }
+  function scriptStyle(el, css) {
+    if (css["vertical-align"] === "super") return "sup";
+    if (css["vertical-align"] === "sub") return "sub";
+    if (el.tagName === "sup" || el.tagName === "sub") return el.tagName;
+  }
   function visualShape(s) {
     let result = symbolText(s);
     for (const [key,from,to] of scripts)
@@ -231,8 +235,7 @@
   // A selection can expose native scripts as Unicode even when textContent
   // of the same MathML subtree has lost the script position. Project only
   // script runs representable without ambiguity in Unicode.
-  function unicodeProjection(native) {
-    const shape = markupShape(native);
+  function unicodeProjection(shape) {
     const plain = shape.replace(/([_^])\x01([^\x01-\x04]+)\x02/g, (whole,key,value) => {
       const [,to,from] = scripts[Number(key === "_")];
       let result="";
@@ -345,16 +348,22 @@
     if (!content || (!visible.trim() && !explicit)) fail();
     let evidence;
     if (native && visual !== undefined) doc.dual = true;
-    if (native || (visible.trim() && !printed.wrapped && normalize(visible)!==content)) {
-      const styled = n => {
-        if (n.nodeName === "#text") return visualShape(n.value);
-        if (n.tagName === "annotation") return "";
-        const body=(n.childNodes || []).map(styled).join("");
-        return n.tagName === "sup" ? scriptRun("^",body) :
-               n.tagName === "sub" ? scriptRun("_",body) : body;
-      };
+    // textContent alone cannot distinguish x2 from x<sup>2</sup>. Even a
+    // literal match with the source must account for child script styles.
+    let scripted = false;
+    function styled(n) {
+      if (n.nodeName === "#text") return visualShape(n.value);
+      if (n.tagName === "annotation") return "";
+      const body=(n.childNodes || []).map(styled).join("");
+      const script=n!==el && scriptStyle(n,declarations(n));
+      if (!script || !body) return body;
+      scripted = true;
+      return scriptRun(script==="sup" ? "^" : "_",body);
+    }
+    const shape = !native && visual===undefined ? styled(el) : visualShape(visible);
+    if (native || scripted || (visible.trim() && !printed.wrapped && normalize(visible)!==content)) {
       evidence={source:!!source,dual:visual!==undefined,flat:native ? getTextInsideMath(el) : "",
-                visible:visual!==undefined ? visualShape(visual) : styled(el)};
+                visible:shape, scripted};
     }
     return { content, native, display, visible, evidence, defaultDisplay:el.tagName === "div",
              literal:printed.wrapped ? visible : literal };
@@ -416,7 +425,9 @@
       if (t.native) {
         this.canReflow = false;
         if (bytes(t.native)>30000) limit();
-        const projection=unicodeProjection(t.native);
+      }
+      if (t.native || t.evidence?.scripted) {
+        const projection=unicodeProjection(t.native ? markupShape(t.native) : t.evidence.visible);
         if (projection) variants.push(projection.replaceAll("-","−"),projection);
       }
       if (t.visible && !unpack(t.visible).wrapped) variants.push(t.visible);
@@ -533,7 +544,7 @@
       pending = [];
       const string = segments.map(e => e.str).join("");
       let cursor = 0, index = 0, offset = 0;
-      function take(length, prose) {
+      function take(length, prose, initialScript) {
         const until = cursor + length;
         while (cursor < until) {
           const segment = segments[index];
@@ -542,6 +553,12 @@
           if (prose) {
             if (segment.br) events.push({br:true});
             else addText(segment.str.slice(offset,offset+size),segment.s);
+          } else if (segment.s.script !== initialScript &&
+                     segment.str.slice(offset,offset+size).trim()) {
+            // A script change *inside* delimited TeX would be silently
+            // flattened. Uniform styling around an entire formula is fine.
+            const script = segment.s.script || initialScript;
+            conflict(doc.formulas.length,script==="sup" ? "Exponent" : "Subscript");
           }
           cursor += size;
           offset += size;
@@ -554,7 +571,7 @@
         const token = { display:t.type === "math_display", content:t.content, literal:t.literal };
         seen.formula(token);
         addEquation(token,segments[index].s);
-        take(t.literal.length,false);
+        take(t.literal.length,false,segments[index].s.script);
       });
       if (cursor !== string.length) fail();
     }
