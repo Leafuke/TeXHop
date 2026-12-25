@@ -11,6 +11,15 @@
 
 ## English
 
-Branch from main. Build and test with the commands in the [English README](README.en.md) and run `node --test tests/js/convert.test.cjs`. Keep each change focused. Include sanitized regression cases, test results and any gaps. Update both languages for user-visible changes.
+Branch from main. Use Visual Studio 2026 with MSVC 14.52, Windows SDK and CMake 4.5.1. Build dependencies are included. Run these commands from the repository root.
+
+```powershell
+cmake --preset windows
+cmake --build --preset release --parallel
+ctest --preset release
+node --test tests/js/convert.test.cjs
+```
+
+Keep each change focused. Include sanitized regression cases, test results and any gaps. Update both languages for user-visible changes.
 
 Use simulated clipboard tests by default. Only use a real clipboard with permission and disposable input. Stop on any new external copy. Keep private content out of issues and pull requests. Preserve offline processing and safe restoration. Check licenses before adding dependencies.
