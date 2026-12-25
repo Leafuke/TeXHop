@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(TeXHop VERSION 0.9.0 LANGUAGES C CXX RC)
+project(TeXHop VERSION 0.9.1 LANGUAGES C CXX RC)
 include(CTest)
 option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
 
@@ -43,6 +43,17 @@ foreach(item IN ITEMS third_party/js/katex.min.js third_party/js/markdown-it.umd
 endforeach()
 configure_file(resources/scripts.rc.in scripts.rc @ONLY)
 
+# A change in embedded text must also invalidate the generated RC source.
+set(document_hashes "")
+foreach(item IN ITEMS LICENSE PRIVACY.md PRIVACY.en.md docs/user/THIRD_PARTY_NOTICES.md)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scripts_path}/${item}")
+    file(SHA256 "${scripts_path}/${item}" digest)
+    string(APPEND document_hashes "${digest} ")
+endforeach()
+configure_file(resources/app.rc.in app.rc @ONLY)
+configure_file(resources/app.manifest.in app.manifest @ONLY)
+set(desktop_resources "${CMAKE_CURRENT_BINARY_DIR}/app.rc" "${CMAKE_CURRENT_BINARY_DIR}/app.manifest")
+
 add_library(texhop_core STATIC
     src/core/converter.cpp src/core/inspection.cpp src/core/unicode.cpp src/core/resource.cpp
     src/core/validate.cpp src/engine/quickjs_engine.cpp
@@ -56,7 +67,7 @@ texhop_target(texhop_windows)
 target_compile_definitions(texhop_windows PRIVATE TEXHOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
 
-add_executable(TeXHop WIN32 src/app/tray.cpp src/app/theme.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp src/app/feedback.cpp src/app/settings.cpp resources/app.rc resources/app.manifest)
+add_executable(TeXHop WIN32 src/app/tray.cpp src/app/theme.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp src/app/feedback.cpp src/app/settings.cpp ${desktop_resources})
 texhop_target(TeXHop)
 target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl32 comdlg32 dwmapi uxtheme)
 target_include_directories(TeXHop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -80,7 +91,7 @@ endif()
 
 if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
     add_executable(texhop_settings_test tests/integration/settings_test.cpp src/app/theme.cpp src/app/settings.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp
-        resources/app.rc resources/app.manifest)
+        ${desktop_resources})
     texhop_target(texhop_settings_test)
     target_include_directories(texhop_settings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(texhop_settings_test PRIVATE texhop_windows comctl32 comdlg32 gdi32 dwmapi uxtheme shell32)
@@ -94,4 +105,4 @@ endif()
 install(TARGETS TeXHop RUNTIME DESTINATION .)
 install(FILES docs/user/README.md docs/user/README.en.md
               docs/user/CHANGELOG.md docs/user/CHANGELOG.en.md
-              docs/user/THIRD_PARTY_NOTICES.md DESTINATION .)
+              docs/user/THIRD_PARTY_NOTICES.md LICENSE PRIVACY.md PRIVACY.en.md DESTINATION .)

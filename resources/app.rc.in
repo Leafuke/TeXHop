@@ -1,3 +1,4 @@
+// Embedded document hashes: @document_hashes@
 #pragma code_page(65001)
 #include <windows.h>
 #include "ids.h"
@@ -14,8 +15,8 @@ IDR_PRIVACY_ZH RCDATA "PRIVACY.md"
 IDR_PRIVACY_EN RCDATA "PRIVACY.en.md"
 
 1 VERSIONINFO
-FILEVERSION 0,9,0,0
-PRODUCTVERSION 0,9,0,0
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -26,11 +27,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", "TeXHop 随式贴"
-            VALUE "FileVersion", "0.9.0"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
             VALUE "LegalCopyright", TEXHOP_COPYRIGHT
             VALUE "OriginalFilename", "TeXHop.exe"
             VALUE "ProductName", "TeXHop"
-            VALUE "ProductVersion", "0.9.0"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
         END
     END
     BLOCK "VarFileInfo"
@@ -45,7 +46,7 @@ CAPTION "TeXHop"
 FONT 9, "Segoe UI"
 BEGIN
     ICON IDI_HOP, -1, 14, 12, 22, 22
-    LTEXT "TeXHop     0.9.0   ·   Windows x64", -1, 45, 11, 329, 13
+    LTEXT "TeXHop     @PROJECT_VERSION@   ·   Windows x64", -1, 45, 11, 329, 13
     LTEXT TEXHOP_COPYRIGHT, -1, 45, 25, 329, 13
     CONTROL "", IDC_ABOUT_INFO, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP | WS_GROUP, 14, 46, 79, 21
     CONTROL "", IDC_ABOUT_PRIVACY, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE, 98, 46, 82, 21
@@ -133,7 +134,7 @@ FONT 9, "Segoe UI"
 BEGIN
     ICON IDI_HOP, -1, 14, 14, 20, 20
     LTEXT "TeXHop", IDC_BRAND, 39, 13, 68, 19
-    LTEXT "v0.9.0", IDC_VERSION, 39, 27, 65, 12
+    LTEXT "v@PROJECT_VERSION@", IDC_VERSION, 39, 27, 65, 12
     CONTROL "", IDC_GENERAL, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP | WS_GROUP, 9, 56, 96, 23
     CONTROL "", IDC_STYLE, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE, 9, 82, 96, 23
     CONTROL "", IDC_APPS, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE, 9, 108, 96, 23

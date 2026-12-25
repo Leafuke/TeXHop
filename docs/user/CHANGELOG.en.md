@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.9.1 · 2026-12-25
+
+- Choose the standalone TeXHop.exe or a ZIP with bilingual guides. Both contain the same unsigned program.
+- Read privacy and licensing information offline in **About and licenses**. Open the guide or feedback page from there.
+- Quick start explains how to copy a sample without triggering code protection. Qwen Chat and Qwen Studio compatibility issues remain open.
+
 ## 0.9.0 · 2026-12-25
 
 - Choose System default, Light or Dark in the redesigned settings. Details, diagnostics, export and About share the new colors.
