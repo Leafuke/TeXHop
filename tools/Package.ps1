@@ -3,7 +3,7 @@ param([string]$Build = 'out/build', [string]$Output = 'out/release')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $binary = Get-Item -LiteralPath (Join-Path $Build 'Release/TeXHop.exe')
-$version = '0.8.0'
+$version = '0.9.0'
 if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected product version' }
 if ($binary.Length -ge 5MB) { throw 'EXE size exceeds the 5 MiB target' }
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'

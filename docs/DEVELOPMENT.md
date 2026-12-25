@@ -53,3 +53,7 @@ pwsh -NoProfile -File tools/Package.ps1 -Output out/package-check
 1. [CMake 项目版本](../CMakeLists.txt)、[文件与界面版本](../resources/app.rc)、[应用清单](../resources/app.manifest)和[打包脚本](../tools/Package.ps1)中的版本检查与文件名。
 2. [使用指南](user/README.md)和[更新记录](user/CHANGELOG.md)只描述用户能感知的行为。程序内嵌的[第三方许可](user/THIRD_PARTY_NOTICES.md)与随包文件共用一份源文件。
 3. 对照 `cmake --install out/build --config Release --prefix out/install-check` 与便携包。两者都应包含程序和 [user/](user/) 下的中英文指南、两份更新记录和第三方声明，共五份文档。包内链接须在没有源码的情况下可用。
+
+## 外观与快捷键
+
+新偏好文件 appearance.v1 固定为 TH1 和三位 ASCII 数字。依次为系统、浅色、深色（0–2），智能、逐次、仅异常（0–2），以及是否显示过引导（0–1）。旧版无需解析它。只在偏好文件均不存在且为普通启动时尝试引导。窗口资源使用分组控件，新增页面同步检查导航编号、焦点遍历和双语可用宽度。实际写回及自动提示由托盘控制，快捷键录入和导出的子窗口使用独立作用域。

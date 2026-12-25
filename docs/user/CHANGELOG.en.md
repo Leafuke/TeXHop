@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.9.0 · 2026-12-25
+
+- Choose System default, Light or Dark in the redesigned settings. Details, diagnostics, export and About share the new colors.
+- Choose Smart, Every conversion or Issues only for automatic notifications. A new copy clears obsolete tips.
+- The tray menu shows assigned shortcuts and Quick start. Keep using shortcuts while viewing details and diagnostics.
+
 ## 0.8.0 · 2026-12-25
 
 - Prepare the engine for automatic and one-time conversions. Process long paragraphs faster and stop obsolete work sooner.

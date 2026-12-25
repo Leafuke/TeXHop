@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(TeXHop VERSION 0.8.0 LANGUAGES C CXX RC)
+project(TeXHop VERSION 0.9.0 LANGUAGES C CXX RC)
 include(CTest)
 option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
 

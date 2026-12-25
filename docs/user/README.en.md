@@ -4,6 +4,10 @@
 
 Copy notes with LaTeX equations from a conversation, web page or Markdown document. TeXHop prepares HTML with MathML for Word and OneNote while keeping the original text available for plain text editors. Processing happens on your computer.
 
+## Quick start
+
+On the first regular launch, a tray notification can take you to **Quick start**. You can always open it from the π menu. **Try once** prepares the next copy for 30 seconds. You can also choose automatic or manual mode. Closing the page leaves your mode unchanged. Silent startup skips the guide. People upgrading without saved preferences may see one invitation.
+
 ## Try your first conversion
 
 1. Extract the ZIP and run `TeXHop.exe`. If another version is running, exit it from its tray menu first. Exiting clears its in-memory restore copy.
@@ -32,9 +36,20 @@ Automatic mode and **Convert next copy** prepare the engine with a built-in exam
 | Restore original clipboard | Restores the last available original text and HTML. Undo and paste again to change an existing note. |
 | Pause conversion | Stops conversions for this session. Restore remains available until you copy something else or exit. Resuming skips copies made during the pause. |
 | Diagnostics | Start or stop a timed session, inspect records, clear them or export a selection. |
-| Settings | Select your language, source list, shortcuts and sign-in preference. Choose **Apply** or **OK** to save. |
+| Settings | Set language, appearance, notifications, sources, shortcuts and startup. Choose **Apply** or **OK** to save. |
+| Quick start | Review copying, pasting and restoring. Try a single conversion or choose your mode. |
 
 Green indicates manual mode, purple automatic mode, blue a pending one-time conversion, orange work in progress and gray a pause. Red indicates a problem. If a restore could not be verified, copy again from the source.
+
+## Appearance and notifications
+
+In **Settings → Appearance**, choose System default, Light or Dark. The default follows changes to the Windows app theme. High contrast uses system colors. Windows controls its own menus and file dialogs. The sample previews your changes. Choose Apply or OK to save them.
+
+- **Smart** keeps fast successes quiet. Once equations are detected, a task taking at least 200 ms can show a wait tip followed by confirmation.
+- **Every conversion** also confirms fast successes.
+- **Issues only** keeps normal progress and success messages in the tray.
+
+All three modes flag retained source, formatting changes and confirmed formula errors. Ordinary text, filtered copies and outdated tasks stay silent. Important restore warnings always remain enabled. Ready to paste means the clipboard was updated. The destination app controls how it imports the content.
 
 ## Settings
 
@@ -52,7 +67,9 @@ TeXHop handles `\(...\)`, `\[...\]`, `$...$` and `$$...$$`. A web selection can 
 - **Reformatted from plain text** means the text and equations were accounted for, but some original styling could not be retained.
 - **Clipboard unchanged** can indicate inconsistent sources, conflicting signs or scripts, an incomplete selection, unsupported formats or no successful conversions.
 
-Most fast conversions are silent. Hover over the tray icon or open **Last conversion details**. A tip appears for slower conversions after 200 ms, for retained LaTeX and for formatting changes.
+Hover over the tray icon or open **Last conversion details**. The tray menu shows assigned shortcuts. All four work while viewing diagnostics or details. While browsing settings you can convert, restore or pause using the applied shortcuts. Use settings to change automatic mode. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
+
+Appearance, notification preferences and the guide flag are stored in `appearance.v1` alongside the existing settings. A missing or invalid file falls back to System default and Smart.
 
 TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
 
