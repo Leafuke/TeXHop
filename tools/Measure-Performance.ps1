@@ -50,5 +50,5 @@ foreach ($round in 1..$Batches) {
         foreach ($label in $labels) { Invoke-TexHopBenchmark $label $option $round }
     }
 }
-$rows | Export-Csv -NoTypeInformation -LiteralPath $summary -Encoding utf8
+$rows | Export-Csv -LiteralPath $summary -Encoding utf8
 "Recorded $($rows.Count) measurements in $summary"

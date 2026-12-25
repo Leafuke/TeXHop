@@ -2,7 +2,7 @@
 
 将带有 LaTeX 公式的对话或笔记复制到 Word、OneNote。随式贴在本机把公式转换为 MathML，尽量保留原文的标题、加粗和列表。粘贴到纯文本编辑器时仍能取回原文。
 
-**Windows x64 · v0.7.0 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
+**Windows x64 · v0.8.0 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
 
 ## 第一次使用
 
@@ -37,6 +37,7 @@ ctest --preset release
 | 理解公式转换、剪贴板写回与恢复 | [架构与设计取舍](docs/ARCHITECTURE.md) |
 | 查看各输入和目标应用的验证范围 | [兼容性矩阵](docs/COMPATIBILITY.md) |
 | 复现问题、补充回归或验证 Office 粘贴 | [测试指南](docs/TESTING.md) |
+| 测量速度和长期资源占用 | [性能验证](docs/PERFORMANCE.md) |
 | 核对或升级离线依赖 | [依赖来源与维护](docs/DEPENDENCIES.md) |
 
 Copyright © 2026 Leafuke · [第三方许可](docs/user/THIRD_PARTY_NOTICES.md)

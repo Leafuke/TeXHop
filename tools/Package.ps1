@@ -3,7 +3,8 @@ param([string]$Build = 'out/build', [string]$Output = 'out/release')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $binary = Get-Item -LiteralPath (Join-Path $Build 'Release/TeXHop.exe')
-if ($binary.VersionInfo.ProductVersion -ne '0.7.0') { throw 'Unexpected product version' }
+$version = '0.8.0'
+if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected product version' }
 if ($binary.Length -ge 5MB) { throw 'EXE size exceeds the 5 MiB target' }
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $dump = & $vswhere -products '*' -prerelease -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' |
@@ -29,7 +30,7 @@ foreach($dll in $dlls) {
 }
 "Release dependencies: $($dlls -join ', ')"
 $destination = New-Item -ItemType Directory -Path $Output -Force
-$name = 'TeXHop-v0.7.0-windows-x64'
+$name = "TeXHop-v$version-windows-x64"
 $package = New-Item -ItemType Directory -Path (Join-Path $destination.FullName $name) -Force
 Copy-Item -LiteralPath $binary.FullName -Destination $package.FullName -Force
 $docs = 'README.md','README.en.md','CHANGELOG.md','CHANGELOG.en.md','THIRD_PARTY_NOTICES.md'
@@ -48,7 +49,6 @@ $paths = $contents | ForEach-Object { Join-Path $package.FullName $_ }
 Compress-Archive -LiteralPath $paths -DestinationPath $zip -CompressionLevel Optimal -Force
 $sum = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 $zsum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-@("$sum  $name/TeXHop.exe", "$zsum  $name.zip") | Set-Content -LiteralPath (Join-Path $destination.FullName 'SHA256SUMS.txt') -Encoding ascii
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
     if ($archive.Entries.Count -ne $contents.Count) {throw 'Unexpected package entries'}
@@ -63,6 +63,9 @@ try {
         } finally { $stream.Dispose() }
     }
 } finally { $archive.Dispose() }
+foreach ($manifest in 'SHA256SUMS.txt',"SHA256SUMS-v$version.txt") {
+    @("$sum  $name/TeXHop.exe", "$zsum  $name.zip") | Set-Content -LiteralPath (Join-Path $destination.FullName $manifest) -Encoding ascii
+}
 "Verified $zip"
 "EXE SHA-256 $sum"
 "ZIP SHA-256 $zsum"

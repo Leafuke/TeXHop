@@ -11,8 +11,8 @@ IDI_TEXHOP_WARNING ICON "warning.ico"
 IDR_NOTICES RCDATA "docs/user/THIRD_PARTY_NOTICES.md"
 
 1 VERSIONINFO
-FILEVERSION 0,7,0,0
-PRODUCTVERSION 0,7,0,0
+FILEVERSION 0,8,0,0
+PRODUCTVERSION 0,8,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -23,11 +23,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", "TeXHop 随式贴"
-            VALUE "FileVersion", "0.7.0"
+            VALUE "FileVersion", "0.8.0"
             VALUE "LegalCopyright", TEXHOP_COPYRIGHT
             VALUE "OriginalFilename", "TeXHop.exe"
             VALUE "ProductName", "TeXHop"
-            VALUE "ProductVersion", "0.7.0"
+            VALUE "ProductVersion", "0.8.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -42,7 +42,7 @@ CAPTION "TeXHop"
 FONT 9, "Segoe UI"
 BEGIN
     ICON IDI_HOP, -1, 12, 12, 22, 22
-    LTEXT "TeXHop     0.7.0   ·   Windows x64", -1, 43, 11, 294, 13
+    LTEXT "TeXHop     0.8.0   ·   Windows x64", -1, 43, 11, 294, 13
     LTEXT "", IDC_ABOUT_HELP, 43, 26, 300, 23
     LTEXT "", IDC_ABOUT_PRIVACY, 12, 51, 332, 22
     LTEXT "", IDC_ABOUT_LICENSE, 12, 76, 330, 12
@@ -129,7 +129,7 @@ BEGIN
     CONTROL "", IDC_KEYS, "Button", BS_AUTORADIOBUTTON | BS_PUSHLIKE, 12, 57, 78, 20
     ICON IDI_HOP, -1, 14, 182, 20, 20
     LTEXT "TeXHop", -1, 14, 206, 76, 12
-    LTEXT "v0.7.0", -1, 14, 218, 72, 11
+    LTEXT "v0.8.0", -1, 14, 218, 72, 11
     CONTROL "", -1, "Static", SS_ETCHEDVERT, 99, 12, 1, 215
 
     AUTOCHECKBOX "", IDC_AUTO, 113, 13, 245, 14, WS_GROUP | WS_TABSTOP

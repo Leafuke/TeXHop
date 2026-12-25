@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.8.0 · 2026-12-25
+
+- Prepare the engine for automatic and one-time conversions. Process long paragraphs faster and stop obsolete work sooner.
+- Reuse prepared data while the clipboard is busy. Improve tray notifications and shutdown handling. Fix a resource leak when reopening conversion details.
+- Show queue time in technical details. Cancel extended previews and save reports in the background.
+
 ## 0.7.0 · 2026-12-25
 
 - Recognize TeX fields on elements with an explicit math role and KaTeX roots and vectors inside source wrappers. Preserve repeated equations at distinct positions.

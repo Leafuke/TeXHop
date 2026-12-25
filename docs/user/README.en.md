@@ -19,6 +19,8 @@ The magnetic field at a distance d from a wire carrying current \(I\) is
 
 To preserve formatting, select the formatted passage itself. Some **Copy response** buttons provide only Markdown. TeXHop can reconstruct formatting marked in the text, but it cannot recover styles missing from the source.
 
+Automatic mode and **Convert next copy** prepare the engine with a built-in example. This does not read the clipboard or use up the one-time conversion. A new copy invalidates pending results.
+
 ## Tray menu
 
 | Command | What it does |
@@ -62,13 +64,13 @@ TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. V
 
 ## Reporting a problem
 
-For a single task, open **Last conversion details** before copying anything else. Choose **Show technical details** for the stage and reason codes. A dash indicates a stage that did not run. Choose **Export report** to preview the current result even if recording was off.
+For a single task, open **Last conversion details** before copying anything else. Choose **Show technical details** for the stage and reason codes. The total includes queue time. Technical details show any measurable wait. A dash indicates a stage that did not run. Choose **Export report** to preview the current result even if recording was off.
 
 For a sequence of tasks, open **Diagnostics** in the tray and start a 15-minute session. Reproduce the issue. The session continues after you close the window. A check mark appears in the tray menu. Recording leaves your conversion mode and filters unchanged. Select one row for details or use Ctrl or Shift for multiple rows. Records cannot restore clipboard content.
 
 Recording is off by default. Each session runs for at most 15 minutes. Up to 200 summaries from the last 15 minutes stay in memory, with the oldest dropped first. Stopping retains unexpired rows. Clearing removes rows without stopping an active session. Exiting clears them and recording stays off on restart.
 
-Choose the paste target and observed issue if helpful. A successful write means the clipboard was updated. Only the target app can confirm the paste. The preview freezes your selection. Review it, then choose **Save as** to save a local ZIP. Cancelling creates no report. Saved files stay under your control. TeXHop never uploads them.
+Choose the paste target and observed issue if helpful. A successful write means the clipboard was updated. Only the target app can confirm the paste. The preview freezes your selection. Review it, then choose **Save as** to save a local ZIP. You can cancel a save before the final file replacement. Saved files stay under your control. TeXHop never uploads them.
 
 - Standard reports contain versions, target and symptom choices, processing stages, format categories, counts, timings and reason codes. They exclude original text and equations, URLs, source app names, paths and settings.
 - **Extended report** generates new text and equations from categories and counts. It includes only synthetic cases whose results match on replay. Otherwise you receive the summary. Replay cannot confirm the original page or Office import.
