@@ -1,6 +1,6 @@
 # TeXHop
 
-**Windows x64 · Portable preview** · [简体中文](README.md) · [Release notes](CHANGELOG.en.md)
+**Windows x64 · Portable edition** · [简体中文](README.md) · [Release notes](CHANGELOG.en.md)
 
 Copy notes with LaTeX equations from a conversation, web page or Markdown document. TeXHop prepares HTML with MathML for Word and OneNote while keeping the original text available for plain text editors. Processing happens on your computer.
 
@@ -10,9 +10,9 @@ On the first regular launch, a tray notification can take you to **Quick start**
 
 ## Try your first conversion
 
-1. Extract the ZIP and run `TeXHop.exe`. If another version is running, exit it from its tray menu first. Exiting clears its in-memory restore copy.
+1. Save the standalone EXE in a permanent folder or extract the ZIP. Run `TeXHop.exe`. If another version is running, exit it from its tray menu first. Exiting clears its in-memory restore copy.
 2. Find **π** in the Windows notification area, including hidden icons. Click it and enable **Automatic conversion**. The icon turns purple. Only new copies are processed.
-3. Copy both lines below without the code fences.
+3. Use the code block’s copy button. If unavailable, copy just the two lines from a plain text editor. Selecting a formatted code block can trigger code protection.
 
 ```text
 The magnetic field at a distance d from a wire carrying current \(I\) is
@@ -77,7 +77,7 @@ TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. V
 
 - Select complete paragraphs for headings and lists. Include the entire fraction, root or matrix. If the original selection cannot be verified, try Markdown from **Copy response**.
 - A KaTeX selection can include visual text, a math tree and a source annotation for one equation. TeXHop checks these together. If a page removes drawings, complete delimited source helps verify the remaining structure. Elements marked `role="math"` can also provide `data-latex` or `data-tex`. Conflicts leave the clipboard unchanged.
-- The same six complex equations have been checked as Markdown, KaTeX, native MathML and HTML source fields. Files generated from Markdown and KaTeX passed import, editing, undo and reopen checks in Word for Windows. Website clipboard formats and OneNote paste remain unverified.
+- The same six complex equations have been checked as Markdown, KaTeX, native MathML and HTML source fields. Files generated from Markdown and KaTeX passed import, editing, undo and reopen checks in Word for Windows. The maintainer reports successful use with Codex desktop, ChatGPT, DeepSeek and Gemini on the web, and pasting into Word and OneNote. Qwen Chat and Qwen Studio may have compatibility issues. Results depend on the selection, browser and Office version.
 
 ## Reporting a problem
 
@@ -95,7 +95,7 @@ Choose the paste target and observed issue if helpful. A successful write means 
 ## Troubleshooting and privacy
 
 - An immediate paste may arrive before TeXHop finishes. Undo that paste, wait for completion and paste again. TeXHop does not intercept or simulate keystrokes.
-- Paste into normal body text. Try **Keep Source Formatting** if the target drops styles. Word on Windows has imported editable equations in tests. Editing in OneNote still needs independent confirmation.
+- Paste into normal body text. Try **Keep Source Formatting** if the target drops styles. Word on Windows has imported editable equations in tests. OneNote behavior may vary by version.
 - Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, RTF, dedicated math formats, protected content and unknown private formats can cause a skip.
 - Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, an 8 MiB output fragment and a two-second conversion budget.
 - Automatic mode reads eligible clipboard data to detect equations. Pause it before handling confidential material. Only the latest original can be restored. The optional diagnostic records contain no copied content. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
@@ -103,4 +103,8 @@ Choose the paste target and observed issue if helpful. A successful write means 
 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-This portable preview is unsigned.
+## Updates and removal
+
+This build is unsigned. Check the file’s SHA-256 against the release checksum list. Exit the previous instance before replacing TeXHop.exe. Keep the same name and folder. After moving the program, repair sign-in startup in Settings if necessary. To uninstall, disable sign-in startup, exit and remove the application files. To reset preferences, also remove %LOCALAPPDATA%\TeXHop. Reports you saved elsewhere are separate.
+
+The tray’s **About and licenses** dialog includes the privacy statement and Apache License 2.0 offline. Its links open GitHub in a browser. See the [privacy statement](https://github.com/Leafuke/TeXHop/blob/main/PRIVACY.en.md) and [license](https://github.com/Leafuke/TeXHop/blob/main/LICENSE).
