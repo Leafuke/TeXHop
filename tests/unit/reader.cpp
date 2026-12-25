@@ -55,7 +55,7 @@ TEST(T115) {
     // Exercise a cold reader handshake in both modes, including Debug CRT builds.
     for (auto mode:{Mode::Manual,Mode::Auto}) {
         Client cold;
-        auto sample=cold.read(Request{9008,mode,17},Clock::now()+2s);
+        auto sample=cold.read(Request{9009,mode,17},Clock::now()+2s);
         CHECK(sample);
         auto input=prepare_selection(*sample);
         CHECK(input);
