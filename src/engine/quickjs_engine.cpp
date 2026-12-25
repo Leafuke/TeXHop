@@ -231,6 +231,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     options.set("maxFormulas", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_formulas)));
     options.set("maxFormulaBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_formula_bytes)));
     options.set("maxOutputBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_output_bytes)));
+    if (limits.wps) options.set("wps", JS_TRUE);
     JSValue args[]{input.get(), options.get()};
     const Value result(ctx, JS_Call(ctx, entry.get(), JS_UNDEFINED, 2, args));
     if (!JS_IsObject(result.get())) throw JsFailure{ConvertCode::EngineError};
@@ -257,8 +258,28 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
             (issue->formula_number && (*issue->formula_number == 0 || *issue->formula_number > *total)))
             throw JsFailure{ConvertCode::InvalidStructure};
     }
-    return Output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
+    Output output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
         {*preserved, *literal, static_cast<InputPath>(*route), issue, *objects!=0}};
+    if (limits.wps) {
+        const auto html = result.property("wpsHtml");
+        if (!JS_IsUndefined(html.get())) output.wps_html = html.string(limits.max_output_bytes);
+        const auto sources = result.property("sources");
+        const auto count = sources.property("length").number();
+        if (!count || *count != *inlines + *displays || *count > limits.max_formulas)
+            throw JsFailure{ConvertCode::InvalidStructure};
+        auto remaining = limits.max_input_bytes;
+        for (std::size_t i = 0; i < *count; ++i) {
+            const Value item(ctx, JS_GetPropertyUint32(ctx, sources.get(), static_cast<uint32_t>(i)));
+            auto number = item.property("number").number();
+            if (!number || !*number || *number > *total ||
+                (i && *number <= output.sources.back().number)) throw JsFailure{ConvertCode::InvalidStructure};
+            auto text = item.property("source").string(remaining);
+            if (!valid_utf8(text) || text.contains('\0')) throw JsFailure{ConvertCode::InvalidStructure};
+            remaining -= text.size();
+            output.sources.push_back({*number,std::move(text)});
+        }
+    }
+    return output;
 } catch (JsFailure why) {
     return std::unexpected(ConvertReason{control.interruption().value_or(why.code), {}, {}});
 }

@@ -134,6 +134,10 @@
       this.seen = 0;
       this.literal = 0;
       this.preserved = 0;
+      if (doc.options.wps) {
+        this.sources = [];
+        this.tables = [];
+      }
     }
 
     append(text, location) {
@@ -169,12 +173,19 @@
       if (token.evidence)
         globalThis.verifyRichFormula(token,markup,entry.location,
           () => renderFormula(this.doc,token,entry.location));
+      // Capture only verified source. Raw MathML's visible text is not TeX.
+      if (this.sources) {
+        const source = (!token.native || token.evidence?.source) ? token.literal : "";
+        this.sources.push({number:this.seen, source:source || ""});
+      }
       // Cache and verify the source representation. Office's alignment
       // groups intentionally change the number of cells in some arrays.
       if ((!token.native || token.evidence?.source) && markup.includes("<mtable ")) {
         const start = markup.indexOf(">") + 1;
         const tex = globalThis.officeMath.prepare(token.content, display);
-        markup = markup.slice(0,start) + globalThis.officeMath.adapt(tex,markup.slice(start,-7)) + "</math>";
+        const word = markup.slice(0,start) + globalThis.officeMath.adapt(tex,markup.slice(start,-7)) + "</math>";
+        if (this.tables && word !== markup) this.tables.push([this.parts.length,markup]);
+        markup = word;
       }
       this.append(markup, entry.location);
       if (display) ++this.displayCount;
@@ -262,7 +273,15 @@
       if (total !== this.seen || total !== this.inlineCount + this.displayCount + this.literal) invalid();
       if (this.inlineCount + this.displayCount === this.preserved && (!this.doc.dual || this.literal))
         throw this.firstFailure || new Rejection("AlreadyStructured");
-      return { html: this.parts.join(""), inlineCount: this.inlineCount, displayCount: this.displayCount,
+      const html = this.parts.join("");
+      let wpsHtml;
+      if (this.tables?.length) {
+        // Word collapses columns into alignment groups. WPS needs the cells.
+        for (const [index,original] of this.tables) this.parts[index] = original;
+        wpsHtml = this.parts.join("");
+        if (this.outputBytes(wpsHtml) > this.doc.options.maxOutputBytes) this.doc.fail("LimitExceeded");
+      }
+      return { html, wpsHtml, sources:this.sources, inlineCount: this.inlineCount, displayCount: this.displayCount,
                preserved: this.preserved, literal: this.literal, total, route: this.doc.route || 0,
                hasObjects: this.doc.hasObjects ? 1 : 0, firstIssue: this.firstFailure?.reason };
     }

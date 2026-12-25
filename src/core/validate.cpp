@@ -1,4 +1,5 @@
 #include "core/validate.hpp"
+#include "core/omml/tree.hpp"
 #include "core/unicode.hpp"
 
 #include <windows.h>
@@ -218,10 +219,46 @@ bool open_tag(IXmlReader* reader, std::vector<Element>& stack,
     stack.push_back(std::move(e));
     return !empty || close_tag(stack);
 }
+// Keep node pointers only on the open ancestor path. A child vector never
+// grows while a pointer to any of its elements remains on the path.
+struct Capture {
+    std::vector<omml::Node*> path;
+    std::size_t remaining=150000;
+    omml::Node* child() {
+        omml::budget(remaining!=0);
+        --remaining;
+        return &path.back()->children.emplace_back();
+    }
+    void start(IXmlReader* reader,Text name,bool empty) {
+        auto* node=child();
+        node->tag=to_utf8(name).value();
+        auto hr=reader->MoveToFirstAttribute();
+        const bool attributes_present=hr==S_OK;
+        while (hr==S_OK) {
+            const wchar_t *key{},*value{};
+            omml::require(SUCCEEDED(reader->GetQualifiedName(&key,nullptr)) &&
+                          SUCCEEDED(reader->GetValue(&value,nullptr)) && key && value);
+            if (Text(key)!=L"xmlns") node->attrs.emplace_back(to_utf8(key).value(),to_utf8(value).value());
+            hr=reader->MoveToNextAttribute();
+        }
+        omml::require(hr==S_FALSE);
+        if (attributes_present) omml::require(reader->MoveToElement()==S_OK);
+        if (!empty) path.push_back(node);
+    }
+    void text(IXmlReader* reader, bool math) {
+        const wchar_t* s{};
+        UINT n{};
+        omml::require(SUCCEEDED(reader->GetValue(&s,&n)) && s);
+        if (math && path.back()->tag!="mi" && path.back()->tag!="mn" &&
+            path.back()->tag!="mo" && path.back()->tag!="mtext") return;
+        auto* node=math ? path.back() : child();
+        node->text+=to_utf8(Text{s,n}).value();
+    }
+};
 } // namespace
 
 std::expected<void, ConvertCode> validate_fragment(const engine::Output& output,
-                                                   const engine::Context& control) {
+                                                   const engine::Context& control,omml::Node* tree) {
     constexpr auto invalid = std::unexpected(ConvertCode::InvalidStructure);
     if (output.html.empty() || !(output.inline_count || output.display_count) ||
         output.html.size() > (8u << 20) || output.html.find('\0') != std::string::npos ||
@@ -240,23 +277,36 @@ std::expected<void, ConvertCode> validate_fragment(const engine::Output& output,
         FAILED(reader->SetInput(stream.Get()))) return std::unexpected(ConvertCode::EngineError);
 
     std::vector<Element> stack;
+    Capture capture;
+    if (tree) capture.path.push_back(tree);
     std::size_t inlines{}, displays{};
     XmlNodeType kind{};
     HRESULT hr{};
     while ((hr = reader->Read(&kind)) == S_OK) {
         if (auto why = control.interruption()) return std::unexpected(*why);
         switch (kind) {
-        case XmlNodeType_Element:
+        case XmlNodeType_Element: {
+            const bool empty=reader->IsEmptyElement()!=FALSE;
             if (!open_tag(reader.Get(), stack, inlines, displays)) return invalid;
+            if (tree) {
+                const wchar_t* name{};
+                if (FAILED(reader->GetQualifiedName(&name,nullptr)) || !name) return invalid;
+                capture.start(reader.Get(),name,empty);
+            }
             break;
+        }
         case XmlNodeType_EndElement:
             if (!close_tag(stack)) return invalid;
+            if (tree) capture.path.pop_back();
             break;
-        case XmlNodeType_Whitespace: break;
+        case XmlNodeType_Whitespace:
+            if (tree && !stack.empty()) capture.text(reader.Get(),stack.back().math);
+            break;
         case XmlNodeType_Text: {
             if (stack.empty()) return invalid;
             auto& parent = stack.back();
             if (parent.math && !parent.token()) return invalid;
+            if (tree) capture.text(reader.Get(),parent.math);
             const wchar_t* value{};
             UINT size{};
             if (FAILED(reader->GetValue(&value, &size))) return invalid;

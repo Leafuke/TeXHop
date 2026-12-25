@@ -19,6 +19,7 @@ struct Limits {
     std::size_t max_js_heap_bytes = 32u << 20;
     std::size_t max_js_stack_bytes = 1u << 20;
     std::chrono::milliseconds conversion_timeout{2000};
+    bool wps{};
 };
 enum class ConvertCode {
     NoMath, InvalidInput, AmbiguousTable, UnclosedDelimiter, ParseFailed,
