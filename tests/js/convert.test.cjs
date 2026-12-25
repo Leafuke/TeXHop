@@ -558,3 +558,16 @@ test("T100. Fast prose retains punctuation boundaries, Unicode and exact output 
   assert.equal(success(source,1,0,{maxOutputBytes}),output);
   failure(source,"LimitExceeded",{maxOutputBytes:maxOutputBytes-1});
 });
+
+test("Quick start converts plain examples but skips a formatted code selection", () => {
+  for (const locale of ["", ".en"]) {
+    const guide = "README" + locale + ".md";
+    const example = path => read(path).match(/\x60{3}text\r?\n([\s\S]+?)\r?\n\x60{3}/)[1];
+    const sample = example(guide);
+    assert.equal(example("docs/user/" + guide), sample);
+    const html = success(sample, 1, 1);
+    assert.match(html, /<mfrac>/);
+    assert.match(html, /<mn>2<\/mn><mi>π<\/mi><mi>d<\/mi>/);
+    assert.equal(selected(sample, "<pre><code>" + sample + "</code></pre>", sample).code, "NoMath");
+  }
+});
