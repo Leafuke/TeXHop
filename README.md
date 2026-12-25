@@ -5,7 +5,7 @@
 <h1 align="center">TeXHop 随式贴</h1>
 
 <p align="center">
-  从 AI 对话、网页或 Markdown 复制整段内容，粘贴到 Word 或 OneNote，公式依然可以编辑。
+  从 AI 对话、网页或 Markdown 复制整段内容，粘贴到 Word、OneNote、PowerPoint、WPS，公式依然可以编辑。
 </p>
 
 <h3 align="center">
@@ -23,7 +23,26 @@
 | :---: | :---: | :---: |
 | 本机实测，预热后转换一段含 6 个常用公式的富文本约需 **25 毫秒**。 | 单文件**不到 3 MB**，免安装，空闲时几乎不占用 CPU。 | 公式在本机转换，无需联网，不上传剪贴板内容。 |
 
-**使用 WPS 文字？** 在 **π → 设置 → 常规** 勾选 **兼容 WPS 文字**，应用后重新复制。该功能默认关闭，开启后仍可粘贴到 Word 和 OneNote。见[操作说明](docs/user/README.md#粘贴到-wps-文字)和[实测范围](docs/WPS.md)。
+## 经过验证的复制来源
+
+| 来源 | 可转换的内容 |
+| --- | --- |
+| Codex 桌面端，ChatGPT、DeepSeek、Gemini 网页等 | 含行内和独立公式的回答、讲义和推导 |
+| 网页与浏览器选区 | 可与原文核对的 LaTeX、KaTeX 和 MathML，尽量保留标题、列表、加粗等排版 |
+| Markdown 编辑器、记事本等纯文本来源 | 带公式定界符的段落、列表和表格 |
+| Word、OneNote 正文，聊天软件输入框 | 带 LaTeX 的普通文字。遇到附件或无法核对的对象时会跳过或提示确认 |
+
+## 经过验证的粘贴目标
+
+| Windows 桌面应用 | 粘贴位置 | 设置 |
+| --- | --- | --- |
+| Microsoft Word | 文档正文 | 默认支持 |
+| Microsoft OneNote | 笔记正文 | 默认支持 |
+| Microsoft PowerPoint | 幻灯片画布、文本框或正文占位符 | 默认支持 |
+| WPS 文字 | 文档正文 | 开启 **兼容 WPS 文字** |
+| WPS 演示 | 幻灯片画布、文本框或正文占位符 | 开启 **兼容 WPS 演示** |
+
+在 **π → 设置 → 常规** 中勾选所需的 WPS 兼容项，点击 **应用** 后重新复制。两项默认关闭，可同时开启。演示兼容会影响 PowerPoint 对部分公式的处理。见[演示粘贴指南](docs/user/README.md#粘贴到-powerpoint-或-wps-演示)和[文字粘贴指南](docs/user/README.md#粘贴到-wps-文字)。
 
 ## 📋 试着改一改分母
 
@@ -60,15 +79,6 @@
 | ![快速上手窗口](docs/images/guide.png) | ![深色模式下的外观与提示设置](docs/images/appearance-dark.png) |
 
 随式贴支持简体中文和英文，可跟随系统切换深浅主题。自动转换时，可以选择智能提示、逐次提示或仅在异常时提醒。
-
-</details>
-
-<details>
-<summary><strong>哪些来源和应用已经试过？</strong></summary>
-
-维护者已在 Codex 桌面端、ChatGPT、DeepSeek 和 Gemini 网页，以及 Windows 版 Word 和 OneNote 中试用。实际效果受复制方式、Office 版本和粘贴选项影响。Qwen Chat 和 Qwen Studio 仍有待排查的兼容性问题。
-
-[查看兼容性说明](docs/COMPATIBILITY.md)
 
 </details>
 

@@ -5,7 +5,7 @@
 <h1 align="center">TeXHop</h1>
 
 <p align="center">
-  Copy entire passages from AI chats, web pages or Markdown into Word and OneNote with editable equations.
+  Paste whole passages with editable equations into Word, OneNote, PowerPoint, WPS Writer and WPS Presentation.
 </p>
 
 <h3 align="center">
@@ -23,7 +23,26 @@ Turn on automatic conversion and use <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> as 
 | :---: | :---: | :---: |
 | Six common equations took about **25 ms** in a local test after warm-up. | One file **under 3 MB**. No installation and minimal CPU use while idle. | TeXHop runs locally and never uploads your clipboard contents. |
 
-**Using WPS Writer?** Select **π → Settings → General → Enable WPS Writer compatibility**, click **Apply**, then copy again. The option is off by default. Word and OneNote output remains available. See [instructions and tested versions](docs/user/README.en.md#paste-into-wps-writer).
+## Verified copy sources
+
+| Source | What you can copy |
+| --- | --- |
+| Codex desktop and the ChatGPT, DeepSeek and Gemini websites | Answers, notes and derivations with inline or display equations |
+| Browser selections | Verifiable LaTeX, KaTeX and MathML alongside headings, lists and styled text |
+| Markdown editors, Notepad and other plain text apps | Paragraphs, lists and tables with delimited LaTeX |
+| Word and OneNote body text, chat input boxes | Ordinary text with LaTeX. Attachments and unverifiable objects can cause a skip or a confirmation prompt. |
+
+## Verified paste targets
+
+| Windows desktop app | Where to paste | Setting |
+| --- | --- | --- |
+| Microsoft Word | Document body | Supported by default |
+| Microsoft OneNote | Note body | Supported by default |
+| Microsoft PowerPoint | Slide canvas, text box or content placeholder | Supported by default. Leave WPS Presentation compatibility off for best results. |
+| WPS Writer | Document body | Enable **WPS Writer compatibility** |
+| WPS Presentation | Slide canvas, text box or content placeholder | Enable **WPS Presentation compatibility** |
+
+Open **π → Settings → General**, choose the WPS options you need, click **Apply**, then copy again. Both options are off by default and can be enabled together. WPS Presentation compatibility changes how PowerPoint imports some equations. See the [presentation guide](docs/user/README.en.md#paste-into-powerpoint-or-wps-presentation) and [WPS Writer guide](docs/user/README.en.md#paste-into-wps-writer).
 
 ## 📋 Try editing the denominator
 
@@ -60,15 +79,6 @@ The magnetic field at a distance d from a wire carrying current \(I\) is
 | ![Quick start dialog](docs/images/guide-en.png) | ![Appearance settings in dark mode](docs/images/appearance-en-dark.png) |
 
 TeXHop supports English and Simplified Chinese and can follow your system theme. Choose smart notifications, confirmation after every conversion or alerts only for issues.
-
-</details>
-
-<details>
-<summary><strong>Which apps have been tested?</strong></summary>
-
-The maintainer has tried Codex desktop, ChatGPT, DeepSeek and Gemini on the web, and Word and OneNote for Windows. Results vary with selection, Office version and paste options. Qwen Chat and Qwen Studio may have compatibility issues.
-
-[Compatibility notes in Chinese](docs/COMPATIBILITY.md)
 
 </details>
 

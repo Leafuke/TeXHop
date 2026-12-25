@@ -2,12 +2,28 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
-## 0.11.0 · 2026-12-25
+## 0.11.0 · 2026-12-26
 
-- **New** — Choose **Settings → General → Enable WPS Writer compatibility** to paste passages with editable equations. It is off by default and works in all three conversion modes. HTML for Word and OneNote and plain text remain available.
-- **Web selections** — Verified MathML, KaTeX and mixed equations can be prepared for WPS together with headings, numbering, links, code, text scripts and merged cells.
-- **Recovery** — Individual unsupported equations retain their verified LaTeX. Missing source for a failed equation or no editable output stops conversion before the clipboard changes. A failed WPS write is reported separately.
-- **Tested** — Paste, edit, undo, save and reopen in WPS Writer 12.1.0.29158 for Windows. See the [user guide](README.en.md).
+This release adds compatibility options for **WPS Writer and WPS Presentation** and officially supports pasting editable equations into **PowerPoint**. It also fixes misaligned equations in OneNote and unexpected skips when copying from Firefox.
+
+### Documents and slides
+
+- `New` Paste an entire passage with editable equations into WPS Writer. TeXHop preserves supported headings, numbering, bold text, links, subscripts, superscripts, and tables. It also handles verified equations already present in a web selection.
+- `New` In PowerPoint or WPS Presentation, paste onto a blank area of a slide to create a text box. To insert equations between existing words, click inside a text box or content placeholder first, then press `Ctrl+V`. WPS Presentation receives table contents as rows with tab-separated cells.
+- `Settings` PowerPoint works by default. For WPS, open **Settings → General**, select **Enable WPS Writer compatibility** or **Enable WPS Presentation compatibility**, click **Apply**, and copy again. Both options are off by default and can be used together. If you only use PowerPoint, leave presentation compatibility off to avoid changes to how some equations appear.
+- `Improved` If an equation cannot be converted for WPS, TeXHop keeps its verified LaTeX in place. Other equations remain editable. If a failed equation has no verified source or the entire passage yields no editable equations, TeXHop leaves the clipboard unchanged.
+
+### Copying and alignment
+
+- `Fixed` OneNote could center each line of a derivation separately, leaving the equals signs out of alignment. TeXHop now preserves the alignment point marked by `&` in `aligned`. To update an existing equation, copy it from the original source and paste it again.
+- `Fixed` When you copy plain text containing equations from Firefox, the source URL marker alone no longer causes TeXHop to skip conversion or ask for confirmation. TeXHop does not read the marker’s contents.
+
+### Stability and diagnostics
+
+- `Improved` Diagnostics shows **Check result** when the clipboard is busy, the reader fails, or conversion times out. It still shows **Skipped** when there are no equations or a source filter applies.
+- `Fixed` The clipboard reader could fail to start in Debug builds.
+
+Thanks to [A-moment096](https://github.com/A-moment096) for fixing Firefox clipboard handling and the Debug reader startup issue and improving diagnostics in [PR #1](https://github.com/Leafuke/TeXHop/pull/1).
 
 ## 0.10.0 · 2026-12-25
 

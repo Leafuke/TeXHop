@@ -6,7 +6,7 @@
 
 v0.11.0 的[内嵌依赖](DEPENDENCIES.md)中，markdown-it 与数学插件配合[项目规则](../scripts/math-rules.js)识别正文和公式，parse5 处理网页选区。[QuickJS-NG](../src/engine/quickjs_engine.cpp) 在本机运行脚本。[KaTeX 0.19.1](https://katex.org/docs/options.html) 把支持的 [TeX 数学语法](https://katex.org/docs/supported.html)转为展示型 MathML，涵盖分式、根式、脚标、积分、矩阵和多行公式。完整 LaTeX 文档和任意宏包不在处理范围。
 
-[转换脚本](../scripts/convert.js)提取数学树、核对来源、去掉注释，再做[对齐和矩阵适配](../scripts/office-math.js)。C++ 负责[结构校验](../src/core/validate.cpp)、限额与[剪贴板提交](../src/core/clipboard.cpp)。程序写入 HTML 内嵌 MathML 和 Unicode 原文，[Microsoft 365](https://learn.microsoft.com/en-us/office/math/mathml#html) 导入时生成 Office 公式。KaTeX 本身没有提供 MathML 反解或 OMML 输出接口。开启 [WPS 文字兼容](WPS.md)后，本项目的 [C++ 写出器](../src/core/omml/equation.cpp)从校验后的数学结构生成 OMML，再与正文打包。这个过程没有增加 TeX 解析器，也不涉及反向还原。
+[转换脚本](../scripts/convert.js)提取数学树、核对来源、去掉注释，再做[对齐和矩阵适配](../scripts/office-math.js)。C++ 负责[结构校验](../src/core/validate.cpp)、限额与[剪贴板提交](../src/core/clipboard.cpp)。程序写入 HTML 内嵌 MathML 和 Unicode 原文，[Microsoft 365](https://learn.microsoft.com/en-us/office/math/mathml#html) 导入时生成 Office 公式。KaTeX 本身没有提供 MathML 反解或 OMML 输出接口。开启 [WPS 文字兼容](WPS.md)或 [WPS 演示兼容](WPS-PRESENTATION.md)后，本项目的 [C++ 写出器](../src/core/omml/equation.cpp)从校验后的数学结构生成 OMML，再与正文打包。这个过程没有增加 TeX 解析器，也不涉及反向还原。
 
 ## 三种反向输入
 

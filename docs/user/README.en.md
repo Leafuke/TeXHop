@@ -2,7 +2,21 @@
 
 **Windows x64 · Portable edition** · [简体中文](README.md) · [Release notes](CHANGELOG.en.md)
 
-Copy notes with LaTeX equations from a conversation, web page or Markdown document. TeXHop prepares HTML with MathML for Word and OneNote while keeping the original text available for plain text editors. Processing happens on your computer.
+Copy notes with LaTeX equations from a conversation, web page or Markdown document. TeXHop prepares HTML with MathML for Word, OneNote and PowerPoint while keeping the original text available for plain text editors. Processing happens on your computer.
+
+## Paste into PowerPoint or WPS Presentation
+
+| Windows desktop app | Before copying |
+| --- | --- |
+| Microsoft PowerPoint | Supported by default. Leave WPS Presentation compatibility off if you only use PowerPoint. |
+| WPS Presentation | Open **π → Settings → General**, select **Enable WPS Presentation compatibility**, click **Apply** and copy again. |
+
+Press `Ctrl+V` on the slide canvas to create a text box. To insert a passage into existing text, click inside a text box or content placeholder until you see the caret, then paste. Try changing a denominator and undoing the edit with `Ctrl+Z`. Avoid **Keep Text Only**.
+
+- The two WPS options are independent, off by default and available in all three modes. You can enable both. TeXHop prepares the selected formats locally without requiring Microsoft Office.
+- PowerPoint also reads the added presentation format. It can change equation alignment and leave some expressions such as `\phantom{x}+a` as LaTeX. For the default PowerPoint behavior, turn off WPS Presentation compatibility and copy again.
+- The presentation format preserves table contents as rows and tab-separated cells within the text box. PowerPoint's default paste may create separate table objects. Split long passages across slides if text overflows or shrinks to fit.
+- Paste, edit, undo, save and reopen were tested in PowerPoint 16.0.20625 and WPS Presentation 12.1.0.29158 for Windows. Other versions, templates and online editors can behave differently.
 
 ## Paste into WPS Writer
 
@@ -48,7 +62,7 @@ Right-click the tray icon for the menu. Left-click to bring back the most recent
 | Restore original clipboard | Restores the last available original text and HTML. Undo and paste again to change an existing note. |
 | Pause conversion | Stops conversions for this session. Restore remains available until you copy something else or exit. Resuming skips copies made during the pause. |
 | Diagnostics | Start or stop a timed session, inspect records, clear them or export a selection. |
-| Settings | Set WPS compatibility, language, appearance, notifications, sources, shortcuts and startup. Choose **Apply** or **OK** to save. |
+| Settings | Set WPS Writer and Presentation compatibility, language, appearance, notifications, sources, shortcuts and startup. Choose **Apply** or **OK** to save. |
 | Quick start | Review copying, pasting and restoring. Try a single conversion or choose your mode. |
 
 Green indicates manual mode, purple automatic mode, blue a pending one-time conversion, orange work in progress and gray a pause. Red indicates a problem. If a restore could not be verified, copy again from the source.
@@ -70,7 +84,9 @@ All three modes flag retained source, formatting changes and confirmed formula e
 - **Hotkeys** are unassigned by default. The suggested combinations use `Ctrl+Alt+Shift` with **M** to convert, **R** to restore, **P** to pause or resume, and **A** to toggle automatic conversion. If a key is in use, change or clear it.
 - **Start when I log in to Windows** applies to the current account. It is independent of automatic conversion. If you move TeXHop, use **Fix path** in General and apply the change. Disable sign-in startup before removing the program.
 
-## Copying from Office or chat input boxes
+## Copying from Firefox, Office, or chat input boxes
+
+When you copy plain text containing equations from Firefox, TeXHop does not read the attached source URL marker. That marker alone will not trigger a confirmation prompt.
 
 When you copy LaTeX from OneNote or Word, TeXHop checks the HTML selection against the plain text. Matching selections without apparent objects can convert even with private formats, metafile previews or styled RTF. TeXHop also checks supported QQ and WeChat text copies against the original.
 
@@ -91,6 +107,8 @@ Hover over the tray icon or open **Last conversion details**. The tray menu show
 
 Appearance, notification preferences and the guide flag are stored in `appearance.v1` alongside the existing settings. A missing or invalid file falls back to System default and Smart.
 
+**Aligning equals signs in OneNote.** Put all the steps in one `aligned` environment and place `&` before each equals sign you want to align, as in `\[\begin{aligned}I&=a+b\\&=c\end{aligned}\]`. If a previous version centered each row separately, copy from the original source and paste again after updating. Existing notes stay unchanged.
+
 TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
 
 ## Copying from AI conversations
@@ -105,6 +123,8 @@ For a single task, open **Last conversion details** before copying anything else
 
 For a sequence of tasks, open **Diagnostics** in the tray and start a 15-minute session. Reproduce the issue. The session continues after you close the window. A check mark appears in the tray menu. Recording leaves your conversion mode and filters unchanged. Select one row for details or use Ctrl or Shift for multiple rows. Records cannot restore clipboard content.
 
+If the clipboard is busy, the reader fails, or conversion times out, Diagnostics shows **Check result** even when the clipboard stays unchanged. Select the record to see why. If there are no equations or a source filter applies, the status remains **Skipped**.
+
 Recording is off by default. Each session runs for at most 15 minutes. Up to 200 summaries from the last 15 minutes stay in memory, with the oldest dropped first. Stopping retains unexpired rows. Clearing removes rows without stopping an active session. Exiting clears them and recording stays off on restart.
 
 Choose the paste target and observed issue if helpful. A successful write means the clipboard was updated. Only the target app can confirm the paste. The preview freezes your selection. Review it, then choose **Save as** to save a local ZIP. You can cancel a save before the final file replacement. Saved files stay under your control. TeXHop never uploads them.
@@ -117,9 +137,9 @@ Choose the paste target and observed issue if helpful. A successful write means 
 - An immediate paste may arrive before TeXHop finishes. Undo that paste, wait for completion and paste again. TeXHop does not intercept or simulate keystrokes.
 - Paste into normal body text. Try **Keep Source Formatting** if the target drops styles. Word on Windows has imported editable equations in tests. OneNote behavior may vary by version.
 - Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, dedicated math formats, protected content and missing Unicode text can cause a skip. Extra formats that cannot be verified may require confirmation.
-- Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, 8 MiB each for the HTML fragment and optional WPS document and a two-second conversion budget.
+- Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, 8 MiB each for the HTML fragment and each optional WPS package and a two-second conversion budget.
 - Automatic mode reads eligible clipboard data to detect equations. TeXHop does not check enterprise identity. Pause conversion before handling confidential material. A pending confirmation can hold a separate copy for up to 60 seconds. Only the latest original can be restored. The optional diagnostic records contain no copied content. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
-- Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. Language is saved separately in `language.v1`. The WPS option lives in `wps.v1` and defaults to off if missing or invalid. These files contain no clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
+- Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. Language is saved separately in `language.v1`. WPS Writer and WPS Presentation use `wps.v1` and `wpp.v1` respectively. A missing or invalid file turns off only that option. These files contain no clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

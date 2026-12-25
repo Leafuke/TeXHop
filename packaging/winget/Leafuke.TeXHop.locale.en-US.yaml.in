@@ -11,7 +11,7 @@ PackageUrl: https://github.com/Leafuke/TeXHop
 License: Apache-2.0
 LicenseUrl: https://github.com/Leafuke/TeXHop/blob/v@VERSION@/LICENSE
 Copyright: Copyright © 2026 Leafuke
-ShortDescription: Convert LaTeX in copied text to MathML for Word and OneNote on Windows.
+ShortDescription: Paste editable equations into Word, OneNote, PowerPoint, WPS Writer and WPS Presentation.
 Description: A portable Windows tray app with manual, one-shot and automatic conversion. It keeps the original plain text available, processes locally and supports restoring the last eligible copy.
 Moniker: texhop
 Tags:
@@ -19,7 +19,9 @@ Tags:
 - latex
 - mathml
 - onenote
+- powerpoint
 - word
+- wps
 ReleaseNotesUrl: https://github.com/Leafuke/TeXHop/releases/tag/v@VERSION@
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

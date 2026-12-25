@@ -18,7 +18,7 @@
 
 ## v0.11.0 的 WPS 入口
 
-开关从设置进入 `Request::wps`，读取子进程只做预检和快照，工作线程把该值传给 `Limits::wps`。先用 `texhop_office_probe --wps laplace` 导出独立文档，再用 `--packet complex-rich` 核对三个格式及标记的实际字节。两种命令均只处理内置样例，操作见[测试指南](TESTING.md)。用户偏好 `wps.v1` 与旧版主设置分开读写。
+文字和演示开关从设置进入 `Request::wps`、`Request::wpp`，工作线程分别传给对应的 `Limits` 字段。读取子进程仅需两者的逻辑或以预检已有 MathML。先用 `texhop_office_probe --wps laplace` 导出独立文档，再用 `--packet complex-rich` 核对三个格式及标记的实际字节。使用 `--default-packet`、`--wpp-packet`、`--both-packet` 对比默认、仅演示、两项全开。命令只处理内置样例，操作见[测试指南](TESTING.md)。用户偏好 `wps.v1`、`wpp.v1` 与旧版主设置分开读写。
 
 ## v0.10.0 的调试入口
 
