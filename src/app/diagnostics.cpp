@@ -1,0 +1,90 @@
+#include "app/diagnostics.hpp"
+#include <format>
+
+namespace texhop::diagnostics {
+Event summarize(const Report& report) noexcept {
+    auto ms=[](Clock::duration t) { return std::chrono::round<std::chrono::milliseconds>(t).count(); };
+    Event e;
+    e.mode=report.mode;
+    e.state=report.commit.state;
+    e.clipboard=report.commit.error;
+    e.close_failed=report.commit.close_failed;
+    e.profile=report.profile;
+    e.total_ms=ms(report.elapsed);
+    if (report.read_attempted) e.read_ms=ms(report.read_time);
+    if (report.render_attempted) e.convert_ms=ms(report.render_time);
+    if (report.publish_attempted) e.write_ms=ms(report.publish_time);
+    e.read_retries=report.read_retries;
+    e.write_retries=report.publish_retries;
+    return e;
+}
+
+const char* stage(const Event& e) noexcept {
+    if (e.mode==Mode::Restore) return "restore";
+    if (e.write_ms && (e.state!=CommitState::Published || e.clipboard!=ClipboardError::None || e.close_failed))
+        return "publish";
+    if (e.profile && e.profile->issue) return inspection::stage(*e.profile->issue);
+    if (e.state==CommitState::Published) return "published";
+    switch (e.clipboard) {
+    case ClipboardError::NoMath: case ClipboardError::InvalidHtml:
+    case ClipboardError::InvalidText: return "selection";
+    case ClipboardError::Busy: case ClipboardError::ReadFailed:
+    case ClipboardError::CloseFailed: return "read";
+    default: return e.convert_ms ? "render" : "preflight";
+    }
+}
+
+const char* reason(ClipboardError c) noexcept {
+    using enum ClipboardError;
+    switch(c) {
+    case None: return "none";
+    case Busy: return "busy";
+    case Stale: return "stale";
+    case Cancelled: return "cancelled";
+    case Expired: return "expired";
+    case OwnWrite: return "own-write";
+    case Protected: return "protected";
+    case SourceDenied: return "source-denied";
+    case Unsupported: return "unsupported";
+    case AlreadyStructured: return "already-structured";
+    case NoMath: return "no-math";
+    case InvalidText: return "invalid-text";
+    case InvalidHtml: return "invalid-html";
+    case TooLarge: return "too-large";
+    case ReadFailed: return "read-failed";
+    case PrepareFailed: return "prepare-failed";
+    case EmptyFailed: return "empty-failed";
+    case HtmlFailed: return "html-failed";
+    case TextFailed: return "text-failed";
+    case CloseFailed: return "close-failed";
+    }
+    return "unknown";
+}
+
+// JSON values are numeric or fixed ASCII identifiers. Missing timings are
+// null even when an earlier stage took less than half a millisecond.
+std::string details(const Event& e) {
+    constexpr const char* modes[]{"manual","once","auto","restore"};
+    constexpr const char* states[]{"unchanged","published","restored","text-only","unconfirmed"};
+    constexpr const char* layouts[]{"plain","paragraph","emphasis","list","table","other"};
+    constexpr const char* structures[]{"delimiters","attribute","mathml","katex","mixed"};
+    constexpr const char* paths[]{"markdown","rich","reflow"};
+    constexpr const char* conflicts[]{"none","sign","exponent","subscript","value"};
+    auto duration=[](std::optional<long long> t){return t ? std::to_string(*t) : "null";};
+    auto value=std::format(
+        R"({{"mode":"{}","state":"{}","stage":"{}","clipboard":"{}","close_failed":{},)"
+        R"("total_ms":{},"read_ms":{},"convert_ms":{},"write_ms":{},"read_retries":{},"write_retries":{},)",
+        modes[std::size_t(e.mode)],states[std::size_t(e.state)],stage(e),reason(e.clipboard),e.close_failed,
+        e.total_ms,duration(e.read_ms),duration(e.convert_ms),duration(e.write_ms),e.read_retries,e.write_retries);
+    if (!e.profile) return value+R"("input":null})";
+    const auto& s=*e.profile;
+    return value+std::format(
+        R"("input":{{"format":"{}","layout":"{}","structure":"{}","route":"{}","validated":{},)"
+        R"("inline":{},"display":{},"converted":{},"preserved":{},"literal":{},)"
+        R"("issue":"{}","first":{},"conflict":"{}"}}}})",
+        s.html?"unicode+html":"unicode",layouts[std::size_t(s.layout)],structures[std::size_t(s.structure)],
+        paths[std::size_t(s.route)],s.published_candidate,s.inlines,s.displays,
+        s.inlines+s.displays-s.preserved,s.preserved,s.literal,s.issue?inspection::label(*s.issue):"none",
+        s.first?std::to_string(s.first):"null",conflicts[std::size_t(s.conflict)]);
+}
+} // namespace texhop::diagnostics

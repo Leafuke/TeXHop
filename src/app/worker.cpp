@@ -136,6 +136,7 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
             report.commit.job_id = request->job_id;
             report.commit.error = ClipboardError::PrepareFailed;
         }
+        report.started=began;
         report.elapsed=Clock::now()-began;
         report.mode=request->mode;
         if (report.commit.written_seq) report.sequence=report.commit.written_seq;
@@ -150,6 +151,8 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     report.commit.job_id = request.job_id;
     const auto enter = [&] { return scheduler_.begin_commit(request.job_id, Clock::now()); };
     if (request.mode == Mode::Restore) {
+        const auto restore_start=Clock::now();
+        report.publish_attempted=true;
         const auto attempt = [&]() -> CommitResult {
             if (!backup_ || recovery_seq_.load() != request.request_seq)
                 return {request.job_id, ClipboardError::Stale};
@@ -159,8 +162,10 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         for (auto delay : delays) {
             if (report.commit.error != ClipboardError::Busy) break;
             wait_for_work(wake_.get(), delay);
+            ++report.publish_retries;
             report.commit = attempt();
         }
+        report.publish_time=Clock::now()-restore_start;
         if (report.commit.state != CommitState::Unchanged ||
             report.commit.error == ClipboardError::Stale) {
             recovery_seq_.store(0);
@@ -169,6 +174,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         return report;
     }
     const auto start = Clock::now();
+    report.read_attempted=true;
     auto snapshot = clipboard.read(request);
     for (auto delay : delays) {
         if (snapshot || snapshot.error() != ClipboardError::Busy) break;
@@ -176,6 +182,8 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         ++report.read_retries;
         snapshot = clipboard.read(request);
     }
+    const auto captured = Clock::now();
+    report.read_time = captured - start;
     if (!snapshot) {
         report.commit.error = snapshot.error();
         return report;
@@ -183,8 +191,6 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     report.sequence=snapshot->snapshot_seq;
     report.source_exe=std::move(snapshot->source_exe);
     report.rich_input=snapshot->has_html();
-    const auto captured = Clock::now();
-    report.read_time = captured - start;
     const auto input = prepare_selection(*snapshot);
     if (!input) { report.commit.error = input.error(); return report; }
     Limits limits;
@@ -200,7 +206,9 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     std::function<void()> signal;
     if (request.mode == Mode::Auto && progress_)
         signal = [&] { if (!request.stop.stop_requested()) progress_(request.job_id); };
+    report.render_attempted=true;
     auto fragment = input->convert(limits, request.stop, signal);
+    report.profile=inspection::profile(*input,fragment);
     report.render_time = Clock::now() - captured;
     if (!fragment) {
         if (request.deadline && Clock::now() >= *request.deadline)
@@ -215,6 +223,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     const auto commit = [&] {
         return clipboard.commit(request, *snapshot, fragment->html(), enter);
     };
+    report.publish_attempted=true;
     report.commit = commit();
     for (const auto delay : delays) {
         if (report.commit.error != ClipboardError::Busy || report.commit.close_failed) break;

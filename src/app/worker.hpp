@@ -1,5 +1,6 @@
 #pragma once
 #include "core/converter.hpp"
+#include "core/inspection.hpp"
 #include "core/scheduler.hpp"
 #include <windows.h>
 #include <wil/resource.h>
@@ -18,7 +19,10 @@ struct Report {
     Mode mode{};
     bool rich_input{}, rendered{};
     std::wstring source_exe;
+    Clock::time_point started{};
     Clock::duration elapsed{};
+    std::optional<inspection::Profile> profile;
+    bool read_attempted{}, render_attempted{}, publish_attempted{};
     // The UI never receives clipboard text, HTML or an executable path.
     Clock::duration read_time{}, render_time{}, publish_time{};
     unsigned read_retries{}, publish_retries{};

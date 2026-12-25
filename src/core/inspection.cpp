@@ -1,9 +1,9 @@
-#include "inspection.hpp"
+#include "core/inspection.hpp"
 #include <algorithm>
 #include <format>
 #include <tuple>
 
-namespace texhop::qa {
+namespace texhop::inspection {
 namespace {
 Layout layout(std::string_view s) {
     if (s.contains("<table")) return Layout::Table;
@@ -12,7 +12,9 @@ Layout layout(std::string_view s) {
     if (s.contains("<pre") || s.contains("<code") || s.contains("<img")) return Layout::Other;
     return Layout::Paragraph;
 }
-const char* stage(ConvertCode c) {
+} // namespace
+
+const char* stage(ConvertCode c) noexcept {
     using enum ConvertCode;
     switch (c) {
     case SourceMismatch: case UnsupportedRich: case InvalidInput: case AmbiguousTable:
@@ -21,7 +23,7 @@ const char* stage(ConvertCode c) {
     default: return "render";
     }
 }
-const char* label(ConvertCode c) {
+const char* label(ConvertCode c) noexcept {
     using enum ConvertCode;
     switch (c) {
     case SourceMismatch: return "source-mismatch";
@@ -39,8 +41,9 @@ const char* label(ConvertCode c) {
     default: return "engine";
     }
 }
-auto identity(const Summary& s) {
-    return std::tuple{s.html,s.layout,s.route,s.inlines,s.displays,s.preserved,s.literal,
+namespace {
+auto identity(const Profile& s) {
+    return std::tuple{s.html,s.structure,s.layout,s.route,s.inlines,s.displays,s.preserved,s.literal,
                       s.first,s.issue,s.conflict,s.published_candidate};
 }
 }
@@ -55,10 +58,25 @@ Review inspect(const Snapshot& snapshot) {
         s.html=true;
         s.begin=static_cast<std::size_t>(rich->selection.data()-rich->context.data());
         s.end=s.begin+rich->selection.size();
-        s.layout=layout(rich->selection);
-        s.route=InputPath::Rich;
     }
-    const auto result=input->convert();
+    static_cast<Profile&>(s)=profile(*input,input->convert());
+    return s;
+}
+
+Profile profile(const SelectionInput& input, const Conversion& result) noexcept {
+    Profile s;
+    if (const auto& rich=input.rich) {
+        const auto part=rich->selection;
+        s.html=true;
+        s.layout=layout(part);
+        s.route=InputPath::Rich;
+        const bool math=part.contains("<math");
+        const bool attr=part.contains("data-math-source");
+        if (math && part.contains("katex-html")) s.structure=Structure::KaTeX;
+        else if (math && attr) s.structure=Structure::Mixed;
+        else if (math) s.structure=Structure::MathML;
+        else if (attr) s.structure=Structure::Attribute;
+    }
     if (result) {
         s.published_candidate=true;
         s.route=result->report().path;
@@ -107,7 +125,7 @@ std::string describe(const Review& result) {
 
 // Build a minimal reproducer from scratch. Don't attempt to redact HTML by
 // deleting selected attributes: text can also appear in styles or comments.
-std::optional<Snapshot> synthesize(const Summary& s) {
+std::optional<Snapshot> synthesize(const Profile& s) {
     if (s.first>500 || s.inlines+s.displays+s.literal>500 || s.layout==Layout::Other) return {};
     std::string plain="样例 ", html="样例 ";
     auto both=[&](std::string_view token){plain+=token;html+=token;};
@@ -134,6 +152,12 @@ std::optional<Snapshot> synthesize(const Summary& s) {
         for (std::size_t i=1;i<=s.inlines+s.displays+s.literal;++i) {
             if (s.literal && i==s.first) both("$\\testUnknown$ ");
             else if (saved) { plain+="x "; html+="<math><mi>x</mi></math> "; --saved; }
+            else if (s.structure==Structure::Attribute) {
+                const std::string token=blocks ? "\\[b\\]" : "$a$";
+                plain+=token+" ";
+                html+="<span data-math-source='"+token+"'>"+token+"</span> ";
+                if (blocks) --blocks;
+            }
             else if (blocks) { both("\\[b\\] "); --blocks; }
             else both("$a$ ");
         }
@@ -153,4 +177,4 @@ std::optional<Snapshot> synthesize(const Summary& s) {
     if (!replay || identity(*replay)!=identity(s)) return {};
     return sample;
 }
-} // namespace texhop::qa
+} // namespace texhop::inspection

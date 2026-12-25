@@ -1,14 +1,14 @@
 #pragma once
 #include "core/selection.hpp"
 
-namespace texhop::qa {
+namespace texhop::inspection {
 // There is intentionally no path from an input string to the exporter.
 // A finite set of categories and bounded counts can construct a new example.
 enum class Layout { Plain, Paragraph, Bold, List, Table, Other };
-struct Summary {
+enum class Structure { Delimiters, Attribute, MathML, KaTeX, Mixed };
+struct Profile {
     bool html{};
-    std::size_t begin{}, end{}; // UTF-8 offsets within the HTML context
-    bool history{}, cloud{};
+    Structure structure{};
     Layout layout{};
     InputPath route{};
     std::size_t inlines{}, displays{}, preserved{}, literal{}, first{};
@@ -16,9 +16,17 @@ struct Summary {
     Conflict conflict{};
     bool published_candidate{};
 };
+Profile profile(const SelectionInput& input, const Conversion& result) noexcept;
+const char* stage(ConvertCode code) noexcept;
+const char* label(ConvertCode code) noexcept;
+// Additional information for the development-only read-only inspector.
+struct Summary : Profile {
+    std::size_t begin{}, end{};
+    bool history{}, cloud{};
+};
 using Review = std::expected<Summary, ClipboardError>;
 Review inspect(const Snapshot& snapshot);
 Review read_only(Clipboard& clipboard, std::uint32_t sequence);
 std::string describe(const Review& result);
-std::optional<Snapshot> synthesize(const Summary& summary);
-} // namespace texhop::qa
+std::optional<Snapshot> synthesize(const Profile& summary);
+} // namespace texhop::inspection

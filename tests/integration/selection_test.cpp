@@ -2,7 +2,7 @@
 // Never prints either clipboard representation. Only a byte-exact match for the
 // public three-equation fixture may be submitted by --convert-fixture.
 #include "app/worker.hpp"
-#include "inspection.hpp"
+#include "core/inspection.hpp"
 #include <filesystem>
 #include <fstream>
 #include "core/resource.hpp"
@@ -16,11 +16,11 @@
 namespace {
 using namespace texhop;
 namespace fs=std::filesystem;
-int show(const qa::Review& review, bool save) {
-    std::puts(qa::describe(review).c_str());
+int show(const inspection::Review& review, bool save) {
+    std::puts(inspection::describe(review).c_str());
     if (!review) return 4;
     if (!save) return 0;
-    auto sample=qa::synthesize(*review);
+    auto sample=inspection::synthesize(*review);
     if (!sample) { std::puts("Summary only: no equivalent synthetic example."); return 5; }
     const auto dir=fs::path("out/verify")/("case-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
     fs::create_directories(dir.parent_path());
@@ -53,7 +53,7 @@ int replay(const fs::path& dir) {
     read(text,raw,1u<<20);
     sample.original=to_utf16(raw).value();
     if (fs::exists(html)) read(html,sample.html_backup,max_cf_html_bytes);
-    return show(qa::inspect(sample),false);
+    return show(inspection::inspect(sample),false);
 }
 }
 
@@ -65,7 +65,7 @@ int wmain(int argc, wchar_t** argv) try {
         Snapshot sample{};
         sample.original=L"测试 x²";
         sample.html_backup=encode_cf_html("测试 <span data-math-source='x^3'>x²</span>").value();
-        return show(qa::inspect(sample),true);
+        return show(inspection::inspect(sample),true);
     }
     if (action != L"--inspect" && action != L"--export" && action != L"--convert-fixture") {
         std::puts("Offline: --example | --replay DIR. Live: --inspect | --export | --convert-fixture (fixed sample only).");
@@ -77,7 +77,7 @@ int wmain(int argc, wchar_t** argv) try {
     if (!win || !seq) return 3;
     WinClipboard source(win.get());
     if (action != L"--convert-fixture")
-        return show(qa::read_only(source,seq),action==L"--export");
+        return show(inspection::read_only(source,seq),action==L"--export");
     const auto selection = source.read(Request{1, Mode::Manual, seq, {}, {}});
     if (!selection) {
         std::printf("Read skipped: %s (code %d). No write.\n",

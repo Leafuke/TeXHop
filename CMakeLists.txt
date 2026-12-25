@@ -44,13 +44,14 @@ endforeach()
 configure_file(resources/scripts.rc.in scripts.rc @ONLY)
 
 add_library(texhop_core STATIC
-    src/core/converter.cpp src/core/unicode.cpp src/core/resource.cpp
+    src/core/converter.cpp src/core/inspection.cpp src/core/unicode.cpp src/core/resource.cpp
     src/core/validate.cpp src/engine/quickjs_engine.cpp
     src/core/cf_html.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
 texhop_target(texhop_core)
 target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
 
-add_library(texhop_windows STATIC src/win32/clipboard.cpp src/app/worker.cpp src/app/preferences.cpp src/app/result.cpp)
+add_library(texhop_windows STATIC src/win32/clipboard.cpp src/app/worker.cpp src/app/preferences.cpp src/app/result.cpp
+    src/app/diagnostics.cpp)
 texhop_target(texhop_windows)
 target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
 
@@ -60,14 +61,14 @@ target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl3
 target_include_directories(TeXHop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(BUILD_TESTING)
-    add_executable(texhop_tests tests/main.cpp tests/inspection.cpp tests/unit/inspection.cpp tests/unit/converter.cpp
+    add_executable(texhop_tests tests/main.cpp tests/unit/inspection.cpp tests/unit/converter.cpp
         tests/unit/clipboard.cpp tests/unit/scheduler.cpp tests/unit/worker.cpp tests/unit/automatic.cpp tests/unit/preferences.cpp tests/unit/rich.cpp tests/fixtures.rc)
     texhop_target(texhop_tests)
     target_link_libraries(texhop_tests PRIVATE texhop_windows)
     foreach(id B01 B02 B03 T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15
                T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36 T37 T38 T39 T40 T41 T42 T43 T44
                T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T57 T58 T59 T60 T61 T62 T63 T64 T65
-               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78 T79 T80 T81 T82 T83 T84 T85 T86 T87)
+               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78 T79 T80 T81 T82 T83 T84 T85 T86 T87 T88)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()
@@ -87,7 +88,6 @@ if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
         texhop_target(texhop_${tool})
         target_link_libraries(texhop_${tool} PRIVATE texhop_windows user32)
     endforeach()
-    target_sources(texhop_selection_test PRIVATE tests/inspection.cpp)
 endif()
 
 install(TARGETS TeXHop RUNTIME DESTINATION .)

@@ -1,4 +1,5 @@
 #include "app/worker.hpp"
+#include "app/diagnostics.hpp"
 #include "app/result.hpp"
 #include "app/feedback.hpp"
 #include "fake_port.hpp"
@@ -406,6 +407,35 @@ TEST(T87) {
         CHECK(p.port.at(F::Text)==unicode(original));
         CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==before);
     }
+}
+
+TEST(T88) {
+    Pipeline p;
+    p.port.replace(L"secret_text $q$ $\\secretMacro$");
+    p.port.source=L"private-##.exe";
+    p.port.at(F::Html)=encode_cf_html(
+        "<p><a href='https://private.example/test'>secret_text</a> $q$ $\\secretMacro$</p>").value();
+    auto report=p.run(Mode::Manual);
+    const auto event=diagnostics::summarize(report);
+    CHECK(event.profile && event.profile->inlines==1 && event.profile->first==2);
+    CHECK(event.read_ms && event.convert_ms && event.write_ms);
+    const auto encoded=diagnostics::details(event);
+    CHECK(encoded.contains("parse-failed") && encoded.contains("published") && encoded.contains("unicode+html"));
+    CHECK(!encoded.contains("private") && !encoded.contains("secret") && !encoded.contains("https"));
+    const auto restored=diagnostics::summarize(p.run(Mode::Restore));
+    CHECK(restored.write_ms && !restored.convert_ms && !restored.read_ms && !restored.profile);
+    p.port.replace(L"secret");
+    p.port.extra.excluded=true;
+    const auto before=p.port.body_reads;
+    auto rejected=diagnostics::summarize(p.run());
+    CHECK(before==p.port.body_reads && !rejected.profile && rejected.read_ms && !rejected.convert_ms);
+    const auto summary=diagnostics::details(rejected);
+    CHECK(summary.contains("protected") && summary.contains("\"convert_ms\":null"));
+    CHECK(summary.contains("\"input\":null") && !summary.contains("private"));
+    p.port.extra.excluded=false;
+    p.port.busy={p.port.opens+1,p.port.opens+2,p.port.opens+3,p.port.opens+4};
+    const auto busy=diagnostics::summarize(p.run());
+    CHECK(busy.read_retries==3 && busy.read_ms && *busy.read_ms>0 && !busy.write_ms);
 }
 
 } // namespace
