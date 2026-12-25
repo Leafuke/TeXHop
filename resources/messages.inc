@@ -115,7 +115,7 @@ TEXHOP_STRING(CloseFailed, L"关闭剪贴板失败 · 请退出后重试", L"Cou
 TEXHOP_STRING(NotWritten, L"未能写入 · 剪贴板未修改", L"Write failed · Clipboard unchanged")
 TEXHOP_STRING(SettingsTitle, L"随式贴设置", L"TeXHop Settings")
 TEXHOP_STRING(AboutTitle, L"关于随式贴", L"About TeXHop")
-TEXHOP_STRING(AboutHelp, L"把带有 LaTeX 公式的文字粘贴到 Word 或 OneNote\n\n在托盘的「快速上手」中选择「试用一次」，然后复制带公式的正文。转换完成后，在文档正文中按 Ctrl+V。\n\n粘贴到纯文本编辑器可取回原文。要恢复剪贴板，请在下一次复制前从托盘选择「恢复原始剪贴板」。", L"Paste text with LaTeX equations into Word or OneNote\n\nChoose Try once in Quick start from the tray, then copy a passage with equations. Once ready, press Ctrl+V in the document body.\n\nPaste into a plain text editor for the original. To restore the clipboard, choose Restore original clipboard before your next copy.")
+TEXHOP_STRING(AboutHelp, L"把带有 LaTeX 公式的文字粘贴到 Word 或 OneNote\n\n在托盘的「快速上手」中选择「试用一次」，然后复制带公式的正文。转换完成后，在文档正文中按 Ctrl+V。\n\n纯文本编辑器会粘贴原文。下次复制前，可从托盘选择「恢复原始剪贴板」。", L"Paste text with LaTeX equations into Word or OneNote\n\nChoose Try once in Quick start from the tray, then copy a passage with equations. Once ready, press Ctrl+V in the document body.\n\nPaste into a plain text editor for the original. To restore the clipboard, choose Restore original clipboard before your next copy.")
 TEXHOP_STRING(AboutPrivacy, L"转换在本机完成，诊断默认关闭。下方链接会在浏览器中打开 GitHub。", L"Processing stays local. Diagnostics are off by default. The links below open GitHub in your browser.")
 TEXHOP_STRING(Notices, L"第三方许可", L"Third-party notices")
 TEXHOP_STRING(AboutOverview, L"关于(&O)", L"&Overview")

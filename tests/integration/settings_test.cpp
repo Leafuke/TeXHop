@@ -16,7 +16,7 @@
 
 namespace {
 using namespace texhop;
-void bindings(HWND window) {
+void test_login() {
     // A new volatile key acts as the *root* of the simulated user profile.
     // Never call the startup helpers with their default HKCU during tests.
     const std::wstring path = L"Software\\TeXHop-QA-" + std::to_wstring(GetCurrentProcessId()) +
@@ -49,6 +49,9 @@ void bindings(HWND window) {
     CHECK(RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS);
     cleanup.release();
 
+}
+void bindings(HWND window) {
+    test_login();
     Hotkeys keys(window);
     const Keys initial{chord(VK_F11)};
     CHECK(keys.apply(initial));
@@ -201,6 +204,11 @@ void capture(HWND dialog, const char* name) {
 }
 
 int main(int argc, char** argv) try {
+    if (argc == 2 && std::string_view(argv[1]) == "--login-test") {
+        test_login();
+        std::puts("OK isolated startup add, detect moved path, repair and remove.");
+        return 0;
+    }
     if (argc != 2 || (std::string_view(argv[1]) != "--hidden" &&
         std::string_view(argv[1]) != "--bindings")) return 2;
     INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
