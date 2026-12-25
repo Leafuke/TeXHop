@@ -57,7 +57,7 @@ TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. V
 ## Copying from AI conversations
 
 - Select complete paragraphs for headings and lists. Include the entire fraction, root or matrix. If the original selection cannot be verified, try Markdown from **Copy response**.
-- A KaTeX selection can include visual text, a math tree and a source annotation for one equation. TeXHop checks these together. Elements marked `role="math"` can also provide `data-latex` or `data-tex`. Conflicts leave the clipboard unchanged.
+- A KaTeX selection can include visual text, a math tree and a source annotation for one equation. TeXHop checks these together. If a page removes drawings, complete delimited source helps verify the remaining structure. Elements marked `role="math"` can also provide `data-latex` or `data-tex`. Conflicts leave the clipboard unchanged.
 - The same six complex equations have been checked as Markdown, KaTeX, native MathML and HTML source fields. Files generated from Markdown and KaTeX passed import, editing, undo and reopen checks in Word for Windows. Website clipboard formats and OneNote paste remain unverified.
 
 ## Reporting a problem

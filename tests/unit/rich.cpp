@@ -321,6 +321,13 @@ TEST(T86) {
     CHECK(!r->converted() && !r->html().contains("<svg") && !r->html().contains("annotation"));
     CHECK(occurrences(r->html(),"<maligngroup/>")==6);
     CHECK(r->html().contains("<mover") && r->html().contains("<msqrt>"));
+    auto stripped=std::string(html);
+    for (auto pos=stripped.find("<svg");pos!=std::string::npos;pos=stripped.find("<svg",pos)) {
+        const auto end=stripped.find("</svg>",pos);
+        CHECK(end!=std::string::npos);
+        stripped.erase(pos,end+6-pos);
+    }
+    CHECK(stripped!=html && converted(source,stripped)==r->html());
     for (auto extra : {"<image href='https://example.invalid'/>","<script>bad</script>","<path d='M0 0'/>"}) {
         auto bad=std::string(html);
         bad.insert(bad.find("</svg>"),extra);

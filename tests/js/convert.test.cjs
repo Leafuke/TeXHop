@@ -465,6 +465,10 @@ test("T86. Check source trees before aligning arrays, authenticate each drawing"
   for (const tex of ["\\sqrt{x}","\\vec{F}"]) {
     const el=ctx.katex.renderToString(tex), input="\\("+tex+"\\)";
     assert.equal(selected("1. "+input,"<ol><li>"+el+"</li></ol>").preserved,1);
+    const stripped=el.replace(/<svg.*?<\/svg>/gs,"");
+    assert.equal(selected(input,stripped).preserved,1);
+    assert.equal(selected(input,stripped.replace('class="katex-base"','class="other"')).html,undefined);
+    assert.equal(selected(tex==="\\vec{F}"?"F":"x",stripped).html,undefined);
     for(const bad of [el.replace("<svg ","<svg onload='bad' "),
         el.replace("<path ","<path href='https://example.invalid/' "),
         el.replace("<path ","<script>bad</script><path "),

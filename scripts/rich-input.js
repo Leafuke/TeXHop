@@ -275,14 +275,17 @@
   // The visual copy is never serialized to the output. Only accept drawing
   // nodes that match the bundled renderer for this exact TeX and mode.
   function visualData(root) {
-    const drawings=[];
+    const drawings=[], frame=[];
     function geometry(n) {
       if (n.namespaceURI!=="http://www.w3.org/2000/svg" ||
           (n.tagName!=="svg" && n.tagName!=="path")) fail();
       return [n.tagName,n.attrs.map(a=>[a.namespace,a.name,a.value]).sort(),children(n).map(geometry)];
     }
     function visit(n) {
-      if (n.nodeName==="#text") return n.value;
+      if (n.nodeName==="#text") {
+        frame.push(["text",n.value]);
+        return n.value;
+      }
       if (n.tagName==="svg") {
         drawings.push(geometry(n));
         return "";
@@ -290,10 +293,13 @@
       if (n.tagName!=="span" || n.namespaceURI!==htmlNS ||
           n.attrs.some(a=>a.namespace || a.name.startsWith("on") ||
             a.name==="href" || a.name==="src" || (a.name==="style" && /url\s*\(/i.test(a.value)))) fail();
-      return n.childNodes.map(visit).join("");
+      frame.push(["span",attr(n,"class") || ""]);
+      const value=n.childNodes.map(visit).join("");
+      frame.push(null);
+      return value;
     }
     const text=visit(root);
-    return {text, drawings:drawings.length ? JSON.stringify(drawings) : ""};
+    return {text, drawings:drawings.length ? JSON.stringify(drawings) : "",frame:JSON.stringify(frame)};
   }
   globalThis.verifyRichFormula = function(t, markup, location, render) {
     if (!t.evidence) return;
@@ -312,7 +318,12 @@
         if (t.evidence.dual && (t.evidence.drawings || shape.includes("\x03") ||
             t.expectedVisual.includes("<svg"))) {
           const generated = visualData(TeXHopHTML.parseFragment(t.expectedVisual).childNodes[0]);
-          if (generated.drawings!==t.evidence.drawings)
+          // A sanitizer may remove *all* SVG while leaving the original
+          // spans. Require independent delimited Unicode, matching annotation,
+          // MathML, and the exact remaining renderer structure in this case.
+          const stripped=!t.evidence.drawings && t.confirmedLiteral && t.evidence.annotation &&
+                         generated.frame===t.evidence.frame;
+          if (generated.drawings!==t.evidence.drawings && !stripped)
             throw new Rejection("UnsupportedRich",undefined,number);
           compareShape(symbolText(generated.text),symbolText(t.visible),number);
         }
@@ -340,7 +351,7 @@
       if (display === false) mismatch();
       display = true;
     }
-    let native, annotation, visual, drawings, treeNode, visualNode;
+    let native, annotation, visual, drawings, frame, treeNode, visualNode;
     function inspect(n) {
       if (n !== el && (n.tagName === "pre" || n.tagName === "code" || structural.has(n.tagName))) fail();
       if (markedSource(n)) for (const key of ["data-math-source","data-latex","data-tex"]) {
@@ -362,7 +373,7 @@
       } else if (classes(n,"katex-html") && attr(n,"aria-hidden") === "true") {
         if (visual !== undefined) mismatch();
         visualNode=n;
-        ({text:visual,drawings}=visualData(n));
+        ({text:visual,drawings,frame}=visualData(n));
       } else {
         if (blocked.has(n.tagName) || ["script","style","template"].includes(n.tagName)) fail();
         for (const child of n.childNodes || []) if (child.tagName) inspect(child);
@@ -416,7 +427,7 @@
     const shape = !native && visual===undefined ? styled(el) : visualShape(visible);
     if (native || scripted || (visible.trim() && !printed.wrapped && normalize(visible)!==content)) {
       evidence={source:!!source,dual:visual!==undefined,flat:native ? getText(treeNode) : "",
-                visible:shape, scripted,drawings, annotation:paired ? annotation : undefined};
+                visible:shape, scripted,drawings,frame, annotation:paired ? annotation : undefined};
     }
     return { content, native, display, visible, evidence, defaultDisplay:el.tagName === "div",
              literal:printed.wrapped ? visible : literal };
@@ -495,6 +506,7 @@
         if (raw.wrapped && t.literal && (raw.tex !== normalize(t.content) || raw.display !== t.display))
           mismatch();
         if (raw.wrapped) {
+          t.confirmedLiteral=true;
           if (!t.native) t.literal = match;
         } else this.canReflow = false;
         this.pos += key.length;
