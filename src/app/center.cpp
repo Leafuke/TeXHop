@@ -72,6 +72,7 @@ std::wstring technical(const Event& e) {
     auto line=message_text(Msg::TechCodes,to_utf16(diagnostics::stage(e)).value(),
         to_utf16(diagnostics::reason(e.clipboard)).value(),
         issue ? to_utf16(inspection::label(*issue)).value() : L"—");
+    if (e.queue_ms>0) line+=L"\r\n"+message_text(Msg::QueueTime,e.queue_ms);
     if (const auto& p=e.profile) {
         constexpr const wchar_t* structures[]{L"TeX",L"HTML + TeX",L"MathML",L"KaTeX",L"MathML + TeX"};
         const auto route=p->route==InputPath::Rich ? tr(Msg::Rich) :

@@ -26,8 +26,8 @@ struct Summary : Profile {
     bool history{}, cloud{};
 };
 using Review = std::expected<Summary, ClipboardError>;
-Review inspect(const Snapshot& snapshot);
+Review inspect(const Snapshot& snapshot,std::stop_token stop={});
 Review read_only(Clipboard& clipboard, std::uint32_t sequence);
 std::string describe(const Review& result);
-std::optional<Snapshot> synthesize(const Profile& summary);
+std::optional<Snapshot> synthesize(const Profile& summary,std::stop_token stop={});
 } // namespace texhop::inspection

@@ -8,6 +8,7 @@ namespace texhop {
 class ExportDialog {
 public:
     explicit ExportDialog(std::vector<diagnostics::Event> events) : events_(std::move(events)) {}
+    ~ExportDialog() { stop_.request_stop(); }
     void show(HWND owner);
     static INT_PTR CALLBACK dispatch(HWND,UINT,WPARAM,LPARAM) noexcept;
 private:
@@ -18,6 +19,7 @@ private:
     std::vector<diagnostics::Event> events_;
     std::optional<diagnostics::Package> package_;
     std::future<diagnostics::Package> pending_;
-    std::jthread worker_;
+    std::future<bool> saving_;
+    std::stop_source stop_;
 };
 } // namespace texhop

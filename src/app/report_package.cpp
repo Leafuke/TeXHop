@@ -60,14 +60,15 @@ Package::Package(std::span<const Event> chosen,bool extended,std::stop_token sto
         if (stop.stop_requested()) throw std::runtime_error("Cancelled");
         if (number++) events+=",\r\n";
         events+=details(e);
-        if (extended && e.profile) add_example(*e.profile,number);
+        if (extended && e.profile) add_example(*e.profile,number,stop);
     }
+    if (stop.stop_requested()) throw std::runtime_error("Cancelled");
     parts_[3].data=events+"\r\n]";
     configure(Target::Unspecified,Symptom::Unspecified);
 }
 
-void Package::add_example(const inspection::Profile& profile,std::size_t number) {
-    const auto sample=inspection::synthesize(profile);
+void Package::add_example(const inspection::Profile& profile,std::size_t number,std::stop_token stop) {
+    const auto sample=inspection::synthesize(profile,stop);
     if (!sample) return;
     const auto prefix=std::format("cases/case-{:03}/",number);
     parts_.push_back({prefix+"input.txt",to_utf8(sample->original).value()});
@@ -100,7 +101,7 @@ std::wstring Package::preview() const {
 
 // Only stored ZIP32 entries. Sizes and CRCs are known up front. No directory
 // traversal, filesystem enumeration, subprocess, timestamps or extra fields.
-std::string Package::archive() const {
+std::string Package::archive(std::stop_token stop) const {
     std::string out,central;
     const auto word=[](std::string& s,std::size_t x) {
         if (x>0xffffu) throw std::length_error("ZIP16");
@@ -112,6 +113,7 @@ std::string Package::archive() const {
         word(s,x>>16);
     };
     for (const auto& [name,data]:parts_) {
+        if (stop.stop_requested()) throw std::runtime_error("Cancelled");
         std::string common;
         word(common,20);
         word(common,0x0800); // UTF-8
@@ -146,10 +148,10 @@ std::string Package::archive() const {
     return out;
 }
 
-bool Package::save(const std::filesystem::path& path) const noexcept try {
+bool Package::save(const std::filesystem::path& path,std::stop_token stop) const noexcept try {
     if (path.empty() || _wcsicmp(path.extension().c_str(),L".zip")!=0 ||
         path.filename().native().contains(L':')) return false;
-    const auto bytes=archive();
+    const auto bytes=archive(stop);
     if (bytes.size()>MAXDWORD) return false;
     const auto temp=path.parent_path()/std::format(L"TeXHop-{}-{}.tmp",GetCurrentProcessId(),GetTickCount64());
     wil::unique_hfile file(CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
@@ -159,6 +161,8 @@ bool Package::save(const std::filesystem::path& path) const noexcept try {
     if (!WriteFile(file.get(),bytes.data(),static_cast<DWORD>(bytes.size()),&written,nullptr) ||
         written!=bytes.size() || !FlushFileBuffers(file.get())) return false;
     file.reset();
+    // Move is the commit point. Cancellation before it leaves the target intact.
+    if (stop.stop_requested()) return false;
     if (!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return false;
     cleanup.release();
     return true;

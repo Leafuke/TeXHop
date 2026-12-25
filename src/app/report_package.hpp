@@ -14,11 +14,11 @@ public:
     Package(std::span<const Event> chosen,bool extended,std::stop_token stop={});
     void configure(Target,Symptom);
     std::wstring preview() const;
-    bool save(const std::filesystem::path& path) const noexcept;
+    bool save(const std::filesystem::path& path,std::stop_token stop={}) const noexcept;
     std::size_t cases() const noexcept { return cases_; }
 private:
-    std::string archive() const;
-    void add_example(const inspection::Profile& profile,std::size_t number);
+    std::string archive(std::stop_token stop) const;
+    void add_example(const inspection::Profile& profile,std::size_t number,std::stop_token stop);
     struct Part {std::string name, data;};
     std::vector<Part> parts_;
     std::size_t count_{},cases_{};

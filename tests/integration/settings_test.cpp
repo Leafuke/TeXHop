@@ -311,7 +311,12 @@ int main(int argc, char** argv) try {
         measure(preview.get());
         SendDlgItemMessageW(preview.get(),IDC_EXPORT_TARGET,CB_SETCURSEL,1,0);
         SendDlgItemMessageW(preview.get(),IDC_EXPORT_SYMPTOM,CB_SETCURSEL,3,0);
-        SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
+        // Replace an in-flight extended preview several times. Superseded
+        // futures must not publish data or re-enable a stale Save action.
+        for (int flip=0;flip<7;++flip) {
+            SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
+            CHECK(!!IsWindowEnabled(GetDlgItem(preview.get(),IDOK))==(flip%2==1));
+        }
         for (int i=0;i<200 && !IsWindowEnabled(GetDlgItem(preview.get(),IDOK));++i) {
             Sleep(20);
             SendMessageW(preview.get(),WM_TIMER,1,0);
@@ -325,6 +330,8 @@ int main(int argc, char** argv) try {
         CHECK(expected.save(lang==Language::English ? "diagnostics-en.zip" : "diagnostics.zip"));
         measure(preview.get());
         capture(preview.get(),lang==Language::English ? "export-en.bmp":"export.bmp");
+        SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
+        SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
         preview.reset();
         CHECK(IsWindow(diag.get()) && log.active(Clock::now()));
         CHECK(log.entries().size()==2);

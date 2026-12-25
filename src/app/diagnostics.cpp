@@ -11,6 +11,7 @@ Event summarize(const Report& report) noexcept {
     e.close_failed=report.commit.close_failed;
     e.profile=report.profile;
     e.total_ms=ms(report.elapsed);
+    e.queue_ms=ms(report.queued);
     if (report.read_attempted) e.read_ms=ms(report.read_time);
     if (report.render_attempted) e.convert_ms=ms(report.render_time);
     if (report.publish_attempted) e.write_ms=ms(report.publish_time);
@@ -69,9 +70,9 @@ std::string details(const Event& e) {
     auto duration=[](std::optional<long long> t){return t ? std::to_string(*t) : "null";};
     auto value=std::format(
         R"({{"mode":"{}","state":"{}","stage":"{}","clipboard":"{}","close_failed":{},)"
-        R"("total_ms":{},"read_ms":{},"convert_ms":{},"write_ms":{},"read_retries":{},"write_retries":{},)",
+        R"("total_ms":{},"queue_ms":{},"read_ms":{},"convert_ms":{},"write_ms":{},"read_retries":{},"write_retries":{},)",
         modes[std::size_t(e.mode)],states[std::size_t(e.state)],stage(e),reason(e.clipboard),e.close_failed,
-        e.total_ms,duration(e.read_ms),duration(e.convert_ms),duration(e.write_ms),e.read_retries,e.write_retries);
+        e.total_ms,e.queue_ms,duration(e.read_ms),duration(e.convert_ms),duration(e.write_ms),e.read_retries,e.write_retries);
     if (!e.profile) return value+R"("input":null})";
     return value+R"("input":)"+inspection::expectation(*e.profile)+"}";
 }

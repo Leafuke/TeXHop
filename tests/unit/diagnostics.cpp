@@ -1,4 +1,5 @@
 #include "app/report_package.hpp"
+#include "app/report_jobs.hpp"
 #include "fake_port.hpp"
 #include <array>
 #include <fstream>
@@ -62,7 +63,12 @@ TEST(T91) {
     CHECK(!zip.save({}) && !zip.save(dir/"report.exe"));
     CHECK(fs::create_directory(blocked) && !zip.save(blocked));
     CHECK(fs::is_directory(blocked) && std::distance(fs::directory_iterator(dir),fs::directory_iterator{})==1);
-    CHECK(zip.save(file));
+    ReportJobs jobs;
+    CHECK(jobs.submit([zip,file]{ return zip.save(file); }).get());
+    const auto size=fs::file_size(file);
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    CHECK(!zip.save(file,cancelled.get_token()) && fs::file_size(file)==size);
     {
         std::ifstream in(file,std::ios::binary);
         std::string raw{std::istreambuf_iterator<char>(in),{}};
@@ -88,5 +94,29 @@ TEST(T92) {
     std::vector<Event> maximum(200,sample());
     Package large(maximum,false);
     CHECK(large.preview().contains(L"\"events\":200"));
+}
+TEST(T102) {
+    std::stop_source source;
+    Report timing;
+    timing.queued=std::chrono::milliseconds(12);
+    CHECK(details(summarize(timing)).contains("\"queue_ms\":12"));
+    const auto p=sample().profile.value();
+    source.request_stop();
+    CHECK(!inspection::synthesize(p,source.get_token()));
+    auto review=inspection::inspect(Snapshot{},source.get_token());
+    CHECK(!review && review.error()==ClipboardError::Cancelled);
+    ReportJobs jobs;
+    std::promise<void> busy,release;
+    auto go=release.get_future();
+    auto first=jobs.submit([&]{busy.set_value(); go.wait_for(std::chrono::seconds(3));});
+    busy.get_future().wait();
+    auto skipped=jobs.submit([]{return 1;});
+    auto latest=jobs.submit([]{return 2;});
+    release.set_value();
+    first.get();
+    CHECK(latest.get()==2);
+    bool dropped=false;
+    try { (void)skipped.get(); } catch(const std::future_error&) { dropped=true; }
+    CHECK(dropped);
 }
 } // namespace

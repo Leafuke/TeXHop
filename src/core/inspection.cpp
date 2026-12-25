@@ -55,7 +55,8 @@ std::string expectation(const Profile& s) {
         s.first?std::to_string(s.first):"null",conflicts[std::size_t(s.conflict)]);
 }
 
-Review inspect(const Snapshot& snapshot) {
+Review inspect(const Snapshot& snapshot,std::stop_token stop) {
+    if (stop.stop_requested()) return std::unexpected(ClipboardError::Cancelled);
     const auto input=prepare_selection(snapshot);
     if (!input) return std::unexpected(input.error());
     Summary s;
@@ -66,7 +67,8 @@ Review inspect(const Snapshot& snapshot) {
         s.begin=static_cast<std::size_t>(rich->selection.data()-rich->context.data());
         s.end=s.begin+rich->selection.size();
     }
-    static_cast<Profile&>(s)=profile(*input,input->convert());
+    static_cast<Profile&>(s)=profile(*input,input->convert({},stop));
+    if (stop.stop_requested()) return std::unexpected(ClipboardError::Cancelled);
     return s;
 }
 
@@ -132,7 +134,8 @@ std::string describe(const Review& result) {
 
 // Build a minimal reproducer from scratch. Don't attempt to redact HTML by
 // deleting selected attributes: text can also appear in styles or comments.
-std::optional<Snapshot> synthesize(const Profile& s) {
+std::optional<Snapshot> synthesize(const Profile& s,std::stop_token stop) {
+    if (stop.stop_requested()) return {};
     if (s.first>500 || s.inlines+s.displays+s.literal>500 || s.layout==Layout::Other) return {};
     std::string plain="样例 ", html="样例 ";
     auto both=[&](std::string_view token){plain+=token;html+=token;};
@@ -180,7 +183,7 @@ std::optional<Snapshot> synthesize(const Profile& s) {
         if (!packet) return {};
         sample.html_backup=std::move(*packet);
     }
-    const auto replay=inspect(sample);
+    const auto replay=inspect(sample,stop);
     if (!replay || expectation(*replay)!=expectation(s)) return {};
     return sample;
 }

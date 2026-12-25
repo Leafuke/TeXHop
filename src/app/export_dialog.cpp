@@ -1,11 +1,16 @@
 #include "app/export_dialog.hpp"
 #include "app/language.hpp"
+#include "app/report_jobs.hpp"
 #include "ids.h"
 #include <commdlg.h>
 #include <strsafe.h>
 
 namespace texhop {
 namespace {
+diagnostics::ReportJobs& jobs() {
+    static diagnostics::ReportJobs single;
+    return single;
+}
 void fail(HWND hwnd) {
     MessageBoxW(hwnd,tr(Msg::ExportFailed),tr(Msg::ExportTitle),MB_OK|MB_ICONWARNING);
 }
@@ -34,7 +39,9 @@ void ExportDialog::preview() {
 
 void ExportDialog::prepare(bool extended) {
     KillTimer(window_,1);
-    worker_.request_stop();
+    stop_.request_stop();
+    stop_=std::stop_source{};
+    pending_={};
     package_.reset();
     EnableWindow(GetDlgItem(window_,IDOK),FALSE);
     if (!extended) {
@@ -44,11 +51,9 @@ void ExportDialog::prepare(bool extended) {
     }
     SetDlgItemTextW(window_,IDC_PREVIEW_LABEL,tr(Msg::ExportPreparing));
     SetDlgItemTextW(window_,IDC_EXPORT_PREVIEW,L"");
-    // QuickJS runs on a separate thread with the same limits as conversion.
-    std::packaged_task<diagnostics::Package(std::stop_token)> task(
-        [events=events_](std::stop_token stop){return diagnostics::Package(events,true,stop);});
-    pending_=task.get_future();
-    worker_=std::jthread(std::move(task));
+    pending_=jobs().submit([events=events_,stop=stop_.get_token()] {
+        return diagnostics::Package(events,true,stop);
+    });
     if (!SetTimer(window_,1,50,nullptr)) throw std::runtime_error("No timer");
 }
 void ExportDialog::save() {
@@ -69,8 +74,13 @@ void ExportDialog::save() {
         if (CommDlgExtendedError()) fail(window_);
         return;
     }
-    if (package_->save(path)) EndDialog(window_,IDOK);
-    else fail(window_);
+    if (!SetTimer(window_,1,50,nullptr)) { fail(window_); return; }
+    for (int id:{IDC_EXPORT_TARGET,IDC_EXPORT_SYMPTOM,IDC_EXPORT_EXTENDED,IDOK})
+        EnableWindow(GetDlgItem(window_,id),FALSE);
+    SetDlgItemTextW(window_,IDC_PREVIEW_LABEL,tr(Msg::ExportSaving));
+    saving_=jobs().submit([package=*package_,file=std::filesystem::path(path),stop=stop_.get_token()] {
+        return package.save(file,stop);
+    });
 }
 INT_PTR CALLBACK ExportDialog::dispatch(HWND hwnd,UINT msg,WPARAM w,LPARAM l) noexcept try {
     auto* self=reinterpret_cast<ExportDialog*>(GetWindowLongPtrW(hwnd,DWLP_USER));
@@ -97,6 +107,29 @@ INT_PTR CALLBACK ExportDialog::dispatch(HWND hwnd,UINT msg,WPARAM w,LPARAM l) no
         return TRUE;
     }
     if (!self) return FALSE;
+    if (msg==WM_DESTROY) self->stop_.request_stop();
+    if (self->saving_.valid()) {
+        if (msg==WM_CLOSE || (msg==WM_COMMAND && LOWORD(w)==IDCANCEL)) {
+            self->stop_.request_stop();
+            EnableWindow(GetDlgItem(hwnd,IDCANCEL),FALSE);
+            return TRUE;
+        }
+        if (msg==WM_COMMAND) return TRUE;
+        if (msg==WM_TIMER && w==1 && self->saving_.wait_for(std::chrono::milliseconds(0))==
+                std::future_status::ready) {
+            KillTimer(hwnd,1);
+            if (self->saving_.get()) EndDialog(hwnd,IDOK);
+            else if (self->stop_.stop_requested()) EndDialog(hwnd,IDCANCEL);
+            else {
+                for (int id:{IDC_EXPORT_TARGET,IDC_EXPORT_SYMPTOM,IDC_EXPORT_EXTENDED})
+                    EnableWindow(GetDlgItem(hwnd,id),TRUE);
+                self->preview();
+                fail(hwnd);
+            }
+            return TRUE;
+        }
+        return FALSE;
+    }
     if (msg==WM_TIMER && w==1 && self->pending_.valid() &&
         self->pending_.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
         KillTimer(hwnd,1);
@@ -107,7 +140,7 @@ INT_PTR CALLBACK ExportDialog::dispatch(HWND hwnd,UINT msg,WPARAM w,LPARAM l) no
         return TRUE;
     }
     if (msg==WM_CLOSE || (msg==WM_COMMAND && LOWORD(w)==IDCANCEL)) {
-        self->worker_.request_stop();
+        self->stop_.request_stop();
         EndDialog(hwnd,IDCANCEL);
         return TRUE;
     }

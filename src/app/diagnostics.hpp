@@ -11,7 +11,7 @@ struct Event {
     ClipboardError clipboard{};
     bool close_failed{};
     std::optional<inspection::Profile> profile;
-    long long total_ms{};
+    long long total_ms{}, queue_ms{};
     std::optional<long long> read_ms, convert_ms, write_ms;
     unsigned read_retries{}, write_retries{};
 };
