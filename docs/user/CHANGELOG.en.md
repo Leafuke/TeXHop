@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.7.0 · 2026-12-25
+
+- Recognize TeX fields on elements with an explicit math role and KaTeX roots and vectors inside source wrappers. Preserve repeated equations at distinct positions.
+- Improve matching for selections from conversations. Four input representations share the same math checks. Both file-import variants passed individual editing, undo and reopen checks in Word for Windows. Live website copies and OneNote paste still need independent verification.
+
 ## 0.6.0 · 2026-12-25
 
 - Open Last conversion details for suggestions, technical details and a report for the current task.

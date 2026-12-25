@@ -54,6 +54,12 @@ Most fast conversions are silent. Hover over the tray icon or open **Last conver
 
 TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
 
+## Copying from AI conversations
+
+- Select complete paragraphs for headings and lists. Include the entire fraction, root or matrix. If the original selection cannot be verified, try Markdown from **Copy response**.
+- A KaTeX selection can include visual text, a math tree and a source annotation for one equation. TeXHop checks these together. Elements marked `role="math"` can also provide `data-latex` or `data-tex`. Conflicts leave the clipboard unchanged.
+- The same six complex equations have been checked as Markdown, KaTeX, native MathML and HTML source fields. Files generated from Markdown and KaTeX passed import, editing, undo and reopen checks in Word for Windows. Website clipboard formats and OneNote paste remain unverified.
+
 ## Reporting a problem
 
 For a single task, open **Last conversion details** before copying anything else. Choose **Show technical details** for the stage and reason codes. A dash indicates a stage that did not run. Choose **Export report** to preview the current result even if recording was off.
