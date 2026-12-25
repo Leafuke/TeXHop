@@ -97,6 +97,43 @@ void measure(HWND dialog) {
     }
     DeleteDC(dc);
 }
+void check_resources() {
+    const auto proc=GetCurrentProcess();
+    DWORD gdi{},user{},handles{};
+    for (int i=0;i<=50;++i) {
+        {
+            SettingsDialog settings({},Login::Disabled,{});
+            RecentConversion recent;
+            DetailsDialog details(recent,[]{ return false; });
+            diagnostics::History history;
+            DiagnosticsDialog center(history);
+            ExportDialog exporter({diagnostics::Event{}});
+            const auto create=[](int id,DLGPROC callback,auto& view) {
+                wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(id),
+                    nullptr,callback,reinterpret_cast<LPARAM>(&view)));
+                CHECK(window && !IsWindowVisible(window.get()));
+                return window;
+            };
+            auto prefs=create(IDD_SETTINGS,SettingsDialog::dispatch,settings);
+            auto detail=create(IDD_DETAILS,DetailsDialog::dispatch,details);
+            auto diag=create(IDD_CENTER,DiagnosticsDialog::dispatch,center);
+            auto preview=create(IDD_EXPORT,ExportDialog::dispatch,exporter);
+            SendDlgItemMessageW(prefs.get(),IDC_KEYS,BM_CLICK,0,0);
+            SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
+            for (int refresh=0;refresh<5;++refresh) details.refresh();
+        }
+        if (i%10==0) {
+            DWORD now{};
+            CHECK(GetProcessHandleCount(proc,&now));
+            const auto g=GetGuiResources(proc,GR_GDIOBJECTS);
+            const auto u=GetGuiResources(proc,GR_USEROBJECTS);
+            std::printf("closed_sets=%d GDI=%lu USER=%lu Handles=%lu\n",i+1,g,u,now);
+            if (!i) { gdi=g; user=u; handles=now; }
+            else CHECK(g<=gdi+2 && u<=user+2 && now<=handles+4);
+        }
+    }
+}
+
 void capture(HWND dialog, const char* name) {
     RECT r{};
     GetClientRect(dialog, &r);
@@ -160,6 +197,7 @@ int main(int argc, char** argv) try {
     INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
     CHECK(InitCommonControlsEx(&init));
     select_language(Language::Chinese);
+    if (std::string_view(argv[1])=="--hidden") check_resources();
     int changes{};
     Preferences applied;
     int count{};
