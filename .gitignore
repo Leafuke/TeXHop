@@ -78,3 +78,9 @@ CMakeUserPresets.json
 *.key
 Thumbs.db
 Desktop.ini
+
+# Private repository exports, local notes and standalone release staging
+/*.bundle
+/commit-map.tsv
+/临时记事本.txt
+/SHA256SUMS-v*.txt
