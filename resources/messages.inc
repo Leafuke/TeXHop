@@ -24,7 +24,7 @@ TEXHOP_STRING(SettingsFailed, L"无法显示设置窗口", L"Could not open Sett
 TEXHOP_STRING(PauseStatus, L"已暂停 · 重启后恢复原模式", L"Paused · Restarting restores the saved mode")
 TEXHOP_STRING(ResumeManual, L"已恢复 · 手动模式", L"Resumed · Manual mode")
 TEXHOP_STRING(StaleOriginal, L"原文已失效 · 剪贴板未修改", L"Original expired · Clipboard unchanged")
-TEXHOP_STRING(Progress, L"正在转换公式…", L"Converting equations…")
+TEXHOP_STRING(Progress, L"正在转换公式，请稍候再粘贴", L"Converting equations. Please wait before pasting.")
 TEXHOP_STRING(OnceCanceled, L"单次模式已取消", L"One-time conversion cancelled")
 TEXHOP_STRING(OnceReady, L"单次模式就绪 · 请在 30 秒内复制", L"Ready · Copy within 30 seconds")
 TEXHOP_STRING(VersionLost, L"无法确认剪贴板版本 · 已跳过", L"Skipped · Clipboard version unavailable")

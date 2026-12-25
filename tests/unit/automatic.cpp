@@ -519,3 +519,31 @@ TEST(T96) {
 }
 
 } // namespace
+
+TEST(T104) {
+    using namespace texhop;
+    Report r;
+    r.mode=Mode::Auto;
+    r.sequence=r.commit.written_seq=7;
+    r.commit.state=CommitState::Published;
+    for (auto n:{Notice::Smart,Notice::Each,Notice::Issues}) {
+        CHECK(automatic_cue(r,n,true,8)==Cue::Silent);
+        CHECK(automatic_cue(r,n,false,7)==(n==Notice::Each ? Cue::Ready : Cue::Silent));
+        CHECK(automatic_cue(r,n,true,7)==(n==Notice::Issues ? Cue::Silent : Cue::Ready));
+        auto changed=r;
+        changed.conversion.path=InputPath::Reflow;
+        CHECK(automatic_cue(changed,n,false,7)==Cue::Changed);
+        changed.conversion.path=InputPath::Rich;
+        changed.conversion.literal=1;
+        CHECK(automatic_cue(changed,n,false,7)==Cue::Changed);
+        changed.commit.state=CommitState::Unchanged;
+        changed.conversion_error=ConvertReason{ConvertCode::SourceMismatch,{},2,Conflict::Exponent};
+        CHECK(automatic_cue(changed,n,false,7)==Cue::Failed);
+        for (auto code:{ConvertCode::NoMath,ConvertCode::AlreadyStructured,ConvertCode::Cancelled}) {
+            changed.conversion_error->code=code;
+            CHECK(automatic_cue(changed,n,true,7)==Cue::Silent);
+        }
+        changed.commit.state=CommitState::Unconfirmed;
+        CHECK(automatic_cue(changed,n,false,8)==Cue::Critical);
+    }
+}

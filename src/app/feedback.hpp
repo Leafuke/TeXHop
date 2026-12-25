@@ -1,10 +1,33 @@
 #pragma once
-#include "core/scheduler.hpp"
+#include "app/preferences.hpp"
+#include "app/worker.hpp"
 #include <windows.h>
 #include <string>
 #include <wil/resource.h>
 
 namespace texhop {
+enum class Cue { Silent, Ready, Changed, Failed, Critical };
+inline Cue automatic_cue(const Report& r,Notice policy,bool slow,std::uint32_t sequence) noexcept {
+    if (r.commit.state==CommitState::TextOnly || r.commit.state==CommitState::Unconfirmed)
+        return Cue::Critical;
+    if (r.mode!=Mode::Auto || !sequence || r.sequence!=sequence ||
+        r.commit.error==ClipboardError::Cancelled || r.commit.error==ClipboardError::Stale)
+        return Cue::Silent;
+    if (r.commit.state==CommitState::Published) {
+        if (r.commit.written_seq!=sequence) return Cue::Silent;
+        if (r.conversion.literal || r.conversion.path==InputPath::Reflow) return Cue::Changed;
+        return policy==Notice::Each || (policy==Notice::Smart && slow) ? Cue::Ready : Cue::Silent;
+    }
+    if (r.conversion_error) {
+        switch (r.conversion_error->code) {
+        case ConvertCode::Cancelled: case ConvertCode::NoMath: case ConvertCode::AlreadyStructured:
+            return Cue::Silent;
+        default: return Cue::Failed;
+        }
+    }
+    return r.rendered ? Cue::Failed : Cue::Silent;
+}
+
 class Feedback {
 public:
     static constexpr auto threshold = std::chrono::milliseconds(200);
@@ -29,14 +52,14 @@ private:
 // comes strictly from status and counts, never the clipboard.
 class Toast final {
 public:
-    void show(std::wstring text, bool complete);
+    void show(std::wstring text, bool complete, bool issue=false);
     bool visible() const noexcept { return window_ && IsWindowVisible(window_.get()); }
     void hide() noexcept { if (window_) ShowWindow(window_.get(), SW_HIDE); }
 private:
     static LRESULT CALLBACK dispatch(HWND, UINT, WPARAM, LPARAM) noexcept;
     void paint(HWND hwnd) noexcept;
     std::wstring text_;
-    bool complete_{};
+    bool complete_{}, issue_{};
     int unit_{46};
     wil::unique_hwnd window_;
 };

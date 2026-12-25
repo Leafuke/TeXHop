@@ -290,8 +290,7 @@ private:
             display(result_status_ && report ? describe(*report) : std::wstring(tr(status_key_)),false,error_);
             if (toast_.visible()) {
                 if (working_) toast_.show(tr(Msg::Progress),false);
-                else if (report && report->commit.state==CommitState::Published)
-                    toast_.show(conversion_line(*report,true),true);
+                else if (report) show_result(*report,true);
                 else toast_.hide();
             }
             return true;
@@ -320,10 +319,27 @@ private:
         if (!can_restore()) { set_status(Msg::StaleOriginal, false); return; }
         submit(Mode::Restore, worker_->recovery_sequence());
     }
+    void show_result(const Report& report,bool slow) {
+        const auto cue=automatic_cue(report,ui::appearance.notice,slow,GetClipboardSequenceNumber());
+        if (cue==Cue::Silent || cue==Cue::Critical) { toast_.hide(); return; }
+        std::wstring text;
+        if (cue==Cue::Failed) {
+            if (report.conversion_error) text=std::wstring(tr(Msg::Unchanged))+L"\n"+describe(report);
+            else text=describe(report);
+            const auto next=advice(diagnostics::summarize(report));
+            if (!next.empty()) text+=L"\n"+next;
+        } else if (cue==Cue::Changed) {
+            text=conversion_line(report,true);
+            if (report.conversion.first_issue) text+=L"\n"+problem_text(*report.conversion.first_issue);
+        } else text=message_text(Msg::ReadyTip,conversion_line(report,true));
+        if (report.sequence!=GetClipboardSequenceNumber()) { toast_.hide(); return; }
+        toast_.show(std::move(text),cue==Cue::Ready,cue!=Cue::Ready);
+        if (!SetTimer(hwnd_,hide_timer,cue==Cue::Ready?1400:3600,nullptr)) toast_.hide();
+    }
     void show_progress() {
         if (!feedback_.slow(current_, Clock::now())) return;
         KillTimer(hwnd_, show_timer);
-        toast_.show(tr(Msg::Progress), false);
+        if (ui::appearance.notice!=Notice::Issues) toast_.show(tr(Msg::Progress), false);
     }
     void math_found(std::uint64_t id) {
         if (quitting_ || !id || id != current_) return;
@@ -505,18 +521,7 @@ private:
                     status_key_=automatic_ ? Msg::AutoReady : paused_ ? Msg::PauseStatus : Msg::ManualReady;
                     display(describe(report), !automatic || warning, warning || formula_error);
                 }
-                const bool reflow = report.conversion.path == InputPath::Reflow;
-                const bool partial = report.conversion.literal != 0;
-                if (automatic && report.conversion_error &&
-                    report.conversion_error->code == ConvertCode::ParseFailed) {
-                    toast_.show(tr(Msg::Unchanged), false);
-                    if (!SetTimer(hwnd_, hide_timer, 2600, nullptr)) toast_.hide();
-                }
-                if (automatic && (slow || partial || reflow) && success &&
-                    report.commit.written_seq == GetClipboardSequenceNumber()) {
-                    toast_.show(conversion_line(report,true), true);
-                    if (!SetTimer(hwnd_, hide_timer, (partial || reflow) ? 2600 : 1400, nullptr)) toast_.hide();
-                }
+                if (automatic && !warning && recorded) show_result(report,slow);
             } else if (warning) {
                 MessageBoxW(hwnd_, describe(report).c_str(), tr(Msg::AppTitle), MB_ICONWARNING);
             }

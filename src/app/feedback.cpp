@@ -1,4 +1,5 @@
 #include "app/feedback.hpp"
+#include "app/theme.hpp"
 #include <utility>
 #include <algorithm>
 #include <windowsx.h>
@@ -18,6 +19,8 @@ LRESULT CALLBACK Toast::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexce
     }
     if (msg == WM_NCHITTEST) return HTTRANSPARENT;
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg==WM_SETTINGCHANGE || msg==WM_THEMECHANGED || msg==WM_SYSCOLORCHANGE)
+        InvalidateRect(hwnd,nullptr,TRUE);
     if (msg == WM_PAINT && self) { self->paint(hwnd); return 0; }
     return DefWindowProcW(hwnd, msg, w, l);
 }
@@ -28,17 +31,18 @@ void Toast::paint(HWND hwnd) noexcept {
     RECT rect{};
     GetClientRect(hwnd, &rect);
     const int h = rect.bottom;
-    SetDCBrushColor(dc, RGB(26, 39, 51));
+    const auto colors=ui::palette(ui::appearance.theme);
+    SetDCBrushColor(dc,colors.surface);
     FillRect(dc, &rect, GetStockBrush(DC_BRUSH));
     SetBkMode(dc, TRANSPARENT);
     auto font = tip_font(unit_);
     auto old = SelectObject(dc, font);
-    SetTextColor(dc, complete_ ? RGB(95, 232, 198) : RGB(252, 188, 87));
+    SetTextColor(dc,issue_?colors.caution:complete_?colors.good:colors.accent);
     RECT badge{0, 0, unit_, h};
-    DrawTextW(dc, complete_ ? L"✓" : L"π", -1, &badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+    DrawTextW(dc, issue_?L"!":complete_ ? L"✓" : L"π", -1, &badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
     rect.left = unit_;
     rect.right -= unit_/3;
-    SetTextColor(dc, RGB(247, 251, 255));
+    SetTextColor(dc,colors.ink);
     RECT bounds=rect;
     DrawTextW(dc,text_.c_str(),-1,&bounds,DT_WORDBREAK|DT_CALCRECT|DT_NOPREFIX);
     rect.top=(std::max)(0L,(h-bounds.bottom)/2);
@@ -48,7 +52,8 @@ void Toast::paint(HWND hwnd) noexcept {
     EndPaint(hwnd, &ps);
 }
 
-void Toast::show(std::wstring text, bool complete) {
+void Toast::show(std::wstring text, bool complete, bool issue) {
+    issue_=issue;
     if (!window_) {
         const auto instance = GetModuleHandleW(nullptr);
         WNDCLASSW wc{};
@@ -60,7 +65,7 @@ void Toast::show(std::wstring text, bool complete) {
             WS_EX_TRANSPARENT | WS_EX_TOPMOST, wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1,
             nullptr, nullptr, instance, this));
         if (!window_) return;
-        SetLayeredWindowAttributes(window_.get(), 0, 245, LWA_ALPHA);
+        SetLayeredWindowAttributes(window_.get(), 0, 255, LWA_ALPHA);
     }
     const auto hwnd = window_.get();
     text_ = std::move(text);
