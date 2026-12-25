@@ -45,6 +45,7 @@ public:
     bool warmed() noexcept { return scheduler_.warmed(); }
     [[nodiscard]] std::uint32_t recovery_sequence() const noexcept { return recovery_seq_.load(); }
     void cancel() noexcept;
+    void cancel_stale(std::uint64_t job, std::uint32_t sequence) noexcept;
     void shutdown() noexcept;
     [[nodiscard]] HWND window() const noexcept { return owner_.load(); }
 private:

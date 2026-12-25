@@ -91,6 +91,9 @@ void Worker::cancel() noexcept {
     scheduler_.cancel();
     SetEvent(wake_.get());
 }
+void Worker::cancel_stale(std::uint64_t job, std::uint32_t sequence) noexcept {
+    if (scheduler_.cancel_stale(job, sequence)) SetEvent(wake_.get());
+}
 void Worker::shutdown() noexcept {
     thread_.request_stop();
     cancel();
@@ -189,6 +192,11 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         return report;
     }
     report.sequence=snapshot->snapshot_seq;
+    scheduler_.captured(request.job_id,report.sequence);
+    if (request.stop.stop_requested()) {
+        report.commit.error=ClipboardError::Cancelled;
+        return report;
+    }
     report.source_exe=std::move(snapshot->source_exe);
     report.rich_input=snapshot->has_html();
     const auto input = prepare_selection(*snapshot);
@@ -209,7 +217,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         signal = [&] { if (!request.stop.stop_requested()) progress_(request.job_id); };
     report.render_attempted=true;
     auto fragment = input->convert(limits, request.stop, signal, &report.times);
-    report.profile=inspection::profile(*input,fragment);
+    if (!request.stop.stop_requested()) report.profile=inspection::profile(*input,fragment);
     report.render_time = Clock::now() - captured;
     if (!fragment) {
         if (request.deadline && Clock::now() >= *request.deadline)

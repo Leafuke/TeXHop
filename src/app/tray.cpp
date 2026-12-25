@@ -183,7 +183,7 @@ private:
         return registered_;
     }
     void sync_watcher() noexcept {
-        if (!quitting_ && (listening_ || recent_.get())) {
+        if (!quitting_ && (listening_ || recent_.get() || current_)) {
             watch();
         } else if (registered_) {
             RemoveClipboardFormatListener(hwnd_);
@@ -213,9 +213,9 @@ private:
         toast_.hide();
     }
     void invalidate() noexcept {
+        current_ = 0;
         stop_listening();
         dismiss();
-        current_ = 0;
         if (worker_) worker_->cancel();
     }
     bool start_auto() {
@@ -346,6 +346,7 @@ private:
         if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
         current_ = worker_->submit(mode, seq, until, sources_);
         mode_ = mode;
+        sync_watcher();
         if (!current_) { worker_->cancel(); set_status(Msg::VersionLost, false); return; }
         if (mode == Mode::Auto) {
             feedback_.begin(current_, Clock::now());
@@ -359,6 +360,8 @@ private:
         if (quitting_) return;
         const DWORD seq = GetClipboardSequenceNumber();
         expire_summary(seq);
+        if (!listening_ && current_ && (mode_==Mode::Manual || mode_==Mode::Once))
+            worker_->cancel_stale(current_,seq);
         if (paused_ || !listening_) return;
         const auto owner = GetClipboardOwner();
         const bool own = owner && worker_->window() == owner && GetClipboardOwner() == owner;

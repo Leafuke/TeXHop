@@ -84,6 +84,20 @@ bool Scheduler::begin_commit(std::uint64_t id, Clock::time_point now) noexcept {
     return true;
 }
 
+void Scheduler::captured(std::uint64_t id, std::uint32_t sequence) noexcept {
+    std::scoped_lock guard(lock_);
+    if (active_ && active_->request.job_id==id) active_->snapshot=sequence;
+}
+
+bool Scheduler::cancel_stale(std::uint64_t id, std::uint32_t sequence) noexcept {
+    std::scoped_lock guard(lock_);
+    // During delayed rendering the system can legitimately change the sequence.
+    // Only the captured version can be compared with a later notification.
+    if (!active_ || active_->request.job_id!=id || active_->committing ||
+        !active_->snapshot || active_->snapshot==sequence) return false;
+    return active_->source.request_stop();
+}
+
 void Scheduler::finish(std::uint64_t id) noexcept {
     std::scoped_lock guard(lock_);
     if (active_ && active_->request.job_id == id) active_.reset();

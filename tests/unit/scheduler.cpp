@@ -86,3 +86,23 @@ TEST(T97) {
     q.request_warmup();
     CHECK(!q.take_warmup() && q.warmed());
 }
+
+TEST(T98) {
+    for (auto mode:{Mode::Manual,Mode::Once}) {
+        Scheduler q;
+        const auto id=q.submit(mode,11);
+        const auto req=q.take();
+        CHECK(req && !q.cancel_stale(id,12)); // delayed rendering
+        q.captured(id,12);
+        CHECK(!q.cancel_stale(id,12) && !q.cancel_stale(id+1,13));
+        CHECK(q.cancel_stale(id,13) && req->stop.stop_requested());
+        CHECK(!q.begin_commit(id,Clock::now()));
+        q.finish(id);
+        const auto next=q.submit(mode,13);
+        const auto active=q.take();
+        q.captured(next,13);
+        CHECK(q.begin_commit(next,Clock::now()));
+        CHECK(!q.cancel_stale(next,14) && !active->stop.stop_requested());
+        q.finish(next);
+    }
+}
