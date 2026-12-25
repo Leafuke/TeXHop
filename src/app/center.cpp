@@ -21,7 +21,7 @@ Msg state_label(const Event& e) {
     switch(e.state) {
     case CommitState::Published: return e.profile && e.profile->literal ? Msg::RecordPartial : Msg::RecordOK;
     case CommitState::Restored: return Msg::RecordRestored;
-    case CommitState::Unchanged: return Msg::RecordSkipped;
+    case CommitState::Unchanged: return processing_failed(e.clipboard) ? Msg::RecordFailed : Msg::RecordSkipped;
     default: return Msg::RecordFailed;
     }
 }

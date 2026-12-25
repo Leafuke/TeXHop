@@ -1,4 +1,5 @@
 #include "app/reader_client.hpp"
+#include "core/selection.hpp"
 #include "fake_port.hpp"
 #include <thread>
 #include <format>
@@ -51,6 +52,16 @@ TEST(T115) {
     list->names={L"Other.exe"};
     CHECK(client.read(Request{8,Mode::Auto,17,{},{},list},Clock::now()+2s).error()==ClipboardError::SourceDenied);
     CHECK(client.read(Request{9,Mode::Manual,17,{},{},list},Clock::now()+2s).has_value());
+    // Exercise a cold reader handshake in both modes, including Debug CRT builds.
+    for (auto mode:{Mode::Manual,Mode::Auto}) {
+        Client cold;
+        auto sample=cold.read(Request{9008,mode,17},Clock::now()+2s);
+        CHECK(sample);
+        auto input=prepare_selection(*sample);
+        CHECK(input);
+        auto result=input->convert();
+        CHECK(result && result->converted()==2);
+    }
 }
 TEST(T116) {
     Client c;

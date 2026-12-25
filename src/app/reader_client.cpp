@@ -57,7 +57,10 @@ bool Client::start() {
     channel_->protocol=version;
     channel_->generation=++generation_;
     channel_->parent_pid=GetCurrentProcessId();
-    if (wcscpy_s(channel_->desktop,desktop.c_str())) return false;
+    // The reader checks the final slot before treating this as a string.
+    // Debug CRT wcscpy_s can fill the unused tail with nonzero bytes.
+    if (desktop.size()>=std::size(channel_->desktop)) return false;
+    std::copy_n(desktop.c_str(),desktop.size()+1,channel_->desktop);
     wchar_t path[32768]{};
     const auto n=GetModuleFileNameW(nullptr,path,static_cast<DWORD>(std::size(path)));
     if (!n || n>=std::size(path)) return false;

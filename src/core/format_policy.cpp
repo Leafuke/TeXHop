@@ -34,6 +34,8 @@ void classify_registered(ClipboardFormats& f,std::wstring_view name) noexcept {
             return;
         }
     }
+    // Firefox adds the source URL even to plain text. Never fetch its value.
+    if (is(L"text/x-moz-url-priv")) return;
     // These accompanying OLE formats do not require opening or reading any data.
     if (is(L"DataObject") || is(L"Ole Private Data") || is(L"EnterpriseDataProtectionId")) return;
     if (is(L"Rich Text Format")) f.rtf=true;
