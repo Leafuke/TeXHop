@@ -4,6 +4,7 @@
 #include "app/feedback.hpp"
 #include "app/settings.hpp"
 #include "app/theme.hpp"
+#include "app/interaction.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -79,6 +80,7 @@ public:
         }, nullptr, nullptr, [this](std::uint64_t id) {
             PostMessageW(hwnd_, parsed_message, static_cast<WPARAM>(id), 0);
         });
+        ui::shortcut_owner=hwnd_;
         hotkeys_ = std::make_unique<Hotkeys>(hwnd_);
         if (!idle_test) {
             config_ = user_config();
@@ -299,6 +301,7 @@ private:
             toast_.hide();
             return true;
         });
+        ui::ShortcutScope editing(ui::Access::Settings);
         const bool opened = dialog.show(hwnd_);
         settings_open_ = false;
         if (!opened) set_status(Msg::SettingsFailed, true, true);
@@ -479,6 +482,7 @@ private:
             if (report.worker_stopped) {
                 if (report.worker_failed) {
                     failed_ = true;
+                    ui::ShortcutScope blocked;
                     MessageBoxW(hwnd_, tr(Msg::WorkerFailed), tr(Msg::AppTitle), MB_ICONERROR);
                 }
                 stop_listening();
@@ -523,6 +527,7 @@ private:
                 }
                 if (automatic && !warning && recorded) show_result(report,slow);
             } else if (warning) {
+                ui::ShortcutScope blocked;
                 MessageBoxW(hwnd_, describe(report).c_str(), tr(Msg::AppTitle), MB_ICONWARNING);
             }
         }
@@ -545,10 +550,10 @@ private:
             }
             return 0;
         case WM_HOTKEY:
-            if (!quitting_ && !settings_open_ && hotkeys_) {
+            if (!quitting_ && hotkeys_) {
                 constexpr int commands[]{Convert, Restore, Pause, Toggle};
                 const auto action = hotkeys_->action(static_cast<int>(w), l);
-                if (action >= 0) command(commands[action]);
+                if (ui::allowed(action)) command(commands[action]);
             }
             return 0;
         case parsed_message: math_found(w); return 0;
@@ -566,7 +571,7 @@ private:
             return 0;
         case results_message: results(); return 0;
         case WM_CLOSE: quit(); return 0;
-        case WM_DESTROY: PostQuitMessage(0); return 0;
+        case WM_DESTROY: ui::shortcut_owner=nullptr; PostQuitMessage(0); return 0;
         default: return DefWindowProcW(hwnd_, msg, w, l);
         }
     }

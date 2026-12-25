@@ -1,5 +1,6 @@
 #include "app/settings.hpp"
 #include "app/theme.hpp"
+#include "app/interaction.hpp"
 #include <commdlg.h>
 #include <tlhelp32.h>
 #include <wil/resource.h>
@@ -12,6 +13,11 @@ namespace {
 // The native hotkey field uses the Windows language for its empty value.
 // Localize only that idle placeholder. Keep all editing in the native control.
 LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (msg==WM_SETFOCUS) ui::editing_key=field;
+    if ((msg==WM_KILLFOCUS || msg==WM_NCDESTROY) && ui::editing_key==field) {
+        ui::discard_shortcuts();
+        ui::editing_key=nullptr;
+    }
     if (msg==WM_NCDESTROY) RemoveWindowSubclass(field,hotkey_hint,id);
     if ((msg==WM_PAINT || msg==WM_PRINTCLIENT) && GetFocus()!=field &&
         !SendMessageW(field,HKM_GETHOTKEY,0,0)) {
@@ -182,6 +188,7 @@ void SettingsDialog::processes() {
 }
 
 void SettingsDialog::warn(const wchar_t* text) const {
+    ui::ShortcutScope blocked;
     MessageBoxW(hwnd_, text, tr(Msg::SettingsTitle), MB_OK | MB_ICONWARNING);
 }
 
@@ -203,6 +210,7 @@ void SettingsDialog::add(std::wstring name) {
 }
 
 void SettingsDialog::browse() {
+    ui::ShortcutScope blocked;
     std::wstring file(32768, L'\0');
     OPENFILENAMEW picker{sizeof(OPENFILENAMEW)};
     picker.hwndOwner = hwnd_;
@@ -218,6 +226,7 @@ void SettingsDialog::put_keys(const Keys& keys) {
 }
 
 void SettingsDialog::apply(bool close) {
+    ui::ShortcutScope blocked;
     draft_.automatic = IsDlgButtonChecked(hwnd_, IDC_AUTO) == BST_CHECKED;
     for (int i = 0; i < 4; ++i) {
         const auto key = SendDlgItemMessageW(hwnd_, IDC_HOTKEY1+i, HKM_GETHOTKEY, 0, 0);

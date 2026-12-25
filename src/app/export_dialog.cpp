@@ -1,5 +1,6 @@
 #include "app/export_dialog.hpp"
 #include "app/language.hpp"
+#include "app/interaction.hpp"
 #include "app/report_jobs.hpp"
 #include "ids.h"
 #include <commdlg.h>
@@ -16,6 +17,7 @@ void fail(HWND hwnd) {
 }
 }
 void ExportDialog::show(HWND owner) {
+    ui::ShortcutScope blocked;
     if (DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_EXPORT),owner,dispatch,
         reinterpret_cast<LPARAM>(this))==-1) fail(owner);
 }

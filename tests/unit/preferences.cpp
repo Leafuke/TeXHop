@@ -1,4 +1,5 @@
 #include "app/preferences.hpp"
+#include "app/interaction.hpp"
 #include "app/result.hpp"
 #include "fake_port.hpp"
 #include <fstream>
@@ -200,5 +201,31 @@ TEST(T103) {
         CHECK(load_appearance(path)==Appearance{} && !should_introduce(path,false));
         CHECK(load_config(path)==p && fs::last_write_time(path)==stamp);
     }
+}
+TEST(T105) {
+    wil::unique_hwnd window(CreateWindowExW(0,L"STATIC",L"test",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr));
+    CHECK(window);
+    ui::shortcut_owner=window.get();
+    const auto cleanup=wil::scope_exit([&]{ui::shortcut_owner=nullptr;ui::editing_key=nullptr;});
+    CHECK(!ui::allowed(-1) && !ui::allowed(4));
+    for(int i=0;i<4;++i) CHECK(ui::allowed(i));
+    {
+        ui::ShortcutScope settings(ui::Access::Settings);
+        CHECK(!ui::allowed(3) && ui::allowed(2) && ui::allowed(1) && ui::allowed(0));
+        ui::editing_key=window.get();
+        for(int i=0;i<4;++i) CHECK(!ui::allowed(i));
+        ui::editing_key=nullptr;
+        {
+            ui::ShortcutScope blocked;
+            for(int i=0;i<4;++i) CHECK(!ui::allowed(i));
+            CHECK(PostMessageW(window.get(),WM_HOTKEY,101,0));
+            CHECK(PostMessageW(window.get(),WM_APP,0,0));
+        }
+        MSG message{};
+        CHECK(!PeekMessageW(&message,window.get(),WM_HOTKEY,WM_HOTKEY,PM_REMOVE));
+        CHECK(PeekMessageW(&message,window.get(),WM_APP,WM_APP,PM_REMOVE));
+        CHECK(!ui::allowed(3) && ui::allowed(0));
+    }
+    CHECK(ui::allowed(3));
 }
 } // namespace
