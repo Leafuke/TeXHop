@@ -225,6 +225,19 @@ int main(int argc, char** argv) try {
             CHECK(about && GetWindowTextLengthW(GetDlgItem(about.get(),IDC_NOTICES))>0);
             measure(about.get());
             capture(about.get(),("about"+suffix).c_str());
+            for (auto [page, expected] : {std::pair{IDC_ABOUT_PRIVACY,lang==Language::Chinese?IDR_PRIVACY_ZH:IDR_PRIVACY_EN},
+                                         {IDC_ABOUT_LICENSE,IDR_LICENSE},{IDC_ABOUT_THIRD,IDR_NOTICES}}) {
+                SendDlgItemMessageW(about.get(),page,BM_CLICK,0,0);
+                CHECK(IsDlgButtonChecked(about.get(),page)==BST_CHECKED);
+                const auto box=GetDlgItem(about.get(),IDC_NOTICES);
+                std::wstring actual(GetWindowTextLengthW(box)+1,L'\0');
+                actual.resize(GetWindowTextW(box,actual.data(),static_cast<int>(actual.size())));
+                std::erase(actual,L'\r');
+                const auto wanted=to_utf16(resource(expected));
+                CHECK(wanted && !wanted->empty() && actual==*wanted);
+            }
+            SendDlgItemMessageW(about.get(),IDC_ABOUT_INFO,BM_CLICK,0,0);
+            CHECK(IsDlgButtonChecked(about.get(),IDC_ABOUT_INFO)==BST_CHECKED);
         }
     }
     select_language(Language::Chinese);
