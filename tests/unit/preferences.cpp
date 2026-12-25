@@ -208,13 +208,13 @@ TEST(T107) {
     const auto dir = fs::temp_directory_path() /
         std::format(L"TeXHop-upgrade-{}-{}", GetCurrentProcessId(), GetTickCount64());
     CHECK(fs::create_directory(dir));
-    const auto config = dir/L"settings.v1", appearance = dir/L"appearance.v1", language = dir/L"language.v1";
+    const auto config = dir/L"settings.v1", appearance = dir/L"appearance.v1", languagePath = dir/L"language.v1";
     const auto cleanup = wil::scope_exit([&] {
         std::error_code ec;
-        for (const auto& file : {config, appearance, language, dir}) fs::remove(file,ec);
+        for (const auto& file : {config, appearance, languagePath, dir}) fs::remove(file,ec);
     });
     std::ofstream(config,std::ios::binary) << "TeXHop-1\n1 1 1869 1874 1872 1857\n1\nCode.exe\n1\nNotes.exe\nend\n";
-    std::ofstream(language,std::ios::binary) << "en";
+    std::ofstream(languagePath,std::ios::binary) << "en";
     std::ofstream(appearance,std::ios::binary) << "TH1211";
     const Preferences saved{true, Scope::Exclude, {L"Code.exe"}, {L"Notes.exe"}, recommended};
     const Appearance style{Theme::Dark, Notice::Each, true};
