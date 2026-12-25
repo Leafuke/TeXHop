@@ -168,7 +168,7 @@ TEST(T61) {
     for (auto env : {"aligned","align","align*"}) {
         const auto s = math("\\[\\begin{"s + env + "}long&=1\\\\&=\\frac{a}{b}\\\\z&=3\\end{" + env + "}\\]");
         CHECK(occurrences(s,"<math ")==1 && occurrences(s,"<mtr>")==3);
-        CHECK(occurrences(s,"<maligngroup/>")==3 && occurrences(s,"<mo>=</mo>")==3);
+        CHECK(occurrences(s,"<maligngroup />")==3 && occurrences(s,"<mo>=</mo>")==3);
         CHECK(s.contains("<mfrac>") && !s.contains("mtr-glue") && !s.contains("class="));
     }
 }
@@ -191,7 +191,7 @@ TEST(T62) {
 }
 TEST(T63) {
     const auto s=math(R"(\[\begin{cases}x^2 & x>0\\0&x=0\\-x&\text{否则}\end{cases}\])");
-    CHECK(occurrences(s,"<mtr>")==3 && occurrences(s,"<maligngroup/>")==3);
+    CHECK(occurrences(s,"<mtr>")==3 && occurrences(s,"<maligngroup />")==3);
     CHECK(s.contains("stretchy=\"true\">{") && !s.contains(">}</mo>"));
     CHECK(s.find("<msup>") < s.find("&gt;") && s.find("&gt;") < s.find("<mo>=</mo>"));
     CHECK(s.find("<mo>=</mo>") < s.find("否则"));
@@ -319,7 +319,7 @@ TEST(T86) {
     auto r=rich(source,html);
     CHECK(r && r->display_count()==6 && r->report().preserved==6);
     CHECK(!r->converted() && !r->html().contains("<svg") && !r->html().contains("annotation"));
-    CHECK(occurrences(r->html(),"<maligngroup/>")==6);
+    CHECK(occurrences(r->html(),"<maligngroup />")==6);
     CHECK(r->html().contains("<mover") && r->html().contains("<msqrt>"));
     auto stripped=std::string(html);
     for (auto pos=stripped.find("<svg");pos!=std::string::npos;pos=stripped.find("<svg",pos)) {

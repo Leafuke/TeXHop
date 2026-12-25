@@ -495,7 +495,7 @@ TEST(T95) {
             CHECK(r.formulas+r.conversion.preserved==6 && !r.conversion.literal);
             CHECK(p.port.at(F::Text)==unicode(md));
             const auto packet=decode_cf_html(p.port.at(F::Html));
-            CHECK(packet && packet->fragment.contains("<maligngroup/>") &&
+            CHECK(packet && packet->fragment.contains("<maligngroup />") &&
                   packet->fragment.contains("<msqrt>") && packet->fragment.contains("<mover"));
             CHECK(!packet->fragment.contains("<svg") && !packet->fragment.contains("annotation"));
             CHECK(p.run(Mode::Restore).commit.state==State::Restored && before==p.port.contents);

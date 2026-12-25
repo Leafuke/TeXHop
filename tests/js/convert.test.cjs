@@ -178,7 +178,7 @@ test("T13. Multi-line TeX, empty matrix cells and vectors retain presentation no
   const html = success([aligned, matrix, cases, "\\(\\int_0^1 x\\,dx\\) 和 $\\vec{F}$"].join("\n"), 2, 3);
   assert.equal(html.match(/<mtable /g).length, 3);
   assert.equal(html.match(/<mtd>/g).length, 8);
-  assert.equal(html.match(/<maligngroup\/>/g).length, 4);
+  assert.equal(html.match(/<maligngroup \/>/g).length, 4);
   assert.match(html, /<mfrac>/);
   assert.match(html, /<msubsup><mo>∫<\/mo><mn>0<\/mn><mn>1<\/mn>/);
   assert.match(html, /<mover accent="true"><mi>F<\/mi>/);
@@ -383,13 +383,25 @@ test("T61–T65. Preserve alignment point, matrix holes and cases semantics", ()
   const r=convert(read("tests/fixtures/complex.md"));
   assert.equal(r.displayCount,6);
   const parts=r.html.split('<math xmlns=').slice(1);
-  assert.equal(parts[0].match(/<maligngroup\/>/g).length,3);
+  assert.equal(parts[0].match(/<maligngroup \/>/g).length,3);
   assert.equal(parts[1].match(/<mtd>/g).length,9);
   assert.equal(parts[1].match(/<mrow><\/mrow>/g).length,3);
-  assert.match(parts[2],/stretchy="true">{<\/mo>.*<maligngroup\/>.*否则/);
+  assert.match(parts[2],/stretchy="true">{<\/mo>.*<maligngroup \/>.*否则/);
   assert.match(parts[3],/msubsup.*mover/);
   assert.equal(parts[4].match(/<mtr>/g).length,2);
   assert.equal(parts[5].match(/<mtable /g).length,2);
+});
+
+test("OneNote needs a space before the slash on every alignment marker", () => {
+  const source = "\\[\\begin{aligned}I&=\\int_0^1 x\\,dx\\\\&=\\frac{1}{2}\\\\&=\\boxed{0.5}\\end{aligned}\\]";
+  const rows = success(source, 0, 1).match(/<mtr>.*?<\/mtr>/g);
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    assert.match(row, /<maligngroup \/>.*<mo>=<\/mo>/);
+  }
+  const native = "<math><mtable><mtr><mtd><mrow><mi>x</mi><maligngroup/><mo>=</mo><mn>1</mn>" +
+                 "</mrow></mtd></mtr></mtable></math> $y$";
+  assert.match(selected("x=1 $y$", native).html, /<mi>x<\/mi><maligngroup \/><mo>=<\/mo>/);
 });
 
 test("T69. Visible symbols, script positions and occurrence-specific conflicts", () => {
@@ -484,7 +496,7 @@ test("T86. Check source trees before aligning arrays, authenticate each drawing"
   assert.equal(page,read("tests/fixtures/complex-katex.html"));
   const out=selected(src,page);
   assert.equal(out.preserved,6);
-  assert.equal(out.html.match(/<maligngroup\/>/g).length,6);
+  assert.equal(out.html.match(/<maligngroup \/>/g).length,6);
   assert.doesNotMatch(out.html,/svg|katex|annotation/);
   for (const [,tex] of src.matchAll(/\\\[(.+?)\\\]/g)) {
     const input="\\["+tex+"\\]";
@@ -614,8 +626,8 @@ test("WPS keeps source positions and original alignment cells without changing W
   assert.equal(word.wpsHtml,undefined);
   assert.deepEqual(Array.from(both.sources,s=>s.number),[1,2,3,4,5,6]);
   assert.ok(both.sources.every(s=>s.source.length>0));
-  assert.match(both.html,/<maligngroup\/>/);
-  assert.doesNotMatch(both.wpsHtml,/<maligngroup\/>|<annotation|<svg/);
+  assert.match(both.html,/<maligngroup \/>/);
+  assert.doesNotMatch(both.wpsHtml,/<maligngroup\b|<annotation|<svg/);
   assert.match(both.wpsHtml,/<\/mtd><mtd>/);
 });
 

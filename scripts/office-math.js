@@ -2,6 +2,8 @@
 // HTML or rewrite an unfamiliar array by guessing from its cell contents.
 (() => {
   "use strict";
+  // OneNote's HTML importer drops <maligngroup/> without the space before '/'.
+  const alignmentMarker = "<maligngroup />";
   const outer = /^\s*\\begin\{(align\*?|aligned|gather\*?|gathered|cases|[pbBvV]?matrix)\}([\s\S]*)\\end\{\1\}\s*$/;
   function prepare(tex, display) {
     const m = display && outer.exec(tex);
@@ -37,7 +39,7 @@
       // The boundary is the actual TeX alignment point, not a guessed '='.
       if (grid.some(row => row.length !== 2)) return tree;
       const body = grid.map(([a, b]) => "<mtr><mtd><mrow>" + a.slice(5, -6) +
-        "<maligngroup/>" + b.slice(5, -6) + "</mrow></mtd></mtr>").join("");
+        alignmentMarker + b.slice(5, -6) + "</mrow></mtd></mtr>").join("");
       return before + '<mtable columnalign="center">' + body + after;
     }
     if (!env.endsWith("matrix")) return tree;
@@ -47,5 +49,5 @@
         "<mtd><mrow></mrow></mtd>".repeat(width - row.length) + "</mtr>").join("");
     return before + tree.slice(first, start) + body + after;
   }
-  globalThis.officeMath = { prepare, adapt };
+  globalThis.officeMath = { prepare, adapt, alignmentMarker };
 })();

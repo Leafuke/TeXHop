@@ -143,7 +143,7 @@ a&=1\\
 \[\begin{pmatrix}1&\\3&4\end{pmatrix}\]
 \[\begin{cases}1&x>0\\0&x\le 0\end{cases}\]
 \(\int_0^1 x\,dx\) 和 $\vec{F}$)", 2, 3);
-    CHECK(count(s, "<mtable ") == 3 && count(s, "<mtd>") == 8 && count(s, "<maligngroup/>") == 4);
+    CHECK(count(s, "<mtable ") == 3 && count(s, "<mtd>") == 8 && count(s, "<maligngroup />") == 4);
     CHECK(s.contains("<mfrac>") && s.contains("<msubsup><mo>∫</mo>") && s.contains("<mover"));
 }
 TEST(T15) {
