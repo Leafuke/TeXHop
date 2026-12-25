@@ -17,3 +17,9 @@
 常规基准三批比较 P95 的中位数。首笔另起进程重复测量，预热时间单独记录。直接转换的统计包含第一笔。耗时单位为毫秒。avg 字段为均值，分别观察排队、读取、选区准备、引擎加载、脚本调用与释放、输出校验、写回准备、其余写入和报告送达。工具送达包含线程唤醒和可选摘要，未涵盖实际托盘绘制。各项未计入的预检等开销仍计入总耗时。
 
 CPU_ms 为累计进程时间，PrivateBytes、WorkingSet、PeakWS 为字节。持续退化超过 10% 且超过 2 毫秒先复测排查。不得删除异常值掩盖失败。真实剪贴板验证须遵循[测试指南](TESTING.md)。
+
+[测量脚本](../tools/Measure-Performance.ps1)默认独立启动 20 组冷、热进程，之后采集三批常规样例，生成 runs.log 和 measurements.csv。可指定使用相同测试参数的旧构建作为对照，脚本逐批交替执行顺序。原始 v0.7.0 未提供扩展参数，比较新样例时使用只加计时的 32d0e43 构建作为对照。不要将其他来源的文件作为测试程序。
+
+```powershell
+pwsh -NoProfile -File tools/Measure-Performance.ps1 -Build out/build -Output out/verify/performance
+```
