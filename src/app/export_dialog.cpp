@@ -98,7 +98,7 @@ INT_PTR CALLBACK ExportDialog::dispatch(HWND hwnd,UINT msg,WPARAM w,LPARAM l) no
         SetDlgItemTextW(hwnd,IDC_EXPORT_EXTENDED,tr(Msg::ExportExtend));
         SetDlgItemTextW(hwnd,IDOK,tr(Msg::ExportSave));
         SetDlgItemTextW(hwnd,IDCANCEL,tr(Msg::Cancel));
-        for (auto name:{tr(Msg::NotSpecified),L"OneNote",L"Word",tr(Msg::Other)})
+        for (auto name:{tr(Msg::NotSpecified),L"OneNote",L"Word",L"WPS",tr(Msg::Other)})
             SendDlgItemMessageW(hwnd,IDC_EXPORT_TARGET,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
         for (auto key:{Msg::NotSpecified,Msg::SkippedCopy,Msg::StillSource,Msg::WrongMath,
                        Msg::Formatting,Msg::NotEditable,Msg::Slow,Msg::Other})

@@ -239,9 +239,14 @@ void settings_background(HWND h,HDC dc,const Style& style) noexcept {
         box(dc,r,c.surface,c.border,px(h,14));
     };
     if (IsDlgButtonChecked(h,IDC_GENERAL)) {
-        panel({112,39,402,90});
-        panel({112,96,402,149});
-        panel({112,155,402,193});
+        panel({112,39,402,168});
+        for (int y:{81,123}) {
+            RECT divider{123,y,391,y+1};
+            MapDialogRect(h,&divider);
+            divider.bottom=divider.top+1;
+            box(dc,divider,c.border,c.border,0);
+        }
+        panel({112,174,402,204});
     } else if (IsDlgButtonChecked(h,IDC_STYLE)) {
         panel({112,122,402,171});
         RECT sample{112,197,402,231};
@@ -297,7 +302,7 @@ LRESULT CALLBACK dialog_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD
         if (!c.contrast) {
             const auto item=reinterpret_cast<HWND>(l);
             const int key=GetDlgCtrlID(item);
-            const bool muted=(key>=330 && key<=334) || (key>=505 && key<=509) || key==401 || key==403 || key==406 || key==412 || key==418 ||
+            const bool muted=(key>=330 && key<=334) || (key>=505 && key<=509) || key==401 || key==403 || key==IDC_WPS_HINT || key==406 || key==412 || key==418 ||
                 key==420 || key==434 || key==IDC_NOTICE_HINT || key==IDC_VERSION ||
                 key==IDC_RECORD_HELP || key==IDC_GUIDE_PRIVACY || !IsWindowEnabled(item);
             const bool surface=on_paper(style,key);

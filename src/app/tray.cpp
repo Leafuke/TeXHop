@@ -68,6 +68,7 @@ public:
             ui::appearance=load_appearance(config_);
             if (auto saved = load_config(config_)) prefs_ = *saved;
             else config_invalid_ = true;
+            prefs_.wps=load_wps(config_);
         }
         sources_ = std::make_shared<SourcePolicy>(prefs_.policy());
         automatic_ = prefs_.automatic;
@@ -255,12 +256,17 @@ private:
         auto policy = std::make_shared<SourcePolicy>(next.policy());
         if (!hotkeys_->apply(next.keys))
             return tr(Msg::KeyConflict);
+        const bool output_changed=prefs_.wps!=next.wps;
+        if (output_changed && !save_wps(config_,next.wps)) {
+            return tr(hotkeys_->apply(prefs_.keys) ? Msg::SaveFailed : Msg::KeyRollback);
+        }
         if (!save_config(config_, next)) {
             const bool rolled_back = hotkeys_->apply(prefs_.keys);
+            if (output_changed && !save_wps(config_,prefs_.wps)) return tr(Msg::WpsRollback);
             return rolled_back ? tr(Msg::SaveFailed) :
                 tr(Msg::KeyRollback);
         }
-        const bool changed = automatic_ != next.automatic || *sources_ != *policy;
+        const bool changed = output_changed || automatic_ != next.automatic || *sources_ != *policy;
         config_invalid_ = false;
         prefs_ = next;
         if (changed) {
@@ -390,7 +396,7 @@ private:
         if (!automatic_ && listening_) stop_listening();
         dismiss();
         if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
-        current_ = worker_->submit(mode, seq, until, sources_);
+        current_ = worker_->submit(mode, seq, until, sources_,prefs_.wps);
         mode_ = mode;
         if (current_ && mode!=Mode::Restore) SetTimer(hwnd_,stage_timer,500,nullptr);
         sync_watcher();
@@ -627,7 +633,8 @@ private:
                         report.conversion_error->code != ConvertCode::Cancelled;
                     result_status_=recorded;
                     status_key_=automatic_ ? Msg::AutoReady : paused_ ? Msg::PauseStatus : Msg::ManualReady;
-                    display(describe(report), !automatic || warning, warning || formula_error);
+                    display(describe(report), !automatic || warning, warning || formula_error ||
+                            report.commit.error==ClipboardError::WpsFailed || report.conversion.wps_literal);
                 }
                 if (automatic && !warning && recorded) show_result(report,slow);
             } else if (warning) {

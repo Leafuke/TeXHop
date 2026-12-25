@@ -18,6 +18,8 @@ struct Event {
     std::optional<StartupTimes> startup;
     FormatRisk risk{};
     bool limited_restore{}, reader_restarted{};
+    bool wps_requested{}, wps_published{};
+    std::size_t wps_count{}, wps_literal{};
 };
 static_assert(std::is_trivially_copyable_v<Event>);
 Event summarize(const Report& report) noexcept;

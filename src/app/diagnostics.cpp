@@ -12,6 +12,10 @@ Event summarize(const Report& report) noexcept {
     e.clipboard=report.commit.error;
     e.close_failed=report.commit.close_failed;
     e.profile=report.profile;
+    e.wps_requested=report.wps_requested;
+    e.wps_published=report.commit.has_wps;
+    e.wps_count=report.conversion.wps_count;
+    e.wps_literal=report.conversion.wps_literal;
     e.total_ms=ms(report.elapsed);
     e.confirmation_ms=ms(report.decision_time);
     e.limited_restore=report.limited_restore;
@@ -77,6 +81,7 @@ const char* reason(ClipboardError c) noexcept {
     case PrepareFailed: return "prepare-failed";
     case EmptyFailed: return "empty-failed";
     case HtmlFailed: return "html-failed";
+    case WpsFailed: return "wps-failed";
     case TextFailed: return "text-failed";
     case CloseFailed: return "close-failed";
     }
@@ -96,6 +101,9 @@ std::string details(const Event& e) {
         e.total_ms,e.queue_ms,duration(e.read_ms),duration(e.convert_ms),duration(e.write_ms),e.read_retries,e.write_retries);
     value+=std::format(R"("confirmation_ms":{},"limited_restore":{},"reader_restarted":{},)",
                        e.confirmation_ms,e.limited_restore,e.reader_restarted);
+    if (e.wps_requested)
+        value+=std::format(R"("wps":{{"written":{},"equations":{},"additional_literal":{}}},)",
+                           e.wps_published,e.wps_count,e.wps_literal);
     constexpr const char* risks[]{"none","formatting","chat","additional","object"};
     value+=std::format(R"("format_risk":"{}",)",risks[std::size_t(e.risk)]);
     if (e.startup)

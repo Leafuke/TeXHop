@@ -191,7 +191,12 @@ public:
         check(control);
         const auto& tag=n.tag;
         const auto& c=n.children;
-        if (const auto variant=n.attr("mathvariant");!variant.empty()) style=variant;
+        if (const auto variant=n.attr("mathvariant");!variant.empty()) {
+            if (!one_of(variant,{"normal","bold","italic","bold-italic","double-struck","monospace",
+                "fraktur","bold-fraktur","script","bold-script","sans-serif","bold-sans-serif",
+                "sans-serif-italic","sans-serif-bold-italic"})) throw Unsupported{};
+            style=variant;
+        }
         if (tag=="math" || tag=="mrow" || tag=="mstyle") row(c,style);
         else if (is_nary(n)) nary(n,style,nullptr);
         else if (tag=="mi" || tag=="mo" || tag=="mn" || tag=="mtext") {

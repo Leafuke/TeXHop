@@ -19,7 +19,9 @@ Msg mode_label(Mode mode) {
 }
 Msg state_label(const Event& e) {
     switch(e.state) {
-    case CommitState::Published: return e.profile && e.profile->literal ? Msg::RecordPartial : Msg::RecordOK;
+    case CommitState::Published:
+        return (e.profile && e.profile->literal) || e.wps_literal || e.clipboard==ClipboardError::WpsFailed
+            ? Msg::RecordPartial : Msg::RecordOK;
     case CommitState::Restored: return Msg::RecordRestored;
     case CommitState::Unchanged: return Msg::RecordSkipped;
     default: return Msg::RecordFailed;
@@ -30,12 +32,16 @@ std::wstring explanation(const Event& e) {
     Report view;
     view.commit.state=e.state;
     view.commit.error=e.clipboard;
+    view.commit.has_wps=e.wps_published;
     view.mode=e.mode;
     view.risk=e.risk;
     view.limited_restore=e.limited_restore;
+    if (e.clipboard==ClipboardError::WpsFailed) return describe(view);
     if (const auto& p=e.profile) {
         view.formulas=p->inlines+p->displays-p->preserved;
         view.conversion={p->preserved,p->literal,p->route,{}};
+        view.conversion.wps_count=e.wps_count;
+        view.conversion.wps_literal=e.wps_literal;
         if (p->issue) {
             ConvertReason issue{*p->issue,{},{},p->conflict};
             if (p->first) issue.formula_number=p->first;

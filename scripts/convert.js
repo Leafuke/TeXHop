@@ -271,7 +271,10 @@
       }
       const total = this.doc.formulas.length;
       if (total !== this.seen || total !== this.inlineCount + this.displayCount + this.literal) invalid();
-      if (this.inlineCount + this.displayCount === this.preserved && ((!this.doc.dual && !this.sources) || this.literal))
+      // A native equation is useful output on its own when WPS needs a DOCX.
+      // With no valid equations at all, retain the existing rejection.
+      if (this.inlineCount + this.displayCount === this.preserved &&
+          !(this.sources && this.preserved) && (!this.doc.dual || this.literal))
         throw this.firstFailure || new Rejection("AlreadyStructured");
       const html = this.parts.join("");
       let wpsHtml;

@@ -40,7 +40,7 @@ enum class ClipboardError {
     AlreadyStructured, SourceDenied, NoMath, InvalidText, InvalidHtml, TooLarge, ReadFailed,
     PrepareFailed, EmptyFailed, HtmlFailed, TextFailed, CloseFailed,
     MissingText, Embedded, NeedsConfirmation, ConfirmationExpired, Declined,
-    ReadTimeout, ReaderFailed, ServicePaused, TaskTimeout, ConversionTimeout, Superseded
+    ReadTimeout, ReaderFailed, ServicePaused, TaskTimeout, ConversionTimeout, Superseded, WpsFailed
 };
 
 enum class FormatRisk { None, Formatting, Chat, Additional, Object };
@@ -76,6 +76,7 @@ struct CommitResult {
     bool close_failed{};
     bool has_new_html{};
     std::chrono::steady_clock::duration preparation{};
+    bool has_wps{};
 };
 
 class ClipboardPort;
@@ -100,7 +101,8 @@ public:
     [[nodiscard]] CommitResult commit(const Request& request, const Snapshot& snapshot,
                                       std::string_view html,
                                       const std::function<bool()>& enter_commit,
-                                      const std::function<bool()>& retry_busy = {}, bool confirmed=false) noexcept;
+                                      const std::function<bool()>& retry_busy = {}, bool confirmed=false,
+                                      std::string_view wps={}) noexcept;
 
     [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
         const std::function<bool()>& enter_commit) noexcept;

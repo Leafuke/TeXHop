@@ -154,12 +154,12 @@ ClipboardError validate_text(std::wstring_view text) noexcept {
 }
 
 struct PreparedWrite {
-    Block html, text, marker;
+    Block html, text, marker, wps;
     Block old_html, old_text, history, cloud;
 };
 
 ClipboardError prepare(ClipboardPort& port, const Snapshot& snapshot, std::string_view html,
-                       const std::optional<SessionId>& session, PreparedWrite& out) {
+                       const std::optional<SessionId>& session, PreparedWrite& out, std::string_view wps={}) {
     if (auto reason = validate_text(snapshot.original); reason != None) return reason;
     auto encoded = encode_cf_html(html);
     if (!encoded) return encoded.error() == CodecError::TooLarge ? TooLarge : InvalidHtml;
@@ -171,6 +171,13 @@ ClipboardError prepare(ClipboardPort& port, const Snapshot& snapshot, std::strin
     out.old_text = port.prepare(Format::Text, text);
     if (!out.html || !out.text || !out.old_text) return PrepareFailed;
 
+    // Binary DOCX. Include internal zeroes and never append a terminator.
+    if (!wps.empty()) {
+        if (wps.size()>(8u<<20)) return TooLarge;
+        if (!wps.starts_with("PK\x03\x04")) return PrepareFailed;
+        out.wps=port.prepare(Format::Wps,std::as_bytes(std::span{wps.data(),wps.size()}));
+        if (!out.wps) return PrepareFailed;
+    }
     if (snapshot.has_html()) {
         out.old_html = port.prepare(Format::Html, snapshot.html_backup);
         if (!out.old_html) return PrepareFailed;
@@ -210,6 +217,11 @@ void publish(ClipboardPort& port, PreparedWrite& data, CommitResult& result) noe
         }
         if (result.has_text) {
             result.state = CommitState::Published;
+            if (data.wps) {
+                result.has_wps=data.wps->publish();
+                // Keep the usable HTML and original, with the same recovery rules.
+                if (!result.has_wps) result.error=WpsFailed;
+            }
             result.has_marker = data.marker && data.marker->publish();
         } else {
             // The new HTML remains available. Replacing or clearing it would
@@ -300,8 +312,12 @@ Capture Clipboard::read(const Request& request) noexcept {
 
 CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
                                std::string_view html, const std::function<bool()>& enter_commit,
-                               const std::function<bool()>& retry_busy,bool confirmed) noexcept {
+                               const std::function<bool()>& retry_busy,bool confirmed,std::string_view wps) noexcept {
     CommitResult result{request.job_id};
+    if (request.wps ? wps.empty() : !wps.empty()) {
+        result.error=PrepareFailed;
+        return result;
+    }
     if (snapshot.needs_confirmation() && (!confirmed || request.mode!=Mode::Manual)) {
         result.error=NeedsConfirmation;
         return result;
@@ -315,7 +331,7 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
     PreparedWrite data;
     const auto preparing = std::chrono::steady_clock::now();
     try {
-        result.error = prepare(*port_, snapshot, html, session_, data);
+        result.error = prepare(*port_, snapshot, html, session_, data,wps);
     } catch (...) {
         result.error = PrepareFailed;
     }

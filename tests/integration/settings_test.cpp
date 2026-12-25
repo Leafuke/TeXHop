@@ -216,10 +216,28 @@ void capture(HWND dialog, const char* name) {
     // Let the themed radio buttons finish the transition before printing.
     Sleep(220);
     bool painted=false;
-    for(int attempt=0;attempt<3 && !painted;++attempt) {
+    for(int attempt=0;attempt<4 && !painted;++attempt) {
         if (attempt) Sleep(60);
         RedrawWindow(dialog,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
-        if (!PrintWindow(dialog,dc,PW_CLIENTONLY|PW_RENDERFULLCONTENT)) continue;
+        // A fully off-screen window can have an empty compositor surface.
+        // Settings controls can also paint only partially through DWM.
+        // Use synchronous painting while the off-screen window is visible.
+        if (GetDlgItem(dialog,IDC_WPS) || attempt==3) {
+            SendMessageW(dialog,WM_ERASEBKGND,reinterpret_cast<WPARAM>(dc),0);
+            SendMessageW(dialog,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
+            for (auto item=GetWindow(dialog,GW_CHILD);item;item=GetWindow(item,GW_HWNDNEXT)) {
+                if (!IsWindowVisible(item)) continue;
+                RECT bounds{};
+                GetWindowRect(item,&bounds);
+                MapWindowPoints(nullptr,dialog,reinterpret_cast<POINT*>(&bounds),2);
+                const auto saved=SaveDC(dc);
+                IntersectClipRect(dc,bounds.left,bounds.top,bounds.right,bounds.bottom);
+                SetViewportOrgEx(dc,bounds.left,bounds.top,nullptr);
+                SendMessageW(item,WM_PRINT,reinterpret_cast<WPARAM>(dc),
+                    PRF_NONCLIENT|PRF_CLIENT|PRF_ERASEBKGND|PRF_CHILDREN);
+                RestoreDC(dc,saved);
+            }
+        } else if (!PrintWindow(dialog,dc,PW_CLIENTONLY|PW_RENDERFULLCONTENT)) continue;
         GdiFlush();
         const auto pixels=static_cast<DWORD*>(data);
         for(int i=1;i<width*height;++i) {
@@ -328,7 +346,12 @@ int main(int argc, char** argv) try {
     auto click = [&](int id){ SendDlgItemMessageW(dialog, id, BM_CLICK, 0, 0); };
     auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(dialog,id), GWL_STYLE) & WS_VISIBLE) != 0; };
     CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1));
-    CHECK(visible(IDC_LANGUAGE));
+    CHECK(visible(IDC_LANGUAGE) && visible(IDC_WPS) && visible(IDC_WPS_HINT));
+    CHECK(IsDlgButtonChecked(dialog,IDC_WPS)==BST_UNCHECKED);
+    click(IDC_WPS);
+    CHECK(view.dirty());
+    click(IDC_WPS);
+    CHECK(!view.dirty());
     measure(dialog);
     click(IDC_STYLE);
     CHECK(visible(IDC_NOTICE) && !visible(IDC_LANGUAGE));
@@ -350,6 +373,7 @@ int main(int argc, char** argv) try {
     click(IDC_GENERAL);
     click(IDC_AUTO);
     click(IDC_LOGIN);
+    click(IDC_WPS);
     capture(dialog, "general.bmp");
     click(IDC_APPS);
     CHECK(visible(IDC_SCOPE) && !visible(IDC_AUTO) && !visible(IDC_HOTKEY1));
@@ -367,6 +391,7 @@ int main(int argc, char** argv) try {
     capture(dialog, "hotkeys.bmp");
     CHECK(count == 0);
     click(IDC_APPLY);
+    CHECK(applied.wps && !visible(IDC_WPS));
     CHECK(count == 1 && login.value_or(false) && applied.keys == recommended && applied.automatic);
     CHECK(applied.scope == Scope::Exclude && applied.excluded == std::vector<std::wstring>{L"Code.exe"});
     click(429);
@@ -388,6 +413,7 @@ int main(int argc, char** argv) try {
     CHECK(std::wstring_view(title)==L"TeXHop Settings");
     measure(dialog);
     CHECK(IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
+    CHECK(IsDlgButtonChecked(dialog,IDC_WPS)==BST_CHECKED && !view.dirty());
     capture(dialog,"general-en.bmp");
     click(IDC_STYLE);
     measure(dialog);

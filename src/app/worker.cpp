@@ -81,8 +81,8 @@ Worker::Worker(Observer observer, HDESK desktop, std::unique_ptr<Clipboard> inje
 
 Worker::~Worker() { shutdown(); }
 std::uint64_t Worker::submit(Mode mode, std::uint32_t seq, std::optional<Clock::time_point> until,
-                             std::shared_ptr<const SourcePolicy> sources) {
-    const auto id = scheduler_.submit(mode, seq, until, std::move(sources));
+                             std::shared_ptr<const SourcePolicy> sources,bool wps) {
+    const auto id = scheduler_.submit(mode, seq, until, std::move(sources),wps);
     if (id) SetEvent(wake_.get());
     return id;
 }
@@ -169,6 +169,7 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
         report.queued=began-report.started;
         report.elapsed=Clock::now()-report.started;
         report.mode=request->mode;
+        report.wps_requested=request->wps;
         if (report.commit.written_seq) report.sequence=report.commit.written_seq;
         if (!report.sequence) report.sequence=request->request_seq;
         if (pending_) {
@@ -263,6 +264,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
     report.selection = Clock::now() - captured;
     if (!input) { report.commit.error = input.error(); return report; }
     Limits limits;
+    limits.wps=request.wps;
     if (request.deadline) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
             *request.deadline - Clock::now());
@@ -326,11 +328,12 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
     if (confirm) {
         report.commit.error=ClipboardError::NeedsConfirmation;
         if (request.mode==Mode::Manual && !request.stop.stop_requested() && report.formulas) {
-            pending_.emplace(Pending{request,std::move(*snapshot),std::string(fragment->html()),{},Clock::now()});
+            pending_.emplace(Pending{request,std::move(*snapshot),std::string(fragment->html()),
+                                     std::string(fragment->wps()),{},Clock::now()});
         }
         return report;
     }
-    publish(clipboard,request,*snapshot,fragment->html(),report,false);
+    publish(clipboard,request,*snapshot,fragment->html(),fragment->wps(),report,false);
     return report;
 }
 
@@ -365,7 +368,7 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
                  fresh->history_requested!=p.snapshot.history_requested ||
                  fresh->cloud_requested!=p.snapshot.cloud_requested)
             report.commit.error=ClipboardError::Stale;
-        else publish(clipboard,p.request,p.snapshot,p.html,report,true);
+        else publish(clipboard,p.request,p.snapshot,p.html,p.wps,report,true);
     }
     report.elapsed=Clock::now()-report.started;
     if (report.commit.written_seq) report.sequence=report.commit.written_seq;
@@ -376,7 +379,7 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
 }
 
 void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
-                     std::string_view html,Report& report,bool confirmed) {
+                     std::string_view html,std::string_view wps,Report& report,bool confirmed) {
     phase_=Phase::Publishing;
     const auto converted=Clock::now();
     const auto enter=[&]{return scheduler_.begin_commit(request.job_id,Clock::now());};
@@ -387,7 +390,7 @@ void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snaps
         wait_for_work(wake_.get(),delays[report.publish_retries++]);
         return true;
     };
-    report.commit = clipboard.commit(request,snapshot,html,enter,retry,confirmed);
+    report.commit = clipboard.commit(request,snapshot,html,enter,retry,confirmed,wps);
     report.publish_time = Clock::now() - converted;
     if (report.commit.state == CommitState::Published) {
         limited_.store(report.limited_restore);

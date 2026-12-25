@@ -4,7 +4,7 @@
 
 namespace texhop {
 
-enum class ClipboardFormat { Text, Html, History, Cloud, Marker, QQ, WeChat, Rtf };
+enum class ClipboardFormat { Text, Html, History, Cloud, Marker, QQ, WeChat, Rtf, Wps };
 
 struct ClipboardFormats {
     bool text{}, html{}, history{}, cloud{};

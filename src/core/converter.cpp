@@ -55,7 +55,7 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     if (!raw) return std::unexpected(raw.error());
     const auto roots = raw->inline_count + raw->display_count;
     if (!roots || raw->report.preserved > roots ||
-        (raw->report.preserved == roots && (raw->report.literal || raw->report.path != InputPath::Rich)) ||
+        (raw->report.preserved == roots && ((raw->report.literal && !limits.wps) || raw->report.path != InputPath::Rich)) ||
         (rich == nullptr) != (raw->report.path == InputPath::Markdown))
         return fail(ConvertCode::InvalidStructure);
     if (raw->html.size() > limits.max_output_bytes ||

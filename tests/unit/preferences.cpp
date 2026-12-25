@@ -275,3 +275,27 @@ TEST(T123) {
         CHECK(tray_action(WM_MOUSEMOVE,true,open)==TrayAction::Ignore);
     }
 }
+
+TEST(T176) {
+    const auto dir=std::filesystem::temp_directory_path()/
+        (L"TeXHop-wps-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    const auto legacy=dir/L"settings.v1",flag=dir/L"wps.v1";
+    CHECK(!load_wps({}) && !save_wps({},true) && !load_wps(legacy));
+    Preferences p;
+    p.automatic=true;
+    CHECK(save_config(legacy,p));
+    auto contents=[&] {
+        std::ifstream f(legacy,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f),{});
+    };
+    const auto original=contents();
+    CHECK(!load_wps(legacy) && save_wps(legacy,true) && load_wps(legacy));
+    p.wps=true;
+    CHECK(save_config(legacy,p) && contents()==original && !load_config(legacy)->wps);
+    CHECK(save_wps(legacy,false) && !load_wps(legacy));
+    for (auto data:{"THW","THW1x","THW2",""}) {
+        { std::ofstream out(flag,std::ios::binary); out<<data; }
+        CHECK(!load_wps(legacy));
+    }
+    CHECK(std::filesystem::remove(legacy) && std::filesystem::remove(flag) && std::filesystem::remove(dir));
+}

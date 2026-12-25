@@ -17,10 +17,16 @@ std::wstring route(const Report& r) {
     return result;
 }
 std::wstring notes(const Report& r) {
-    if (r.commit.state!=CommitState::Published) return describe(r);
+    if (r.commit.state!=CommitState::Published || r.commit.error==ClipboardError::WpsFailed) return describe(r);
     std::wstring line;
     if (r.conversion.first_issue)
         line=message_text(Msg::ProblemNote,problem_text(*r.conversion.first_issue),tr(Msg::KeptSource));
+    if (r.commit.has_wps) {
+        if (!line.empty()) line+=L"\n";
+        line+=message_text(Msg::WpsCount,r.conversion.wps_count);
+        if (r.conversion.wps_literal)
+            line+=L" · "+message_text(Msg::WpsNote,r.conversion.first_wps_issue,r.conversion.wps_literal);
+    }
     if (r.conversion.path==InputPath::Reflow) {
         if (!line.empty()) line+=L"\n";
         line+=tr(Msg::Reflow);
@@ -75,7 +81,8 @@ void DetailsDialog::refresh() {
     SetWindowTextW(window_,tr(Msg::LastTitle));
     const auto heading=!r ? Msg::NoRecent : warn ? Msg::RestoreAlert :
         !written ? (r->commit.state==CommitState::Restored ? Msg::WriteFailed : Msg::Skipped) :
-        r->conversion.literal ? Msg::Partial : Msg::Updated;
+        r->commit.error==ClipboardError::WpsFailed ? Msg::WpsPartial :
+        (r->conversion.literal || r->conversion.wps_literal) ? Msg::Partial : Msg::Updated;
     SetDlgItemTextW(window_,IDC_DETAIL_TITLE,tr(heading));
     SetDlgItemTextW(window_,IDC_DETAIL_HELP,tr(Msg::NoRecentHelp));
     ShowWindow(GetDlgItem(window_,IDC_DETAIL_HELP),r ? SW_HIDE : SW_SHOWNA);

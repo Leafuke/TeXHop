@@ -16,7 +16,8 @@ inline Cue automatic_cue(const Report& r,Notice policy,bool slow,std::uint32_t s
         return Cue::Silent;
     if (r.commit.state==CommitState::Published) {
         if (r.commit.written_seq!=sequence) return Cue::Silent;
-        if (r.conversion.literal || r.conversion.path==InputPath::Reflow) return Cue::Changed;
+        if (r.commit.error==ClipboardError::WpsFailed) return Cue::Failed;
+        if (r.conversion.literal || r.conversion.wps_literal || r.conversion.path==InputPath::Reflow) return Cue::Changed;
         return policy==Notice::Each || (policy==Notice::Smart && slow) ? Cue::Ready : Cue::Silent;
     }
     switch (r.commit.error) {

@@ -61,6 +61,7 @@ void SettingsDialog::sync_automatic(bool enabled, bool saved) {
 bool SettingsDialog::dirty() const {
     if (!hwnd_) return false;
     auto current=draft_;
+    current.wps=IsDlgButtonChecked(hwnd_,IDC_WPS)==BST_CHECKED;
     current.automatic=IsDlgButtonChecked(hwnd_,IDC_AUTO)==BST_CHECKED;
     for (int i=0;i<4;++i)
         current.keys[i]=static_cast<WORD>(SendDlgItemMessageW(hwnd_,IDC_HOTKEY1+i,HKM_GETHOTKEY,0,0));
@@ -91,6 +92,7 @@ INT_PTR CALLBACK SettingsDialog::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM 
 void SettingsDialog::init() {
     const auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_HOP));
     SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
+    CheckDlgButton(hwnd_, IDC_WPS, draft_.wps ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, IDC_AUTO, draft_.automatic ? BST_CHECKED : BST_UNCHECKED);
     CheckRadioButton(hwnd_,IDC_THEME_SYSTEM,IDC_THEME_DARK,IDC_THEME_SYSTEM+int(appearance_.theme));
     translate();
@@ -105,6 +107,7 @@ void SettingsDialog::translate() {
     for(int i=0;i<4;++i) InvalidateRect(GetDlgItem(hwnd_,IDC_HOTKEY1+i),nullptr,TRUE);
     static constexpr std::pair<int,Msg> labels[]{
         {IDC_GENERAL,Msg::General},{IDC_APPS,Msg::Apps},{IDC_KEYS,Msg::Keys},
+        {IDC_WPS,Msg::EnableWps},{IDC_WPS_HINT,Msg::WpsHint},
         {IDC_AUTO,Msg::EnableAuto},{401,Msg::AutoHint},{IDC_LOGIN,Msg::Login},
         {IDC_REPAIR,Msg::Repair},{406,Msg::PauseHint},{IDC_STYLE,Msg::Appearance},
         {IDC_THEME_TITLE,Msg::ThemeTitle},{IDC_THEME_SYSTEM,Msg::Follow},{IDC_THEME_LIGHT,Msg::Light},
@@ -242,6 +245,7 @@ void SettingsDialog::put_keys(const Keys& keys) {
 
 void SettingsDialog::apply(bool close) {
     ui::ShortcutScope blocked;
+    draft_.wps = IsDlgButtonChecked(hwnd_, IDC_WPS) == BST_CHECKED;
     draft_.automatic = IsDlgButtonChecked(hwnd_, IDC_AUTO) == BST_CHECKED;
     for (int i = 0; i < 4; ++i) {
         const auto key = SendDlgItemMessageW(hwnd_, IDC_HOTKEY1+i, HKM_GETHOTKEY, 0, 0);

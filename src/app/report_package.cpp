@@ -69,7 +69,7 @@ void Package::add_example(const inspection::Profile& profile,std::size_t number,
 }
 
 void Package::configure(Target target,Symptom symptom) {
-    constexpr std::array targets{"unspecified","onenote","word","other"};
+    constexpr std::array targets{"unspecified","onenote","word","wps","other"};
     constexpr std::array symptoms{"unspecified","skipped","literal","wrong-math","formatting","editing","slow","other"};
     parts_[2].data=std::format(
         R"({{"schema":1,"target":"{}","symptom":"{}","events":{},"extended":{},"synthetic_cases":{}}})",

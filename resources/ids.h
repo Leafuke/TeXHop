@@ -73,6 +73,8 @@
 #define IDC_AUTO 400
 #define IDC_LOGIN 402
 #define IDC_LOGIN_INFO 403
+#define IDC_WPS 404
+#define IDC_WPS_HINT 405
 #define IDC_REPAIR 407
 #define IDC_SCOPE 411
 #define IDC_PROCESS 413

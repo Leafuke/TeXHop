@@ -184,6 +184,12 @@ TEST(T166) {
     auto r=wps("已有 x","<p>已有 <math><mi>x</mi></math></p>");
     CHECK(r && !r->converted() && r->report().wps_count==1 && r->report().preserved==1);
 }
+TEST(T166_NativeWithLiteral) {
+    auto r=wps(R"(已有 x 与 $\bad$)",R"(<p>已有 <math><mi>x</mi></math> 与 $\bad$</p>)");
+    CHECK(r && !r->converted() && r->report().wps_count==1 && r->report().literal==1);
+    CHECK(r->wps().contains(R"($\bad$)") && !r->report().wps_literal);
+    CHECK(!wps(R"($\bad$)"));
+}
 TEST(T167) {
     auto r=wps("xy 与 $a$","<math><mfrac><mi>x</mi><mi>y</mi></mfrac></math> 与 $a$");
     CHECK(r && r->converted()==1 && r->report().wps_count==2 && r->wps().contains("<m:f>"));

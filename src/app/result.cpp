@@ -12,6 +12,7 @@ Msg reason(const ConvertReason& error) noexcept {
         case Conflict::Subscript: return Msg::SubConflict;
         default: return Msg::Mismatch;
         }
+    case ConvertCode::WpsUnsupported: return Msg::WpsUnsupported;
     case ConvertCode::UnsupportedRich: return Msg::Incomplete;
     case ConvertCode::NoMath: return Msg::NoFormula;
     case ConvertCode::AmbiguousTable: return Msg::Columns;
@@ -33,6 +34,7 @@ Msg commit_message(const CommitResult& commit) noexcept {
     default: break;
     }
     switch (commit.error) {
+    case ClipboardError::WpsFailed: return Msg::WpsFailed;
     case ClipboardError::Busy: return Msg::Busy;
     case ClipboardError::Stale: return Msg::Stale;
     case ClipboardError::Cancelled: return Msg::Cancelled;
@@ -96,7 +98,11 @@ std::wstring conversion_line(const Report& result,bool compact) {
         line+=field;
     };
     if (result.formulas) add(quantity(result.formulas,Msg::ConvertedOne,Msg::ConvertedMany));
-    else add(tr(Msg::Merged));
+    else if (!counts.wps_count) add(tr(Msg::Merged));
+    if (result.commit.has_wps) {
+        add(message_text(Msg::WpsCount,counts.wps_count));
+        if (counts.wps_literal) add(message_text(Msg::WpsSource,counts.wps_literal));
+    }
     if (counts.preserved && (!compact || !result.formulas))
         add(quantity(counts.preserved,Msg::KeptOne,Msg::KeptMany));
     if (counts.literal) add(quantity(counts.literal,Msg::SourceOne,Msg::SourceMany));
@@ -118,7 +124,8 @@ std::wstring describe(const Report& result) {
         return message_text(Msg::OnceConsumed,result.conversion_error ?
             problem_text(*result.conversion_error) : std::wstring(tr(commit_message(result.commit))));
     if (result.conversion_error) return problem_text(*result.conversion_error);
-    if (result.commit.state==CommitState::Published) return conversion_line(result,false);
+    if (result.commit.state==CommitState::Published && result.commit.error!=ClipboardError::WpsFailed)
+        return conversion_line(result,false);
     return tr(commit_message(result.commit));
 }
 } // namespace texhop

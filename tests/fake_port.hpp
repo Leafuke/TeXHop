@@ -39,7 +39,7 @@ inline Bytes unicode(std::wstring text) {
 inline View raw(const Bytes& data) { return {reinterpret_cast<const char*>(data.data()), data.size()}; }
 
 struct Fake final : ClipboardPort {
-    std::array<Bytes, 8> contents;
+    std::array<Bytes, std::size_t(F::Wps)+1> contents;
     std::uint32_t seq{17};
     ClipboardFormats extra;
     bool opened{}, owner{}, invalid_access{}, refuse_empty{}, fail_enum{};
@@ -100,6 +100,7 @@ struct Fake final : ClipboardPort {
         result.history = !at(F::History).empty();
         result.cloud = !at(F::Cloud).empty();
         result.dedicated_math |= !at(F::Marker).empty();
+        result.unknown |= !at(F::Wps).empty();
         return result;
     }
     std::expected<Bytes, ClipboardError> copy(F format, std::size_t max_bytes) override {
