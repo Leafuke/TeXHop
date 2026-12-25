@@ -14,6 +14,14 @@ foreach ($file in $expected) {
 }
 $exe = Get-Item -LiteralPath (Join-Path $Output 'TeXHop.exe')
 if ($exe.VersionInfo.ProductVersion -cne $version) { throw 'Stale EXE' }
+# A standalone download must carry the same legal texts as the archive.
+$image = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($exe.FullName))
+foreach ($path in 'LICENSE','PRIVACY.md','PRIVACY.en.md','docs/user/THIRD_PARTY_NOTICES.md') {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "../$path"))
+    if (!$bytes.Length -or !$image.Contains([Text.Encoding]::Latin1.GetString($bytes))) {
+        throw "Missing or outdated embedded document: $path"
+    }
+}
 $files = @('TeXHop.exe','README.md','README.en.md','CHANGELOG.md','CHANGELOG.en.md',
            'THIRD_PARTY_NOTICES.md','LICENSE','PRIVACY.md','PRIVACY.en.md')
 if ($Install -and @(Get-ChildItem -LiteralPath $Install -Force).Count -ne $files.Count) {

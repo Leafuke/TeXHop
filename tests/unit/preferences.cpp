@@ -202,6 +202,30 @@ TEST(T103) {
         CHECK(load_config(path)==p && fs::last_write_time(path)==stamp);
     }
 }
+// Use fixed v0.9.0 bytes, independent of the current writer.
+TEST(T107) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() /
+        std::format(L"TeXHop-upgrade-{}-{}", GetCurrentProcessId(), GetTickCount64());
+    CHECK(fs::create_directory(dir));
+    const auto config = dir/L"settings.v1", appearance = dir/L"appearance.v1", language = dir/L"language.v1";
+    const auto cleanup = wil::scope_exit([&] {
+        std::error_code ec;
+        for (const auto& file : {config, appearance, language, dir}) fs::remove(file,ec);
+    });
+    std::ofstream(config,std::ios::binary) << "TeXHop-1\n1 1 1869 1874 1872 1857\n1\nCode.exe\n1\nNotes.exe\nend\n";
+    std::ofstream(language,std::ios::binary) << "en";
+    std::ofstream(appearance,std::ios::binary) << "TH1211";
+    const Preferences saved{true, Scope::Exclude, {L"Code.exe"}, {L"Notes.exe"}, recommended};
+    const Appearance style{Theme::Dark, Notice::Each, true};
+    CHECK(load_config(config) == saved);
+    CHECK(load_language(config) == Language::English);
+    CHECK(load_appearance(config) == style);
+    CHECK(!should_introduce(config,false));
+    CHECK(save_appearance(config,{Theme::Light,Notice::Smart,true}));
+    CHECK(load_config(config) == saved && load_language(config) == Language::English);
+}
+
 TEST(T106) {
     CHECK(shortcut_name(0).empty());
     CHECK(shortcut_name(recommended[0])==L"Ctrl+Alt+Shift+M");
