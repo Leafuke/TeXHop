@@ -106,3 +106,18 @@ TEST(T98) {
         q.finish(next);
     }
 }
+
+TEST(T135) {
+    AutoGate gate;
+    Scheduler scheduler;
+    CHECK(gate.start(10) && gate.take(11,false));
+    const auto id=scheduler.submit(Mode::Auto,11);
+    auto r=scheduler.take();
+    CHECK(r && !scheduler.captured_version(id,12));
+    scheduler.captured(id,12);
+    CHECK(gate.take(12,false) && scheduler.captured_version(id,12));
+    CHECK(!gate.take(12,false));
+    CHECK(gate.take(13,false) && !scheduler.captured_version(id,13));
+    CHECK(scheduler.submit(Mode::Auto,13)!=id);
+    CHECK(r->stop.stop_requested() && !scheduler.captured_version(id,12));
+}

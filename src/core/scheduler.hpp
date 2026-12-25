@@ -51,7 +51,9 @@ public:
     [[nodiscard]] std::optional<Request> take() noexcept;
     [[nodiscard]] bool begin_commit(std::uint64_t id, Clock::time_point now) noexcept;
     void captured(std::uint64_t id, std::uint32_t sequence) noexcept;
+    bool captured_version(std::uint64_t id,std::uint32_t sequence) noexcept;
     bool cancel_stale(std::uint64_t id, std::uint32_t sequence) noexcept;
+    bool superseded(std::uint64_t id) noexcept;
     void finish(std::uint64_t id) noexcept;
 private:
     struct Job {

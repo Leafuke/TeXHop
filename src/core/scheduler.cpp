@@ -33,6 +33,10 @@ std::uint64_t Scheduler::submit(Mode mode, std::uint32_t sequence,
     invalidate_locked();
     next.request = {++counter_, mode, sequence, deadline, next.source.get_token(), std::move(sources)};
     next.request.submitted = Clock::now();
+    if (mode==Mode::Auto) {
+        const auto limit=next.request.submitted+std::chrono::seconds(4);
+        if (!deadline || limit<*deadline) next.request.deadline=limit;
+    }
     queued_ = std::move(next);
     return counter_;
 }
@@ -89,6 +93,12 @@ void Scheduler::captured(std::uint64_t id, std::uint32_t sequence) noexcept {
     if (active_ && active_->request.job_id==id) active_->snapshot=sequence;
 }
 
+bool Scheduler::captured_version(std::uint64_t id,std::uint32_t sequence) noexcept {
+    std::scoped_lock guard(lock_);
+    return id && sequence && active_ && active_->request.job_id==id &&
+           !active_->request.stop.stop_requested() && active_->snapshot==sequence;
+}
+
 bool Scheduler::cancel_stale(std::uint64_t id, std::uint32_t sequence) noexcept {
     std::scoped_lock guard(lock_);
     // During delayed rendering the system can legitimately change the sequence.
@@ -96,6 +106,11 @@ bool Scheduler::cancel_stale(std::uint64_t id, std::uint32_t sequence) noexcept 
     if (!active_ || active_->request.job_id!=id || active_->committing ||
         !active_->snapshot || active_->snapshot==sequence) return false;
     return active_->source.request_stop();
+}
+
+bool Scheduler::superseded(std::uint64_t id) noexcept {
+    std::scoped_lock guard(lock_);
+    return counter_>id;
 }
 
 void Scheduler::finish(std::uint64_t id) noexcept {
