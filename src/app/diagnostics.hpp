@@ -1,5 +1,6 @@
 #pragma once
 #include "app/worker.hpp"
+#include <deque>
 
 namespace texhop::diagnostics {
 // This is the only input type for retention and export. Do not add user
@@ -19,4 +20,32 @@ Event summarize(const Report& report) noexcept;
 const char* stage(const Event& event) noexcept;
 const char* reason(ClipboardError code) noexcept;
 std::string details(const Event& event);
+
+struct Entry {
+    std::uint64_t id;
+    Clock::time_point recorded;
+    SYSTEMTIME local;
+    Event event;
+};
+
+// UI thread only. An entry has no clipboard key and cannot be restored.
+class History {
+public:
+    static constexpr auto lifetime=std::chrono::minutes(15);
+    static constexpr std::size_t capacity=200;
+    void start(Clock::time_point now) noexcept;
+    void stop() noexcept { until_={}; }
+    void clear(Clock::time_point now) noexcept;
+    void expire(Clock::time_point now) noexcept;
+    bool record(const Report&,Clock::time_point now);
+    bool active(Clock::time_point now) const noexcept { return now<until_; }
+    auto remaining(Clock::time_point now) const noexcept {
+        return active(now) ? std::chrono::ceil<std::chrono::seconds>(until_-now) : std::chrono::seconds{};
+    }
+    const auto& entries() const noexcept { return entries_; }
+private:
+    std::deque<Entry> entries_;
+    Clock::time_point since_{},until_{};
+    std::uint64_t next_{};
+};
 } // namespace texhop::diagnostics

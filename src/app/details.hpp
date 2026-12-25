@@ -13,5 +13,6 @@ private:
     const RecentConversion& recent_;
     std::function<bool()> can_restore_;
     HWND window_{};
+    bool expanded_{};
 };
 } // namespace texhop

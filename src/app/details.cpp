@@ -1,4 +1,5 @@
 #include "app/details.hpp"
+#include "app/center.hpp"
 #include "ids.h"
 
 namespace texhop {
@@ -24,13 +25,6 @@ std::wstring notes(const Report& r) {
     }
     return line.empty() ? tr(Msg::CanPaste) : line;
 }
-std::wstring timings(const Report& r) {
-    auto ms=[](Clock::duration t){ return std::chrono::round<std::chrono::milliseconds>(t).count(); };
-    auto line=message_text(Msg::Timing,ms(r.elapsed),ms(r.read_time),ms(r.render_time),ms(r.publish_time));
-    if (r.read_retries || r.publish_retries)
-        line+=L"\n"+message_text(Msg::Retries,r.read_retries,r.publish_retries);
-    return line;
-}
 }
 bool DetailsDialog::show(HWND owner) {
     return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_DETAILS),owner,
@@ -43,12 +37,18 @@ INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l)
             self=reinterpret_cast<DetailsDialog*>(l);
             SetWindowLongPtrW(dialog,DWLP_USER,l);
             self->window_=dialog;
+            self->expanded_=false;
             self->refresh();
             return TRUE;
         }
         if (msg==WM_NCDESTROY && self) self->window_=nullptr;
         if (msg==WM_CLOSE || (msg==WM_COMMAND && (LOWORD(w)==IDOK || LOWORD(w)==IDCANCEL))) {
             EndDialog(dialog,IDCANCEL);
+            return TRUE;
+        }
+        if (msg==WM_COMMAND && LOWORD(w)==IDC_DETAIL_TECH && self) {
+            self->expanded_=!self->expanded_;
+            self->refresh();
             return TRUE;
         }
         if (msg==WM_COMMAND && LOWORD(w)==IDC_DETAIL_RESTORE && self) {
@@ -90,7 +90,20 @@ void DetailsDialog::refresh() {
     field(1,Msg::DetailPath,r ? route(*r) : L"");
     field(2,Msg::DetailCounts,written ? message_text(Msg::Breakdown,r->formulas,
         r->conversion.preserved,r->conversion.literal) : L"");
-    field(3,Msg::DetailTime,r ? timings(*r) : L"");
+    if (!r) expanded_=false;
+    const auto event=r ? diagnostics::summarize(*r) : diagnostics::Event{};
+    field(3,Msg::DetailTime,r ? timing_text(event) : L"");
+    SetDlgItemTextW(window_,IDC_DETAIL_HINT,r ? advice(event).c_str() : L"");
+    SetDlgItemTextW(window_,IDC_DETAIL_TECH,tr(expanded_?Msg::HideTech:Msg::ShowTech));
+    ShowWindow(GetDlgItem(window_,IDC_DETAIL_TECH),r ? SW_SHOWNA : SW_HIDE);
+    SetDlgItemTextW(window_,IDC_DETAIL_TECH_TEXT,expanded_ ? technical(event).c_str() : L"");
+    ShowWindow(GetDlgItem(window_,IDC_DETAIL_TECH_TEXT),expanded_ ? SW_SHOWNA : SW_HIDE);
+    RECT area{0,0,342,expanded_ ? 332L : 268L},outer{},client{};
+    MapDialogRect(window_,&area);
+    GetWindowRect(window_,&outer);
+    GetClientRect(window_,&client);
+    SetWindowPos(window_,nullptr,0,0,outer.right-outer.left,
+        outer.bottom-outer.top-client.bottom+area.bottom,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
     field(4,Msg::DetailIssue,r ? notes(*r) : L"");
 }
 } // namespace texhop

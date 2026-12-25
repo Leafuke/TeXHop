@@ -1,5 +1,6 @@
 #include "app/worker.hpp"
 #include "app/details.hpp"
+#include "app/center.hpp"
 #include "app/feedback.hpp"
 #include "app/settings.hpp"
 #include "core/resource.hpp"
@@ -22,9 +23,10 @@ constexpr UINT_PTR show_timer = 3;
 constexpr UINT_PTR hide_timer = 4;
 constexpr UINT_PTR arm_timer = 1;
 constexpr UINT_PTR shell_timer = 2;
+constexpr UINT_PTR diagnostic_timer = 5;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
-enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details };
+enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics };
 
 INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcept {
     if (msg == WM_INITDIALOG) {
@@ -395,6 +397,8 @@ private:
         AppendMenuW(m, can_restore() ? MF_STRING : MF_GRAYED, Restore, tr(Msg::MenuRestore));
         AppendMenuW(m, MF_STRING, Pause, paused_ ? tr(Msg::MenuResume) : tr(Msg::MenuPause));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING | (history_.active(Clock::now()) ? MF_CHECKED : 0),
+                    Diagnostics,tr(Msg::MenuDiagnostics));
         AppendMenuW(m, config_.empty() ? MF_GRAYED : MF_STRING, Settings, tr(Msg::MenuSettings));
         AppendMenuW(m, MF_STRING, About, tr(Msg::MenuAbout));
         AppendMenuW(m, MF_STRING, Exit, tr(Msg::MenuExit));
@@ -409,6 +413,19 @@ private:
     void command(int cmd) {
         switch (cmd) {
         case Settings: settings(); break;
+        case Diagnostics: {
+            settings_open_=true;
+            bool shown=center_.show(hwnd_);
+            settings_open_=false;
+            if ((history_.active(Clock::now()) || !history_.entries().empty()) &&
+                    !SetTimer(hwnd_,diagnostic_timer,1000,nullptr)) {
+                history_.stop();
+                history_.clear(Clock::now());
+                shown=false;
+            }
+            if (!shown && !quitting_) set_status(Msg::DiagnosticsFailed,true,true);
+            break;
+        }
         case Details: {
             expire_summary(GetClipboardSequenceNumber());
             settings_open_=true;
@@ -444,6 +461,7 @@ private:
                 DestroyWindow(hwnd_);
                 return;
             }
+            if (!quitting_ && history_.record(report,Clock::now())) center_.refresh();
             const bool warning = report.commit.state == CommitState::TextOnly ||
                                  report.commit.state == CommitState::Unconfirmed;
             if (!quitting_ && current_ == report.commit.job_id) {
@@ -520,7 +538,11 @@ private:
         case parsed_message: math_found(w); return 0;
         case WM_CLIPBOARDUPDATE: clipboard_event(); return 0;
         case WM_TIMER:
-            if (w == show_timer) show_progress();
+            if (w == diagnostic_timer) {
+                const auto now=Clock::now();
+                history_.expire(now);
+                if (!history_.active(now) && history_.entries().empty()) KillTimer(hwnd_,diagnostic_timer);
+            } else if (w == show_timer) show_progress();
             else if (w == hide_timer) { KillTimer(hwnd_, hide_timer); toast_.hide(); }
             else if (w == arm_timer && gate_.armed() && Clock::now() >= gate_.deadline()) {
                 stop_listening(); set_status(Msg::OnceExpired);
@@ -550,6 +572,8 @@ private:
     std::wstring status_;
     Msg status_key_{Msg::Initial};
     bool result_status_{}, registered_{};
+    diagnostics::History history_;
+    DiagnosticsDialog center_{history_};
     RecentConversion recent_;
     DetailsDialog details_{recent_,[this]{ return can_restore(); }};
     std::mutex mutex_;

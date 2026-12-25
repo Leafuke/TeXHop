@@ -87,4 +87,25 @@ std::string details(const Event& e) {
         s.inlines+s.displays-s.preserved,s.preserved,s.literal,s.issue?inspection::label(*s.issue):"none",
         s.first?std::to_string(s.first):"null",conflicts[std::size_t(s.conflict)]);
 }
+void History::start(Clock::time_point now) noexcept {
+    expire(now);
+    since_=now;
+    until_=now+lifetime;
+}
+void History::clear(Clock::time_point now) noexcept {
+    entries_.clear();
+    since_=now;
+}
+void History::expire(Clock::time_point now) noexcept {
+    while (!entries_.empty() && now-entries_.front().recorded>=lifetime) entries_.pop_front();
+}
+bool History::record(const Report& r, Clock::time_point now) {
+    expire(now);
+    if (!active(now) || r.started<since_ || r.worker_stopped || !r.commit.job_id) return false;
+    SYSTEMTIME local{};
+    GetLocalTime(&local);
+    entries_.push_back({++next_,now,local,summarize(r)});
+    if (entries_.size()>capacity) entries_.pop_front();
+    return true;
+}
 } // namespace texhop::diagnostics

@@ -3,6 +3,7 @@
 // additionally checks an ephemeral registry tree and briefly holds a test chord.
 #include "app/settings.hpp"
 #include "app/details.hpp"
+#include "app/center.hpp"
 #include "test.hpp"
 #include "ids.h"
 #include <wil/resource.h>
@@ -250,6 +251,9 @@ int main(int argc, char** argv) try {
     sample.formulas=12;
     sample.mode=Mode::Auto;
     sample.rich_input=sample.rendered=true;
+    sample.read_attempted=sample.render_attempted=sample.publish_attempted=true;
+    sample.profile=inspection::Profile{true,inspection::Structure::Attribute,inspection::Layout::List,
+        InputPath::Rich,12,3,3,1,8,ConvertCode::ParseFailed,Conflict::None,true};
     sample.elapsed=std::chrono::milliseconds(38);
     sample.read_time=std::chrono::milliseconds(11);
     sample.render_time=std::chrono::milliseconds(24);
@@ -263,6 +267,37 @@ int main(int argc, char** argv) try {
         CHECK(IsWindowEnabled(button) && (GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE));
         measure(detail.get());
         capture(detail.get(),lang==Language::English ? "details-en.bmp":"details.bmp");
+        SendDlgItemMessageW(detail.get(),IDC_DETAIL_TECH,BM_CLICK,0,0);
+        CHECK(GetWindowTextLengthW(GetDlgItem(detail.get(),IDC_DETAIL_TECH_TEXT))>0);
+        measure(detail.get());
+        capture(detail.get(),lang==Language::English ? "tech-en.bmp":"tech.bmp");
+        SendDlgItemMessageW(detail.get(),IDC_DETAIL_TECH,BM_CLICK,0,0);
+        diagnostics::History log;
+        DiagnosticsDialog center(log);
+        wil::unique_hwnd diag(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CENTER),
+            nullptr,DiagnosticsDialog::dispatch,reinterpret_cast<LPARAM>(&center)));
+        CHECK(diag && !log.active(Clock::now()));
+        measure(diag.get());
+        SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
+        auto record=sample;
+        record.started=Clock::now();
+        CHECK(log.record(record,Clock::now()));
+        record.commit.state=CommitState::Unchanged;
+        record.commit.error=ClipboardError::Protected;
+        record.profile.reset();
+        record.render_attempted=record.publish_attempted=false;
+        CHECK(log.record(record,Clock::now()));
+        center.refresh();
+        CHECK(SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_GETCOUNT,0,0)==2);
+        SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_SETSEL,TRUE,0);
+        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_LIST,LBN_SELCHANGE),0);
+        CHECK(GetWindowTextLengthW(GetDlgItem(diag.get(),IDC_RECORD_INFO))>0);
+        measure(diag.get());
+        capture(diag.get(),lang==Language::English ? "center-en.bmp":"center.bmp");
+        SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
+        CHECK(!log.active(Clock::now()) && log.entries().size()==2);
+        SendDlgItemMessageW(diag.get(),IDC_RECORD_CLEAR,BM_CLICK,0,0);
+        CHECK(log.entries().empty() && !SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_GETCOUNT,0,0));
     }
     canRestore=false;
     status.refresh();
@@ -275,6 +310,8 @@ int main(int argc, char** argv) try {
     sample.source_exe.clear();
     sample.commit.state=CommitState::Unchanged;
     sample.conversion_error=ConvertReason{ConvertCode::SourceMismatch,{},2,Conflict::Sign};
+    sample.profile->issue=ConvertCode::SourceMismatch;
+    sample.publish_attempted=false;
     CHECK(recent.accept(sample,7,8));
     status.refresh();
     CHECK(!IsWindowEnabled(button));

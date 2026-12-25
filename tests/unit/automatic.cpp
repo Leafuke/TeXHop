@@ -438,4 +438,36 @@ TEST(T88) {
     CHECK(busy.read_retries==3 && busy.read_ms && *busy.read_ms>0 && !busy.write_ms);
 }
 
+TEST(T89) {
+    diagnostics::History log;
+    const auto t=Clock::now();
+    Report r;
+    r.commit.job_id=8;
+    r.started=t;
+    r.sequence=8;
+    r.source_exe=L"private.exe";
+    CHECK(!log.record(r,t));
+    log.start(t+1s);
+    CHECK(!log.record(r,t+2s));
+    for(int i=0;i<201;++i) {
+        r.started=t+2s+i*1s;
+        CHECK(log.record(r,r.started+1ms));
+    }
+    CHECK(log.entries().size()==200 && log.entries().front().id==2);
+    CHECK(log.remaining(t+899s)==2s && !log.active(t+901s));
+    CHECK(!log.record(r,t+901s));
+    log.expire(t+905s);
+    CHECK(log.entries().size()==198);
+    log.expire(t+1200s);
+    CHECK(log.entries().empty());
+    log.start(t+1200s);
+    r.started=t+1201s;
+    CHECK(log.record(r,r.started));
+    log.stop();
+    CHECK(!log.record(r,t+1202s) && log.entries().size()==1);
+    log.start(t+1203s);
+    log.clear(t+1204s);
+    CHECK(log.entries().empty() && !log.record(r,t+1205s));
+}
+
 } // namespace
