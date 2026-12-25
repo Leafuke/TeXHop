@@ -14,4 +14,5 @@ constexpr bool use_dark(Theme theme,bool system_dark,bool contrast) noexcept {
 Colors palette(Theme theme) noexcept;
 void attach(HWND dialog,int resource);
 void refresh(HWND dialog) noexcept;
+void preview_theme(HWND dialog) noexcept;
 }

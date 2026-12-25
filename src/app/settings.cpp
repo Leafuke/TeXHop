@@ -1,5 +1,5 @@
 #include "app/settings.hpp"
-#include "ids.h"
+#include "app/theme.hpp"
 #include <commdlg.h>
 #include <tlhelp32.h>
 #include <wil/resource.h>
@@ -39,9 +39,9 @@ LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR 
 }
 }
 
-SettingsDialog::SettingsDialog(Preferences current, Login login, Apply apply, ApplyLanguage choose)
+SettingsDialog::SettingsDialog(Preferences current, Login login, Apply apply, ApplyLanguage choose, ApplyStyle style)
     : saved_(current), draft_(std::move(current)), login_(login), apply_(std::move(apply)),
-      apply_language_(std::move(choose)) {}
+      apply_language_(std::move(choose)), apply_style_(std::move(style)), appearance_(ui::appearance) {}
 
 bool SettingsDialog::show(HWND owner) {
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
@@ -71,11 +71,12 @@ void SettingsDialog::init() {
     const auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_HOP));
     SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
     CheckDlgButton(hwnd_, IDC_AUTO, draft_.automatic ? BST_CHECKED : BST_UNCHECKED);
+    CheckRadioButton(hwnd_,IDC_THEME_SYSTEM,IDC_THEME_DARK,IDC_THEME_SYSTEM+int(appearance_.theme));
     translate();
     SendDlgItemMessageW(hwnd_, IDC_PROCESS, CB_LIMITTEXT, 255, 0);
     for(int i=0;i<4;++i) SetWindowSubclass(GetDlgItem(hwnd_,IDC_HOTKEY1+i),hotkey_hint,1,0);
     put_keys(draft_.keys);
-    page(IDC_GENERAL);
+    ui::attach(hwnd_,IDD_SETTINGS);
 }
 
 void SettingsDialog::translate() {
@@ -84,7 +85,9 @@ void SettingsDialog::translate() {
     static constexpr std::pair<int,Msg> labels[]{
         {IDC_GENERAL,Msg::General},{IDC_APPS,Msg::Apps},{IDC_KEYS,Msg::Keys},
         {IDC_AUTO,Msg::EnableAuto},{401,Msg::AutoHint},{IDC_LOGIN,Msg::Login},
-        {IDC_REPAIR,Msg::Repair},{404,Msg::Prompt},{405,Msg::PromptHint},{406,Msg::PauseHint},
+        {IDC_REPAIR,Msg::Repair},{406,Msg::PauseHint},{IDC_STYLE,Msg::Appearance},
+        {IDC_THEME_TITLE,Msg::ThemeTitle},{IDC_THEME_SYSTEM,Msg::Follow},{IDC_THEME_LIGHT,Msg::Light},
+        {IDC_THEME_DARK,Msg::Dark},{IDC_NOTICE_LABEL,Msg::NoticeLabel},{IDC_PREVIEW_TITLE,Msg::NoticePreview},
         {IDC_LANGUAGE_LABEL,Msg::Language},{410,Msg::SourcesTitle},{412,Msg::SourcesHint},
         {IDC_ADD,Msg::Add},{IDC_BROWSE,Msg::Browse},{IDC_REMOVE,Msg::Remove},
         {420,Msg::KeyHint},{421,Msg::KeyConvert},{422,Msg::KeyRestore},{423,Msg::KeyPause},
@@ -101,8 +104,11 @@ void SettingsDialog::translate() {
     };
     combo(IDC_SCOPE,{tr(Msg::AllApps),tr(Msg::Excluded),tr(Msg::Included)},static_cast<WPARAM>(draft_.scope));
     combo(IDC_LANGUAGE,{tr(Msg::Follow),L"简体中文",L"English"},static_cast<WPARAM>(language));
+    combo(IDC_NOTICE,{tr(Msg::Smart),tr(Msg::Each),tr(Msg::Issues)},int(appearance_.notice));
+    sample();
     refresh_list();
     show_login();
+    page(page_);
 }
 
 void SettingsDialog::show_login() {
@@ -117,14 +123,28 @@ void SettingsDialog::show_login() {
     SetDlgItemTextW(hwnd_, IDC_LOGIN_INFO, hint);
 }
 
+void SettingsDialog::sample() {
+    const auto n=int(appearance_.notice);
+    constexpr Msg hints[]{Msg::SmartHint,Msg::EachHint,Msg::IssuesHint};
+    SetDlgItemTextW(hwnd_,IDC_NOTICE_HINT,tr(hints[n]));
+    const auto line=n==2 ? std::wstring(tr(Msg::IssueSample)) :
+        message_text(Msg::ReadyTip,quantity(n==0?36:1,Msg::ConvertedOne,Msg::ConvertedMany));
+    SetDlgItemTextW(hwnd_,IDC_NOTICE_SAMPLE,line.c_str());
+}
+
 void SettingsDialog::page(int id) {
-    CheckRadioButton(hwnd_, IDC_GENERAL, IDC_KEYS, id);
-    for (int item = 400; item <= 434; ++item) {
-        const int group = item < 410 ? IDC_GENERAL : item < 420 ? IDC_APPS : IDC_KEYS;
+    page_=id;
+    CheckRadioButton(hwnd_, IDC_GENERAL, IDC_STYLE, id);
+    constexpr Msg titles[]{Msg::GeneralTitle,Msg::AppsTitle,Msg::KeysTitle,Msg::StyleTitle};
+    SetDlgItemTextW(hwnd_,IDC_PAGE_TITLE,tr(titles[id-IDC_GENERAL]));
+    for (int item = 400; item <= IDC_NOTICE_SAMPLE; ++item) {
+        const int group = item < 410 ? IDC_GENERAL : item < 420 ? IDC_APPS :
+                          item < 440 ? IDC_KEYS : IDC_STYLE;
         if (const auto control = GetDlgItem(hwnd_, item))
             ShowWindow(control, group == id ? SW_SHOWNA : SW_HIDE);
     }
     if (id == IDC_GENERAL && login_ != Login::Moved) ShowWindow(GetDlgItem(hwnd_, IDC_REPAIR), SW_HIDE);
+    RedrawWindow(hwnd_,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     if (id == IDC_APPS) {
         refresh_list();
         if (draft_.scope != Scope::Global) processes();
@@ -214,7 +234,8 @@ void SettingsDialog::apply(bool close) {
     if (index<0 || index>2) { warn(tr(Msg::LangSave)); return; }
     const auto choice=static_cast<Language>(index);
     const bool changed=login.has_value() || draft_!=saved_;
-    if (changed || choice==language) {
+    const bool style_changed=appearance_!=ui::appearance;
+    if (changed || (choice==language && !style_changed)) {
         const auto problem=apply_(draft_,login);
         if (!problem.empty()) { warn(problem.c_str()); return; }
         saved_=draft_;
@@ -231,11 +252,26 @@ void SettingsDialog::apply(bool close) {
         }
         translate();
     }
+    if (style_changed) {
+        if (!apply_style_ || !apply_style_(appearance_)) { warn(tr(Msg::StyleSave)); return; }
+        ui::appearance=appearance_;
+        ui::refresh(hwnd_);
+    }
     if (close) EndDialog(hwnd_, IDOK);
 }
 
 bool SettingsDialog::command(int id, int event) {
-    if (id >= IDC_GENERAL && id <= IDC_KEYS && event == BN_CLICKED) { page(id); return true; }
+    if (id>=IDC_THEME_SYSTEM && id<=IDC_THEME_DARK && event==BN_CLICKED) {
+        appearance_.theme=Theme(id-IDC_THEME_SYSTEM);
+        ui::preview_theme(hwnd_);
+        return true;
+    }
+    if (id==IDC_NOTICE && event==CBN_SELCHANGE) {
+        const auto n=SendDlgItemMessageW(hwnd_,id,CB_GETCURSEL,0,0);
+        if (n>=0 && n<=2) { appearance_.notice=Notice(n); sample(); }
+        return true;
+    }
+    if (id >= IDC_GENERAL && id <= IDC_STYLE && event == BN_CLICKED) { page(id); return true; }
     if (id >= 429 && id <= 432 && event == BN_CLICKED) {
         SendDlgItemMessageW(hwnd_, IDC_HOTKEY1 + (id-429), HKM_SETHOTKEY, 0, 0);
         return true;

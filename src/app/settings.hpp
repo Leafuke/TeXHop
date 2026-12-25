@@ -1,5 +1,6 @@
 #pragma once
 #include "app/preferences.hpp"
+#include "ids.h"
 #include "app/language.hpp"
 
 namespace texhop {
@@ -9,13 +10,16 @@ class SettingsDialog {
 public:
     using Apply = std::function<std::wstring(const Preferences&, std::optional<bool>)>;
     using ApplyLanguage = std::function<bool(Language)>;
-    SettingsDialog(Preferences current, Login login, Apply on_apply, ApplyLanguage apply_language = {});
+    using ApplyStyle = std::function<bool(Appearance)>;
+    SettingsDialog(Preferences current, Login login, Apply on_apply, ApplyLanguage apply_language = {},
+                   ApplyStyle apply_style = {});
     bool show(HWND owner);
     static INT_PTR CALLBACK dispatch(HWND, UINT, WPARAM, LPARAM) noexcept;
 private:
     void init();
     void translate();
     void page(int id);
+    void sample();
     void refresh_list();
     void processes();
     void add(std::wstring name);
@@ -30,6 +34,9 @@ private:
     Login login_{};
     Apply apply_;
     ApplyLanguage apply_language_;
+    ApplyStyle apply_style_;
+    Appearance appearance_;
+    int page_{IDC_GENERAL};
     bool login_touched_{};
 };
 } // namespace texhop

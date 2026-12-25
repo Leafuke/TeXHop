@@ -2,6 +2,7 @@
 // No real user preferences, clipboard access, or login changes. --bindings
 // additionally checks an ephemeral registry tree and briefly holds a test chord.
 #include "app/settings.hpp"
+#include "app/theme.hpp"
 #include "app/details.hpp"
 #include "app/center.hpp"
 #include "app/export_dialog.hpp"
@@ -198,7 +199,8 @@ int main(int argc, char** argv) try {
     CHECK(InitCommonControlsEx(&init));
     select_language(Language::Chinese);
     if (std::string_view(argv[1])=="--hidden") check_resources();
-    int changes{};
+    int changes{},styles{};
+    ui::appearance={Theme::Light,Notice::Smart,false};
     Preferences applied;
     int count{};
     std::optional<bool> login;
@@ -207,7 +209,8 @@ int main(int argc, char** argv) try {
         login = state;
         ++count;
         return std::wstring{};
-    },[&](Language next) { ++changes; select_language(next); return true; });
+    },[&](Language next) { ++changes; select_language(next); return true; },
+        [&](Appearance){ ++styles; return true; });
     wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
         nullptr, SettingsDialog::dispatch, reinterpret_cast<LPARAM>(&view)));
     const auto dialog = window.get();
@@ -221,6 +224,24 @@ int main(int argc, char** argv) try {
     CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1));
     CHECK(visible(IDC_LANGUAGE));
     measure(dialog);
+    click(IDC_STYLE);
+    CHECK(visible(IDC_NOTICE) && !visible(IDC_LANGUAGE));
+    measure(dialog);
+    capture(dialog,"appearance.bmp");
+    click(IDC_THEME_DARK);
+    SendDlgItemMessageW(dialog,IDC_NOTICE,CB_SETCURSEL,2,0);
+    SendMessageW(dialog,WM_COMMAND,MAKEWPARAM(IDC_NOTICE,CBN_SELCHANGE),0);
+    CHECK(!styles && ui::appearance.theme==Theme::Light && ui::appearance.notice==Notice::Smart);
+    click(IDC_APPLY);
+    CHECK(styles==1 && !count && ui::appearance.theme==Theme::Dark && ui::appearance.notice==Notice::Issues);
+    capture(dialog,"appearance-dark.bmp");
+    click(IDC_GENERAL);
+    capture(dialog,"general-dark.bmp");
+    click(IDC_STYLE);
+    click(IDC_THEME_LIGHT);
+    click(IDC_APPLY);
+    CHECK(styles==2 && !count);
+    click(IDC_GENERAL);
     click(IDC_AUTO);
     click(IDC_LOGIN);
     capture(dialog, "general.bmp");
@@ -262,6 +283,9 @@ int main(int argc, char** argv) try {
     measure(dialog);
     CHECK(IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
     capture(dialog,"general-en.bmp");
+    click(IDC_STYLE);
+    measure(dialog);
+    capture(dialog,"appearance-en.bmp");
     click(IDC_APPS);
     measure(dialog);
     CHECK(IsDlgButtonChecked(dialog,IDC_APPS)==BST_CHECKED);

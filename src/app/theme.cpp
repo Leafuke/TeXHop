@@ -28,7 +28,8 @@ namespace {
 struct Style {
     int resource{};
     Colors colors{};
-    wil::unique_hbrush base, paper;
+    wil::unique_hbrush base, paper, sample;
+    Colors preview{};
     wil::unique_hfont title, bold;
 };
 int px(HWND h,int n) noexcept { return MulDiv(n,GetDpiForWindow(h),96); }
@@ -46,7 +47,8 @@ bool on_paper(const Style& style,int id) noexcept {
     return id>=400 && id!=406 && id!=IDC_PREVIEW_TITLE && id!=IDC_THEME_TITLE;
 }
 
-void miniature(HDC dc,RECT r,int id,int unit) noexcept {
+void miniature(HDC dc,RECT r,int id) noexcept {
+    const auto scaled=[&](int n){return MulDiv(n,r.bottom-r.top,28);};
     // Three native radio buttons show a small light, split or dark window.
     const int mid=(r.right+r.left)/2;
     for (int half=0;half<2;++half) {
@@ -56,11 +58,11 @@ void miniature(HDC dc,RECT r,int id,int unit) noexcept {
         const auto surface=night?RGB(43,44,56):RGB(250,250,254);
         const auto line=night?RGB(94,93,115):RGB(212,209,226);
         const auto accent=night?RGB(194,179,255):RGB(108,78,185);
-        box(dc,r,surface,RGB(147,145,161),unit*5);
+        box(dc,r,surface,RGB(147,145,161),scaled(5));
         for (int i=0;i<3;++i) {
             const auto color=i ? line : accent;
-            const int y=r.top+unit*(6+i*7);
-            box(dc,{r.left+unit*6,y,i?r.right-6*unit:mid,y+3*unit},color,color,unit);
+            const int y=r.top+scaled(6+i*7);
+            box(dc,{r.left+scaled(6),y,i?r.right-scaled(6):mid,y+scaled(3)},color,color,scaled(1));
         }
         RestoreDC(dc,saved);
     }
@@ -114,11 +116,10 @@ void draw_control(HWND h,HDC dc,const Style& style,bool combo) noexcept {
         label.left+=gap+gap/2;
         align&=~DT_CENTER;
     } else if (tile) {
-        const int u=px(h,1);
         const int center=r.right/2;
-        const int top=px(h,7);
-        miniature(dc,{center-px(h,26),top,center+px(h,26),top+px(h,28)},id,u);
-        label.top=px(h,36);
+        const int top=px(h,12);
+        miniature(dc,{center-px(h,26),top,center+px(h,26),top+px(h,28)},id);
+        label.top=px(h,42);
         if (selected) {
             RECT mark{gap/2,gap/2,gap*3,gap*3};
             DrawTextW(dc,L"✓",1,&mark,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
@@ -185,7 +186,14 @@ LRESULT CALLBACK control_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWOR
     return result;
 }
 
+void update_sample(HWND h,Style& style) noexcept {
+    const auto choice=IsDlgButtonChecked(h,IDC_THEME_DARK)==BST_CHECKED ? Theme::Dark :
+        IsDlgButtonChecked(h,IDC_THEME_LIGHT)==BST_CHECKED ? Theme::Light : Theme::System;
+    style.preview=palette(choice);
+    style.sample.reset(CreateSolidBrush(style.preview.surface));
+}
 void update(HWND h,Style& style) noexcept {
+    if (style.resource==IDD_SETTINGS) update_sample(h,style);
     style.colors=palette(appearance.theme);
     const auto& c=style.colors;
     style.base.reset(CreateSolidBrush(c.background));
@@ -209,7 +217,8 @@ void update(HWND h,Style& style) noexcept {
     RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
 
-void settings_background(HWND h,HDC dc,const Colors& c) noexcept {
+void settings_background(HWND h,HDC dc,const Style& style) noexcept {
+    const auto& c=style.colors;
     const auto panel=[&](RECT r) {
         MapDialogRect(h,&r);
         box(dc,r,c.surface,c.border,px(h,14));
@@ -220,7 +229,9 @@ void settings_background(HWND h,HDC dc,const Colors& c) noexcept {
         panel({112,155,402,193});
     } else if (IsDlgButtonChecked(h,IDC_STYLE)) {
         panel({112,122,402,171});
-        panel({112,197,402,231});
+        RECT sample{112,197,402,231};
+        MapDialogRect(h,&sample);
+        box(dc,sample,style.preview.surface,style.preview.border,px(h,14));
     } else panel({112,39,402,230});
     RECT line{0,241,416,242};
     MapDialogRect(h,&line);
@@ -250,7 +261,7 @@ LRESULT CALLBACK dialog_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD
             GetClientRect(h,&r);
             const bool settings=style.resource==IDD_SETTINGS;
             FillRect(dc,&r,settings?style.base.get():style.paper.get());
-            if (settings) settings_background(h,dc,c);
+            if (settings) settings_background(h,dc,style);
             RestoreDC(dc,saved);
             return TRUE;
         }
@@ -264,8 +275,14 @@ LRESULT CALLBACK dialog_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD
                 key==IDC_RECORD_HELP || key==IDC_GUIDE_PRIVACY || !IsWindowEnabled(item);
             const bool surface=on_paper(style,key);
             const auto dc=reinterpret_cast<HDC>(w);
+            if (key==IDC_NOTICE_SAMPLE) {
+                SetBkColor(dc,style.preview.surface);
+                const auto index=SendDlgItemMessageW(h,IDC_NOTICE,CB_GETCURSEL,0,0);
+                SetTextColor(dc,index==2?style.preview.caution:style.preview.good);
+                return reinterpret_cast<LRESULT>(style.sample.get());
+            }
             SetBkColor(dc,surface?c.surface:c.background);
-            SetTextColor(dc,muted?c.secondary:key==IDC_NOTICE_SAMPLE?c.accent:c.ink);
+            SetTextColor(dc,muted?c.secondary:c.ink);
             return reinterpret_cast<LRESULT>(surface?style.paper.get():style.base.get());
         }
         break;
@@ -277,6 +294,13 @@ void refresh(HWND dialog) noexcept {
     DWORD_PTR data{};
     if (GetWindowSubclass(dialog,dialog_proc,1,&data))
         update(dialog,*reinterpret_cast<Style*>(data));
+}
+void preview_theme(HWND dialog) noexcept {
+    DWORD_PTR data{};
+    if (GetWindowSubclass(dialog,dialog_proc,1,&data)) {
+        update_sample(dialog,*reinterpret_cast<Style*>(data));
+        RedrawWindow(dialog,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+    }
 }
 void attach(HWND h,int resource) {
     auto style=std::make_unique<Style>();

@@ -3,6 +3,7 @@
 #include "app/center.hpp"
 #include "app/feedback.hpp"
 #include "app/settings.hpp"
+#include "app/theme.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -81,6 +82,7 @@ public:
         hotkeys_ = std::make_unique<Hotkeys>(hwnd_);
         if (!idle_test) {
             config_ = user_config();
+            ui::appearance=load_appearance(config_);
             if (auto saved = load_config(config_)) prefs_ = *saved;
             else config_invalid_ = true;
         }
@@ -292,6 +294,10 @@ private:
                     toast_.show(conversion_line(*report,true),true);
                 else toast_.hide();
             }
+            return true;
+        }, [this](Appearance appearance) {
+            if (!save_appearance(config_,appearance)) return false;
+            toast_.hide();
             return true;
         });
         const bool opened = dialog.show(hwnd_);
