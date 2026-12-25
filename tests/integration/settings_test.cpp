@@ -328,7 +328,11 @@ int main(int argc, char** argv) try {
         preview.reset();
         CHECK(IsWindow(diag.get()) && log.active(Clock::now()));
         CHECK(log.entries().size()==2);
-        SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
+        // After the modeless preview loses focus the hidden button cannot
+        // reliably take a simulated mouse click. Exercise its notification.
+        CHECK(IsWindowEnabled(GetDlgItem(diag.get(),IDC_RECORD_TOGGLE)));
+        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_TOGGLE,BN_CLICKED),
+                     reinterpret_cast<LPARAM>(GetDlgItem(diag.get(),IDC_RECORD_TOGGLE)));
         CHECK(!log.active(Clock::now()) && log.entries().size()==2);
         SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_CLEAR,BN_CLICKED),0);
         CHECK(log.entries().empty() && !SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_GETCOUNT,0,0));

@@ -2,7 +2,7 @@
 
 将带有 LaTeX 公式的对话或笔记复制到 Word、OneNote。随式贴在本机把公式转换为 MathML，尽量保留原文的标题、加粗和列表。粘贴到纯文本编辑器时仍能取回原文。
 
-**Windows x64 · v0.5.1 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
+**Windows x64 · v0.6.0 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
 
 ## 第一次使用
 
@@ -16,6 +16,8 @@
 在「设置 → 常规」可选择跟随系统、简体中文或 English。转换后可在托盘的「最近一次转换」中查看本次结果，或恢复仍有效的原文。
 
 在 Word 的普通正文中按 `Ctrl+V`，点进分母尝试编辑。需要保留网页排版时，直接选中正文复制。只想处理一次时，可从托盘选择「转换当前剪贴板」。OneNote 的原生编辑效果仍待独立确认。
+
+需要反馈时，从「最近一次转换」导出单次报告，或主动开启「诊断中心」复现连续操作。诊断默认关闭，最多保留 15 分钟、200 条内存摘要，报告由你预览并手动保存。
 
 ## 从源码构建
 

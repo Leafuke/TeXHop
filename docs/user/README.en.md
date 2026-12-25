@@ -29,6 +29,7 @@ To preserve formatting, select the formatted passage itself. Some **Copy respons
 | Last conversion details | Shows the outcome, format, equation counts, time and first issue when available. The source app name appears only if verified. |
 | Restore original clipboard | Restores the last available original text and HTML. Undo and paste again to change an existing note. |
 | Pause conversion | Stops conversions for this session. Restore remains available until you copy something else or exit. Resuming skips copies made during the pause. |
+| Diagnostics | Start or stop a timed session, inspect records, clear them or export a selection. |
 | Settings | Select your language, source list, shortcuts and sign-in preference. Choose **Apply** or **OK** to save. |
 
 Green indicates manual mode, purple automatic mode, blue a pending one-time conversion, orange work in progress and gray a pause. Red indicates a problem. If a restore could not be verified, copy again from the source.
@@ -53,13 +54,26 @@ Most fast conversions are silent. Hover over the tray icon or open **Last conver
 
 TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
 
+## Reporting a problem
+
+For a single task, open **Last conversion details** before copying anything else. Choose **Show technical details** for the stage and reason codes. A dash indicates a stage that did not run. Choose **Export report** to preview the current result even if recording was off.
+
+For a sequence of tasks, open **Diagnostics** in the tray and start a 15-minute session. Reproduce the issue. The session continues after you close the window. A check mark appears in the tray menu. Recording leaves your conversion mode and filters unchanged. Select one row for details or use Ctrl or Shift for multiple rows. Records cannot restore clipboard content.
+
+Recording is off by default. Each session runs for at most 15 minutes. Up to 200 summaries from the last 15 minutes stay in memory, with the oldest dropped first. Stopping retains unexpired rows. Clearing removes rows without stopping an active session. Exiting clears them and recording stays off on restart.
+
+Choose the paste target and observed issue if helpful. A successful write means the clipboard was updated. Only the target app can confirm the paste. The preview freezes your selection. Review it, then choose **Save as** to save a local ZIP. Cancelling creates no report. Saved files stay under your control. TeXHop never uploads them.
+
+- Standard reports contain versions, target and symptom choices, processing stages, format categories, counts, timings and reason codes. They exclude original text and equations, URLs, source app names, paths and settings.
+- **Extended report** generates new text and equations from categories and counts. It includes only synthetic cases whose results match on replay. Otherwise you receive the summary. Replay cannot confirm the original page or Office import.
+
 ## Troubleshooting and privacy
 
 - An immediate paste may arrive before TeXHop finishes. Undo that paste, wait for completion and paste again. TeXHop does not intercept or simulate keystrokes.
 - Paste into normal body text. Try **Keep Source Formatting** if the target drops styles. Word on Windows has imported editable equations in tests. Editing in OneNote still needs independent confirmation.
 - Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, RTF, dedicated math formats, protected content and unknown private formats can cause a skip.
 - Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, an 8 MiB output fragment and a two-second conversion budget.
-- Automatic mode reads eligible clipboard data to detect equations. Pause it before handling confidential material. Only the latest restore copy and summary stay in memory. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
+- Automatic mode reads eligible clipboard data to detect equations. Pause it before handling confidential material. Only the latest original can be restored. The optional diagnostic records contain no copied content. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
 - Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. Language is saved separately in `language.v1`. Neither contains clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)

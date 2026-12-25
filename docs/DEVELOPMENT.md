@@ -12,6 +12,7 @@
 | 定界符误判、表格丢列、公式渲染失败 | [数学边界](../scripts/math-rules.js)、[渲染](../scripts/convert.js)、[输出校验](../src/core/validate.cpp) | [脚本](../tests/js/convert.test.cjs)、[原生转换](../tests/unit/converter.cpp) |
 | Word 中对齐、括号或矩阵位置不对 | [Office 适配](../scripts/office-math.js)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
 | 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/quickjs_engine.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
+| 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp) |
 | 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc) | [偏好及快捷键](../tests/unit/preferences.cpp) |
 
 ## 编译和测试

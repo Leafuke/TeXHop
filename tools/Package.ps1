@@ -3,7 +3,7 @@ param([string]$Build = 'out/build', [string]$Output = 'out/release')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $binary = Get-Item -LiteralPath (Join-Path $Build 'Release/TeXHop.exe')
-if ($binary.VersionInfo.ProductVersion -ne '0.5.1') { throw 'Unexpected product version' }
+if ($binary.VersionInfo.ProductVersion -ne '0.6.0') { throw 'Unexpected product version' }
 if ($binary.Length -ge 5MB) { throw 'EXE size exceeds the 5 MiB target' }
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $dump = & $vswhere -products '*' -prerelease -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' |
@@ -29,7 +29,7 @@ foreach($dll in $dlls) {
 }
 "Release dependencies: $($dlls -join ', ')"
 $destination = New-Item -ItemType Directory -Path $Output -Force
-$name = 'TeXHop-v0.5.1-windows-x64'
+$name = 'TeXHop-v0.6.0-windows-x64'
 $package = New-Item -ItemType Directory -Path (Join-Path $destination.FullName $name) -Force
 Copy-Item -LiteralPath $binary.FullName -Destination $package.FullName -Force
 $docs = 'README.md','README.en.md','CHANGELOG.md','CHANGELOG.en.md','THIRD_PARTY_NOTICES.md'

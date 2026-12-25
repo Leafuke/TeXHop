@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.6.0 · 2026-12-25
+
+- Open Last conversion details for suggestions, technical details and a report for the current task.
+- Start an optional 15-minute Diagnostics session with up to 200 in-memory summaries. Stop, clear or select several records to export.
+- Preview a ZIP report and select the target and symptom. Extended reports include synthetic cases only after successful local replay.
+
 ## 0.5.1 · 2026-12-25
 
 - Check subscript and superscript formatting in HTML, including styled text inside delimiters. Conflicting sources leave the clipboard unchanged.
