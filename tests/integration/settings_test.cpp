@@ -4,6 +4,8 @@
 #include "app/settings.hpp"
 #include "app/theme.hpp"
 #include "app/guide.hpp"
+#include "app/confirmation.hpp"
+#include "app/window_manager.hpp"
 #include "app/about.hpp"
 #include "app/details.hpp"
 #include "app/center.hpp"
@@ -103,10 +105,48 @@ void measure(HWND dialog) {
     }
     DeleteDC(dc);
 }
+void check_navigation() {
+    static HWND activated{};
+    ui::WindowManager windows([](HWND h){ activated=h; });
+    SettingsDialog prefs({},Login::Disabled,[](const Preferences&,auto){return std::wstring{};});
+    RecentConversion recent;
+    DetailsDialog details(recent,[]{return false;});
+    diagnostics::History log;
+    DiagnosticsDialog center(log);
+    CHECK(windows.open(nullptr,IDD_SETTINGS,SettingsDialog::dispatch,&prefs));
+    const auto settings=windows.find(IDD_SETTINGS);
+    CHECK(settings && !IsWindowVisible(settings));
+    CHECK(windows.open(nullptr,IDD_DETAILS,DetailsDialog::dispatch,&details));
+    CHECK(windows.open(nullptr,IDD_CENTER,DiagnosticsDialog::dispatch,&center));
+    const auto diagnostics=windows.find(IDD_CENTER);
+    CHECK(diagnostics && !IsWindowVisible(diagnostics));
+    for (int i=0;i<100;++i) {
+        auto target=i%2?settings:diagnostics;
+        SendMessageW(target,WM_ACTIVATE,WA_ACTIVE,0);
+        CHECK(windows.front()==target);
+        CHECK(ui::tray_action(WM_CONTEXTMENU,true,true)==ui::TrayAction::Menu);
+        CHECK(ui::tray_action(NIN_SELECT,true,true)==ui::TrayAction::Activate);
+        CHECK(windows.activate(windows.front()) && activated==target);
+        CHECK(windows.open(nullptr,IDD_SETTINGS,SettingsDialog::dispatch,&prefs));
+        CHECK(windows.find(IDD_SETTINGS)==settings && activated==settings);
+        prefs.sync_automatic(i%2==0,true);
+        CHECK(!prefs.dirty());
+    }
+    EnableWindow(settings,FALSE);
+    CHECK(windows.modal());
+    EnableWindow(settings,TRUE);
+    CHECK(!windows.modal());
+    SendMessageW(settings,WM_CLOSE,0,0);
+    CHECK(!windows.find(IDD_SETTINGS) && !prefs.open());
+    CHECK(windows.find(IDD_CENTER)==diagnostics);
+    windows.close_all();
+    CHECK(!windows.find(IDD_CENTER) && !windows.find(IDD_DETAILS));
+    std::puts("OK modeless settings, details and diagnostics: 100 activation/menu cycles.");
+}
 void check_resources() {
     const auto proc=GetCurrentProcess();
     DWORD gdi{},user{},handles{};
-    for (int i=0;i<=50;++i) {
+    for (int i=0;i<=100;++i) {
         ui::appearance.theme=Theme(i%3);
         {
             SettingsDialog settings({},Login::Disabled,{});
@@ -124,6 +164,7 @@ void check_resources() {
             };
             auto guide=create(IDD_GUIDE,Guide::dispatch,state);
             auto about=create(IDD_ABOUT,about_proc,state);
+            auto confirm=create(IDD_CONFIRM_TEXT,Confirmation::dispatch,state);
             auto prefs=create(IDD_SETTINGS,SettingsDialog::dispatch,settings);
             auto detail=create(IDD_DETAILS,DetailsDialog::dispatch,details);
             auto diag=create(IDD_CENTER,DiagnosticsDialog::dispatch,center);
@@ -214,7 +255,7 @@ int main(int argc, char** argv) try {
     INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
     CHECK(InitCommonControlsEx(&init));
     select_language(Language::Chinese);
-    if (std::string_view(argv[1])=="--hidden") check_resources();
+    if (std::string_view(argv[1])=="--hidden") {check_navigation(); check_resources();}
     CHECK(!ui::use_dark(Theme::Dark,true,true) && !ui::use_dark(Theme::Light,true,false));
     CHECK(ui::use_dark(Theme::System,true,false) && !ui::use_dark(Theme::System,false,false));
     for (auto lang:{Language::Chinese,Language::English}) {
@@ -228,6 +269,12 @@ int main(int argc, char** argv) try {
             CHECK(guide && IsWindowEnabled(GetDlgItem(guide.get(),IDC_GUIDE_ONCE)));
             measure(guide.get());
             capture(guide.get(),("guide"+suffix).c_str());
+            wil::unique_hwnd confirm(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CONFIRM_TEXT),
+                nullptr,Confirmation::dispatch,42));
+            CHECK(confirm && !IsWindowVisible(confirm.get()));
+            CHECK(LOWORD(SendMessageW(confirm.get(),DM_GETDEFID,0,0))==IDCANCEL);
+            measure(confirm.get());
+            capture(confirm.get(),("confirm"+suffix).c_str());
             wil::unique_hwnd about(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_ABOUT),
                 nullptr,about_proc,0));
             CHECK(about && GetWindowTextLengthW(GetDlgItem(about.get(),IDC_NOTICES))>0);
@@ -266,6 +313,14 @@ int main(int argc, char** argv) try {
         nullptr, SettingsDialog::dispatch, reinterpret_cast<LPARAM>(&view)));
     const auto dialog = window.get();
     CHECK(dialog && !IsWindowVisible(dialog));
+    CHECK(!view.dirty());
+    SendDlgItemMessageW(dialog,IDC_HOTKEY1,HKM_SETHOTKEY,recommended[0],0);
+    view.sync_automatic(true,true);
+    CHECK(IsDlgButtonChecked(dialog,IDC_AUTO)==BST_CHECKED && view.dirty());
+    CHECK(SendDlgItemMessageW(dialog,IDC_HOTKEY1,HKM_GETHOTKEY,0,0)==recommended[0]);
+    SendDlgItemMessageW(dialog,IDC_HOTKEY1,HKM_SETHOTKEY,0,0);
+    view.sync_automatic(false,true);
+    CHECK(!view.dirty());
     if (std::string_view(argv[1]) == "--bindings") {
         bindings(dialog);
         return 0;

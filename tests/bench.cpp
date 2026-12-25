@@ -3,6 +3,7 @@
 #include "core/resource.hpp"
 #include "ids.h"
 #include "app/diagnostics.hpp"
+#include "app/reader_client.hpp"
 #include "fake_port.hpp"
 #include <windows.h>
 #include <psapi.h>
@@ -17,17 +18,17 @@ using Clock = std::chrono::steady_clock;
 
 double ms(Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); }
 
-void usage() {
+void usage(HANDLE process=GetCurrentProcess()) {
     FILETIME start{}, end{}, kernel{}, user{};
-    if (GetProcessTimes(GetCurrentProcess(), &start, &end, &kernel, &user)) {
+    if (GetProcessTimes(process, &start, &end, &kernel, &user)) {
         auto ticks=[](FILETIME t){return (std::uint64_t(t.dwHighDateTime)<<32)+t.dwLowDateTime;};
         std::printf(" CPU_ms=%.2f GDI=%lu USER=%lu", (ticks(kernel)+ticks(user))/10000.0,
-            GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS),GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS));
+            GetGuiResources(process,GR_GDIOBJECTS),GetGuiResources(process,GR_USEROBJECTS));
     }
     PROCESS_MEMORY_COUNTERS_EX memory{};
     DWORD handles{};
-    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
-                             sizeof(memory)) && GetProcessHandleCount(GetCurrentProcess(), &handles)) {
+    if (GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+                             sizeof(memory)) && GetProcessHandleCount(process, &handles)) {
         std::printf(" PrivateBytes=%zu WorkingSet=%zu PeakWS=%zu Handles=%lu\n",
                     memory.PrivateUsage, memory.WorkingSetSize, memory.PeakWorkingSetSize, handles);
     }
@@ -69,7 +70,37 @@ bool run(const std::string& input, std::size_t count, int repeats, const Decoded
 
 // Isolate the cost of the entire production pipeline except OS clipboard I/O.
 // Only the test adapter sees the original and resulting formats.
-bool pipeline(const std::string& input, int repeats, bool rich = false, bool recording = false, bool warm = false) {
+void reader_usage(const Worker& worker) {
+    wil::unique_handle reader(OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ,FALSE,worker.reader_pid()));
+    if (!reader) throw std::runtime_error("reader metrics unavailable");
+    std::printf("Reader:");
+    usage(reader.get());
+}
+
+// Same IPC as the product, but the child exclusively uses embedded samples.
+// Both sides construct the same deterministic input for each task.
+void traffic(testing::Fake& port,unsigned type) {
+    if (type==4) return;
+    auto text=resource(type==1?IDR_LECTURE_TEXT:IDR_COMPLEX);
+    port.replace(type==1 || type==2 ? to_utf16(text).value() :
+        type==5 ? L"plain" : type==6 ? L"\\(unfinished" : L"\\(x^2\\)");
+    if (type==1) port.at(testing::F::Html)=encode_cf_html(resource(IDR_LECTURE_HTML)).value();
+}
+std::expected<Snapshot,ClipboardError> sample_read(const Request& r) {
+    auto fake=std::make_unique<testing::Fake>();
+    if (r.sources && r.sources->names.size()==1) traffic(*fake,static_cast<unsigned>((r.job_id-1)%8));
+    else if (r.mode==Mode::Auto) {
+        const std::string html(resource(IDR_LECTURE_HTML)),text(resource(IDR_LECTURE_TEXT));
+        fake->replace(to_utf16(text+text).value());
+        fake->at(testing::F::Html)=encode_cf_html(html+html).value();
+    } else fake->replace(to_utf16(resource(IDR_SAMPLE)).value());
+    fake->seq=r.request_seq;
+    Clipboard source(std::move(fake));
+    return source.read(r);
+}
+
+bool pipeline(const std::string& input,int repeats,bool rich=false,bool recording=false,
+              bool warm=false,bool ipc=false) {
     namespace sim = texhop::testing;
     auto adapter = std::make_unique<sim::Fake>();
     auto& port = *adapter;
@@ -80,7 +111,7 @@ bool pipeline(const std::string& input, int repeats, bool rich = false, bool rec
         std::scoped_lock lock(mutex);
         report = r;
         ready.notify_one();
-    }, nullptr, std::make_unique<Clipboard>(std::move(adapter), SessionId{}));
+    }, nullptr, std::make_unique<Clipboard>(std::move(adapter), SessionId{}),{},ipc);
     std::vector<double> times;
     if (warm) {
         const auto start=Clock::now();
@@ -125,11 +156,48 @@ bool pipeline(const std::string& input, int repeats, bool rich = false, bool rec
     constexpr std::array labels{"queue","read","selection","load","render","validate","prepare","write","delivery"};
     for (std::size_t j=0;j<sums.size();++j) std::printf(" avg_%s=%.4f",labels[j],sums[j]/repeats);
     usage();
+    if (ipc) reader_usage(worker);
     port.audit();
     return true;
 }
+bool idle_reader() {
+    using namespace std::chrono_literals;
+    auto fake=std::make_unique<testing::Fake>();
+    auto& port=*fake;
+    std::mutex lock;
+    std::condition_variable cv;
+    std::optional<Report> report;
+    Worker worker([&](const Report& r) {
+        std::scoped_lock guard(lock);
+        report=r;
+        cv.notify_one();
+    },nullptr,std::make_unique<Clipboard>(std::move(fake)),{},true);
+    const auto convert=[&]() {
+        port.replace(to_utf16(resource(IDR_SAMPLE)).value());
+        const auto id=worker.submit(Mode::Manual,port.seq);
+        std::unique_lock guard(lock);
+        if (!cv.wait_for(guard,5s,[&]{return report.has_value();}) ||
+            report->commit.job_id!=id || report->commit.state!=CommitState::Published) return false;
+        report.reset();
+        return true;
+    };
+    if (!convert()) return false;
+    wil::unique_handle child(OpenProcess(SYNCHRONIZE,FALSE,worker.reader_pid()));
+    if (!child) return false;
+    usage();
+    reader_usage(worker);
+    const auto start=Clock::now();
+    if (WaitForSingleObject(child.get(),65000)!=WAIT_OBJECT_0) return false;
+    std::printf("Reader retired after %.1f s\n",ms(Clock::now()-start)/1000);
+    usage();
+    if (!convert()) return false;
+    reader_usage(worker);
+    std::puts("Idle recovery and second conversion OK");
+    return true;
+}
+
 // Mixed traffic through the production worker. The only port is in memory.
-bool soak(bool sustained) {
+bool soak(bool sustained,bool ipc=false) {
     using namespace std::chrono_literals;
     namespace sim=texhop::testing;
     auto adapter=std::make_unique<sim::Fake>();
@@ -141,29 +209,28 @@ bool soak(bool sustained) {
         std::scoped_lock lock(guard);
         report=r;
         ready.notify_one();
-    },nullptr,std::make_unique<Clipboard>(std::move(adapter),SessionId{}));
+    },nullptr,std::make_unique<Clipboard>(std::move(adapter),SessionId{}),{},ipc);
     diagnostics::History history;
     history.start(Clock::now());
     const auto start=Clock::now();
     const auto until=start+(sustained?30min:0min);
-    const auto page=encode_cf_html(resource(IDR_LECTURE_HTML)).value();
-    const auto text=to_utf16(resource(IDR_LECTURE_TEXT)).value();
-    const auto complex=to_utf16(resource(IDR_COMPLEX)).value();
+    auto traffic_policy=std::make_shared<SourcePolicy>();
+    traffic_policy->names.emplace_back(L"traffic.exe");
     unsigned i=0, full=0;
-    auto sample=[&]{
+    auto sample=[&](bool idle=false){
         std::printf("seconds=%.3f completed=%u entries=%zu",ms(Clock::now()-start)/1000,i,history.entries().size());
         usage();
+        if (ipc && !idle) reader_usage(worker);
         std::fflush(stdout);
     };
     do {
         if (!history.active(Clock::now())) history.start(Clock::now());
         const auto type=i%8;
         const auto before=port.empties;
-        if (type!=4) port.replace(type==1 ? text : type==2 ? complex :
-            type==5 ? L"plain" : type==6 ? L"\\(unfinished" : L"\\(x^2\\)");
-        if (type==1) port.at(sim::F::Html)=page;
-        if (type==7) port.busy.insert(port.opens+2);
-        const auto job=worker.submit(type==4?Mode::Restore:type==1?Mode::Auto:Mode::Manual,port.seq);
+        traffic(port,type);
+        if (type==7) port.busy.insert(port.opens+(ipc?1:2));
+        const auto job=worker.submit(type==4?Mode::Restore:type==1?Mode::Auto:Mode::Manual,
+                                     port.seq,{},traffic_policy);
         std::unique_lock lock(guard);
         if (!ready.wait_for(lock,8s,[&]{return report.has_value();}) ||
             report->worker_stopped || report->commit.job_id!=job) return false;
@@ -182,17 +249,32 @@ bool soak(bool sustained) {
     sample();
     if (sustained) {
         Sleep(60000);
-        sample();
+        sample(true);
+        if (ipc && worker.reader_pid()) {
+            // A stale wake from the final job may have reset the idle timer.
+            const auto expiry=Clock::now()+3s;
+            while (worker.reader_pid() && Clock::now()<expiry) Sleep(50);
+            if (worker.reader_pid()) return false;
+        }
     }
     return full>0;
 }
 }
 
 int main(int argc, char** argv) {
+    if (argc>1 && std::string_view(argv[1])=="--texhop-reader")
+        return texhop::reader::run(false,sample_read);
     const int runs = argc > 1 && std::string_view(argv[1]) == "--quick" ? 3 : 100;
     const std::string base(texhop::resource(IDR_SAMPLE));
     if (base.empty()) return 1;
     const std::string_view option=argc>1 ? argv[1] : "";
+    if (option=="--ipc-idle") return idle_reader()?0:1;
+    if (option=="--ipc-stress" || option=="--ipc-soak") return soak(option=="--ipc-soak",true)?0:1;
+    if (option=="--ipc") return pipeline(base,100,false,false,false,true)?0:1;
+    if (option=="--ipc-rich") {
+        const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
+        return pipeline(text+text,100,true,false,false,true)?0:1;
+    }
     if (option=="--soak" || option=="--stress") return soak(option=="--soak")?0:1;
     if (option=="--cases") {
         const auto page=resource(IDR_COMPLEX_KATEX);
