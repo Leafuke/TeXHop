@@ -8,6 +8,7 @@ struct Context {
     Clock::time_point expires;
     const std::function<void()>* on_math{};
     const DecodedHtml* rich{};
+    ConversionTimes* times{};
     [[nodiscard]] std::optional<ConvertCode> interruption() const noexcept;
 };
 struct Output {

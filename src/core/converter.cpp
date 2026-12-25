@@ -21,7 +21,8 @@ auto fail(ConvertCode code) noexcept { return std::unexpected(ConvertReason{code
 
 Conversion Converter::convert(std::string_view markdown, const Limits& limits,
                               std::stop_token stop, const std::function<void()>& on_math,
-                              const DecodedHtml* rich) const noexcept try {
+                              const DecodedHtml* rich, ConversionTimes* times) const noexcept try {
+    if (times) *times = {};
     if (stop.stop_requested()) return fail(ConvertCode::Cancelled);
     // Budgets are configurable downwards. Never allow a caller to disable a safety limit.
     const Limits ceiling;
@@ -36,7 +37,7 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
         !limits.max_js_stack_bytes || !limits.max_js_heap_bytes ||
         markdown.size() > limits.max_input_bytes) return fail(ConvertCode::LimitExceeded);
 
-    engine::Context control{stop, engine::Clock::now() + limits.conversion_timeout, on_math ? &on_math : nullptr, rich};
+    engine::Context control{stop, engine::Clock::now() + limits.conversion_timeout, on_math ? &on_math : nullptr, rich, times};
     if (!valid_utf8(markdown) || markdown.find('\0') != std::string_view::npos)
         return fail(ConvertCode::InvalidInput);
     if (rich) {
@@ -46,7 +47,9 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     }
     if (!rich && markdown.find_first_of("$\\") == std::string_view::npos) return fail(ConvertCode::NoMath);
 
+    const auto start = engine::Clock::now();
     auto raw = engine::render(markdown, limits, control);
+    if (times) times->render = engine::Clock::now() - start - times->load;
     if (const auto reason = control.interruption()) return fail(*reason);
     if (!raw) return std::unexpected(raw.error());
     const auto roots = raw->inline_count + raw->display_count;
@@ -57,7 +60,9 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     if (raw->html.size() > limits.max_output_bytes ||
         roots + raw->report.literal > limits.max_formulas)
         return fail(ConvertCode::LimitExceeded);
+    const auto checking = engine::Clock::now();
     auto checked = validate_fragment(*raw, control);
+    if (times) times->validation = engine::Clock::now() - checking;
     if (!checked) return fail(checked.error());
     if (const auto reason = control.interruption()) return fail(*reason);
     return RenderedFragment(std::move(raw->html), raw->inline_count, raw->display_count, raw->report);

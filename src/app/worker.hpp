@@ -20,7 +20,8 @@ struct Report {
     bool rich_input{}, rendered{};
     std::wstring source_exe;
     Clock::time_point started{};
-    Clock::duration elapsed{};
+    Clock::duration elapsed{}, queued{}, selection{};
+    ConversionTimes times;
     std::optional<inspection::Profile> profile;
     bool read_attempted{}, render_attempted{}, publish_attempted{};
     // The UI never receives clipboard text, HTML or an executable path.

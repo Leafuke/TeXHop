@@ -55,11 +55,15 @@ public:
 };
 
 using Conversion = std::expected<RenderedFragment, ConvertReason>;
+// Optional development measurements. Never persisted with a user's document.
+struct ConversionTimes {
+    std::chrono::steady_clock::duration load{}, render{}, validation{};
+};
 class Converter {
 public:
     [[nodiscard]] Conversion convert(std::string_view markdown, const Limits& limits = {},
                                       std::stop_token stop = {},
                                       const std::function<void()>& on_math = {},
-                                      const DecodedHtml* rich = nullptr) const noexcept;
+                                      const DecodedHtml* rich = nullptr, ConversionTimes* times = nullptr) const noexcept;
 };
 } // namespace texhop

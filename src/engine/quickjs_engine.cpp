@@ -179,6 +179,7 @@ ConvertReason reason_from(const Value& result) {
 
 std::expected<Output, ConvertReason> render(std::string_view markdown, const Limits& limits,
                                             Context& control) try {
+    const auto loading = Clock::now();
     Engine js(limits, control);
     // Keep only immutable resource bytecode. Pure Markdown never loads parse5.
     static constexpr std::array<unsigned, 8> scripts{
@@ -190,6 +191,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
         if (const auto why = control.interruption()) throw JsFailure{*why};
         js.load(scripts[i], &compiled[i]);
     }
+    if (control.times) control.times->load = Clock::now() - loading;
     JSContext* ctx = js.ctx();
     const auto entry = js.function("convert");
     const Value input(ctx, JS_NewStringLen(ctx, markdown.data(), markdown.size()));

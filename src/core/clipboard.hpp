@@ -31,6 +31,7 @@ struct Request {
     std::optional<std::chrono::steady_clock::time_point> deadline;
     std::stop_token stop;
     std::shared_ptr<const SourcePolicy> sources{};
+    std::chrono::steady_clock::time_point submitted{};
 };
 
 enum class ClipboardError {
@@ -65,6 +66,7 @@ struct CommitResult {
     bool has_cloud{};
     bool close_failed{};
     bool has_new_html{};
+    std::chrono::steady_clock::duration preparation{};
 };
 
 class ClipboardPort;

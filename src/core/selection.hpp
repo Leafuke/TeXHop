@@ -10,8 +10,8 @@ struct SelectionInput {
     std::string text;
     std::optional<DecodedHtml> rich;
     Conversion convert(const Limits& limits = {}, std::stop_token stop = {},
-                       const std::function<void()>& on_math = {}) const noexcept {
-        return Converter{}.convert(text, limits, stop, on_math, rich ? &*rich : nullptr);
+                       const std::function<void()>& on_math = {}, ConversionTimes* times = nullptr) const noexcept {
+        return Converter{}.convert(text, limits, stop, on_math, rich ? &*rich : nullptr, times);
     }
 };
 inline std::expected<SelectionInput, ClipboardError> prepare_selection(const Snapshot& snapshot) {

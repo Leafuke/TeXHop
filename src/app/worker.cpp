@@ -136,8 +136,9 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
             report.commit.job_id = request->job_id;
             report.commit.error = ClipboardError::PrepareFailed;
         }
-        report.started=began;
-        report.elapsed=Clock::now()-began;
+        report.started=request->submitted;
+        report.queued=began-report.started;
+        report.elapsed=Clock::now()-report.started;
         report.mode=request->mode;
         if (report.commit.written_seq) report.sequence=report.commit.written_seq;
         if (!report.sequence) report.sequence=request->request_seq;
@@ -192,6 +193,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     report.source_exe=std::move(snapshot->source_exe);
     report.rich_input=snapshot->has_html();
     const auto input = prepare_selection(*snapshot);
+    report.selection = Clock::now() - captured;
     if (!input) { report.commit.error = input.error(); return report; }
     Limits limits;
     if (request.deadline) {
@@ -207,7 +209,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     if (request.mode == Mode::Auto && progress_)
         signal = [&] { if (!request.stop.stop_requested()) progress_(request.job_id); };
     report.render_attempted=true;
-    auto fragment = input->convert(limits, request.stop, signal);
+    auto fragment = input->convert(limits, request.stop, signal, &report.times);
     report.profile=inspection::profile(*input,fragment);
     report.render_time = Clock::now() - captured;
     if (!fragment) {

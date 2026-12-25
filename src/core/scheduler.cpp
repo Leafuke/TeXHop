@@ -30,6 +30,7 @@ std::uint64_t Scheduler::submit(Mode mode, std::uint32_t sequence,
     std::scoped_lock guard(lock_);
     invalidate_locked();
     next.request = {++counter_, mode, sequence, deadline, next.source.get_token(), std::move(sources)};
+    next.request.submitted = Clock::now();
     queued_ = std::move(next);
     return counter_;
 }

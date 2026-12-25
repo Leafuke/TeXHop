@@ -305,11 +305,13 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
     }
     if ((result.error = status(request)) != None) return result;
     PreparedWrite data;
+    const auto preparing = std::chrono::steady_clock::now();
     try {
         result.error = prepare(*port_, snapshot, html, session_, data);
     } catch (...) {
         result.error = PrepareFailed;
     }
+    result.preparation = std::chrono::steady_clock::now() - preparing;
     if (result.error != None || (result.error = status(request)) != None) return result;
     if ((result.error = port_->open()) != None) return result;
     if (port_->sequence() != snapshot.snapshot_seq) result.error = Stale;

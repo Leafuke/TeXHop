@@ -75,7 +75,7 @@ if(BUILD_TESTING)
     endforeach()
     add_executable(texhop_bench tests/bench.cpp tests/fixtures.rc)
     texhop_target(texhop_bench)
-    target_link_libraries(texhop_bench PRIVATE texhop_windows psapi)
+    target_link_libraries(texhop_bench PRIVATE texhop_windows psapi user32)
 endif()
 
 if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
