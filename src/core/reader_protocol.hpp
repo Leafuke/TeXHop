@@ -5,12 +5,13 @@
 namespace texhop::reader {
 // Fixed-width fields only. One request in flight, two auto-reset events.
 // Pages are anonymous and inherited only by the matching reader process.
-constexpr std::uint32_t version=1;
+constexpr std::uint32_t version=2;
 constexpr std::size_t max_text=1u<<20, max_names=256;
 constexpr std::size_t capacity=(10u<<20);
 struct RequestHeader {
     std::uint64_t job, generation, attempt;
     std::uint32_t seq, mode, scope, names, timeout_ms;
+    std::uint32_t wps{};
 };
 struct Response {
     std::uint64_t job, generation, attempt, owner;
@@ -28,7 +29,7 @@ struct Channel {
 };
 static_assert(std::is_trivially_copyable_v<Channel>);
 inline bool valid(const RequestHeader& h) {
-    return h.seq && h.job && h.generation && h.attempt &&
+    return h.seq && h.job && h.generation && h.attempt && h.wps<=1 &&
         h.mode<=unsigned(Mode::Auto) && h.scope<=unsigned(SourcePolicy::Scope::Include) &&
         h.names<=max_names && h.timeout_ms>0 && h.timeout_ms<=2000;
 }

@@ -1,4 +1,6 @@
 #include "test.hpp"
+#include "fake_port.hpp"
+#include "app/reader_client.hpp"
 #include "core/omml/tree.hpp"
 #include "core/resource.hpp"
 #include "core/validate.hpp"
@@ -131,4 +133,113 @@ TEST(T154) {
 TEST(T155) {
     auto r=wps(R"($\phantom{x}+a$)");
     CHECK(!r && r.error().code==ConvertCode::WpsUnsupported && r.error().formula_number==1);
+}
+
+TEST(T156) {
+    auto r=wps(resource(IDR_LECTURE_TEXT),resource(IDR_LECTURE_HTML));
+    CHECK(r && r->report().wps_count==3 && r->wps().contains("<w:numPr>"));
+    CHECK(r->wps().contains("介质内部的磁化电流") && r->wps().contains("word/numbering.xml"));
+}
+TEST(T157) {
+    auto r=wps("5.甲 $x$ 8.乙 6.丙","<ol start='5'><li>甲 $x$<ol start='8'><li>乙</li></ol></li><li>丙</li></ol>");
+    CHECK(r && occurrences(r->wps(),"<w:numPr>")==3 && r->wps().contains("<w:start w:val=\"5\""));
+    CHECK(r->wps().contains("<w:start w:val=\"8\""));
+}
+TEST(T158) {
+    auto r=wps("H2O x2 $y$","<p>H<sub>2</sub>O x<sup>2</sup> $y$</p>");
+    CHECK(r && r->wps().contains("superscript") && r->wps().contains("subscript"));
+}
+TEST(T159) {
+    auto r=wps("x $a$","<a href='https://example.org/p?a=1&amp;b=2'>x</a> $a$");
+    CHECK(r && r->wps().contains("word/_rels/document.xml.rels") && r->wps().contains("w:hyperlink"));
+    CHECK(r->wps().contains("https://example.org/p?a=1&amp;b=2"));
+}
+TEST(T160) {
+    auto r=wps("\x60$x$\x60 和 $y$");
+    CHECK(r && r->report().wps_count==1 && r->wps().contains("Consolas") && r->wps().contains("$x$"));
+}
+TEST(T161) {
+    auto r=wps("| 项目 | 公式 |\n| --- | --- |\n| 比值 | $\\frac{x}{2}$ |");
+    CHECK(r && r->wps().contains("<w:tbl>") && occurrences(r->wps(),"<w:tc>")==4);
+    CHECK(r->wps().contains("<m:f>"));
+}
+TEST(T162) {
+    auto r=wps("甲 $x$ 乙","<table><tr><td rowspan='2'>甲</td><td>$x$</td></tr><tr><td>乙</td></tr></table>");
+    CHECK(r && r->wps().contains("<w:vMerge w:val=\"restart\"/>") && r->wps().contains("<w:vMerge/>"));
+}
+TEST(T163) {
+    auto r=wps("甲 $x$","<table><tr><td colspan='2'>甲 $x$</td></tr></table>");
+    CHECK(r && r->wps().contains("<w:gridSpan w:val=\"2\"/>"));
+    CHECK(!wps("甲 $x$","<table><tr><td rowspan='2'>甲 $x$</td></tr></table>"));
+}
+TEST(T164) {
+    auto r=wps("## 题目\n\n**甲** *乙* $z$");
+    CHECK(r && r->wps().contains("<w:sz ") && r->wps().contains("<w:i/>") && r->wps().contains("<w:b/>"));
+}
+TEST(T165) {
+    auto r=wps("**甲** $x$ & \x60y\x60\n\n---\n\n> $z$");
+    CHECK(r && r->wps().contains("<w:pBdr>") && r->wps().contains("<w:ind ") && r->wps().contains("&amp;"));
+}
+TEST(T166) {
+    auto r=wps("已有 x","<p>已有 <math><mi>x</mi></math></p>");
+    CHECK(r && !r->converted() && r->report().wps_count==1 && r->report().preserved==1);
+}
+TEST(T167) {
+    auto r=wps("xy 与 $a$","<math><mfrac><mi>x</mi><mi>y</mi></mfrac></math> 与 $a$");
+    CHECK(r && r->converted()==1 && r->report().wps_count==2 && r->wps().contains("<m:f>"));
+}
+TEST(T168) {
+    auto r=wps("a $b$","<math><menclose notation='circle'><mi>a</mi></menclose></math> $b$");
+    CHECK(!r && r.error().code==ConvertCode::WpsUnsupported && r.error().formula_number==1);
+}
+TEST(T169) {
+    CHECK(!wps("x³","<math><msup><mi>x</mi><mn>2</mn></msup></math>"));
+    CHECK(!wps("x²","<math><semantics><msup><mi>x</mi><mn>2</mn></msup>"
+              "<annotation encoding='application/x-tex'>x^3</annotation></semantics></math>"));
+}
+TEST(T170) {
+    auto r=wps("x x","<math><mi>x</mi></math> <math><mi>x</mi></math>");
+    CHECK(r && r->report().preserved==2 && r->report().wps_count==2);
+}
+TEST(T171) {
+    auto port=std::make_unique<testing::Fake>();
+    port->at(testing::F::Text)=testing::unicode(L"x");
+    port->at(testing::F::Html)=encode_cf_html("<math><mi>x</mi></math>").value();
+    Clipboard cb(std::move(port));
+    Request req{1,Mode::Auto,17};
+    CHECK(cb.read(req).error()==ClipboardError::AlreadyStructured);
+    req.wps=true;
+    CHECK(cb.read(req));
+}
+TEST(T172) {
+    auto port=std::make_unique<testing::Fake>();
+    auto& p=*port;
+    p.extra.dedicated_math=true;
+    Clipboard cb(std::move(port));
+    Request req{1,Mode::Manual,17};
+    req.wps=true;
+    CHECK(cb.read(req).error()==ClipboardError::AlreadyStructured && !p.reads);
+}
+TEST(T173) {
+    reader::RequestHeader h{1,1,1,1,0,0,0,1000};
+    CHECK(reader::valid(h));
+    h.wps=2;
+    CHECK(!reader::valid(h));
+}
+TEST(T174) {
+    reader::Client c;
+    Request r{9008,Mode::Manual,21};
+    CHECK(c.read(r,Clock::now()+2s).error()==ClipboardError::AlreadyStructured);
+    r.wps=true;
+    CHECK(c.read(r,Clock::now()+2s).value().has_html());
+}
+TEST(T175) {
+    Scheduler s;
+    CHECK(s.submit(Mode::Auto,22,{},{},true));
+    const auto a=s.take();
+    CHECK(a && a->wps);
+    CHECK(s.submit(Mode::Manual,23));
+    CHECK(a->stop.stop_requested());
+    s.finish(a->job_id);
+    CHECK(!s.take()->wps);
 }

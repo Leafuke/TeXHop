@@ -26,7 +26,7 @@ ClipboardError status(const Request& request) noexcept {
     return request.request_seq ? None : Stale;
 }
 
-ClipboardError inspect(const Snapshot& snapshot) noexcept {
+ClipboardError inspect(const Snapshot& snapshot,bool wps) noexcept {
     if (snapshot.has_html()) {
         auto html = decode_cf_html(snapshot.html_backup);
         if (!html) return InvalidHtml;
@@ -38,7 +38,7 @@ ClipboardError inspect(const Snapshot& snapshot) noexcept {
             selection.contains("application/x-tex")) return None;
         switch (selected_math(*html)) {
         case MathPresence::Uncertain: return InvalidHtml;
-        case MathPresence::Present: return AlreadyStructured;
+        case MathPresence::Present: return wps ? None : AlreadyStructured;
         case MathPresence::None: break;
         }
     }
@@ -122,7 +122,7 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         snapshot.html_backup = std::move(*bytes);
     }
     // Ordinary text does not need an extra request for a private rich copy.
-    if (formats->html || inspect(snapshot)==None)
+    if (formats->html || inspect(snapshot,request.wps)==None)
         snapshot.risk=assess_formats(port,*formats,snapshot.original);
     if (owner!=port.owner_id()) return std::unexpected(Stale);
     snapshot.snapshot_seq = port.sequence();
@@ -294,7 +294,7 @@ Capture Clipboard::read(const Request& request) noexcept {
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
     if (!result) return result;
     if (auto reason = validate_text(result->original); reason != None) return std::unexpected(reason);
-    if (auto reason = inspect(*result); reason != None) return std::unexpected(reason);
+    if (auto reason = inspect(*result,request.wps); reason != None) return std::unexpected(reason);
     return result;
 }
 

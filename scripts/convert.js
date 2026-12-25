@@ -271,7 +271,7 @@
       }
       const total = this.doc.formulas.length;
       if (total !== this.seen || total !== this.inlineCount + this.displayCount + this.literal) invalid();
-      if (this.inlineCount + this.displayCount === this.preserved && (!this.doc.dual || this.literal))
+      if (this.inlineCount + this.displayCount === this.preserved && ((!this.doc.dual && !this.sources) || this.literal))
         throw this.firstFailure || new Rejection("AlreadyStructured");
       const html = this.parts.join("");
       let wpsHtml;

@@ -27,6 +27,7 @@ const char* label(ConvertCode c) noexcept {
     switch (c) {
     case SourceMismatch: return "source-mismatch";
     case UnsupportedRich: return "unsupported-rich";
+    case WpsUnsupported: return "wps-unsupported";
     case InvalidInput: return "invalid-input";
     case AmbiguousTable: return "ambiguous-table";
     case UnclosedDelimiter: return "unclosed-delimiter";

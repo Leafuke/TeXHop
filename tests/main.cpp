@@ -20,6 +20,10 @@ std::expected<texhop::Snapshot,texhop::ClipboardError> mock_read(const texhop::R
         port->at(ClipboardFormat::Html)=encode_cf_html(testing::prior).value();
         port->at(ClipboardFormat::Text)=testing::unicode(L"\\(x\\)");
     }
+    if (r.job_id==9008) {
+        port->at(testing::F::Text)=testing::unicode(L"x");
+        port->at(testing::F::Html)=encode_cf_html("<math><mi>x</mi></math>").value();
+    }
     Clipboard clipboard(std::move(port));
     return clipboard.read(r);
 }

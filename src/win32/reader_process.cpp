@@ -39,6 +39,7 @@ bool serve(WinClipboard* clipboard,Read injected,Channel& wire,std::uint64_t gen
     r.generation=generation;
     Request req{h.job,static_cast<Mode>(h.mode),h.seq,
                 Clock::now()+std::chrono::milliseconds(h.timeout_ms),{},policy};
+    req.wps=h.wps!=0;
     auto result=injected ? injected(req) : clipboard->read(req); // closes the session before copying anything to IPC
     if (!result) {
         r.status=unsigned(result.error());

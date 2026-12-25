@@ -68,6 +68,10 @@ int main(int argc, char** argv) try {
     const Sample samples[] = {
         {"base", texhop::resource(IDR_SAMPLE), 6},
         {"lecture", texhop::resource(IDR_LECTURE_TEXT), 3, texhop::resource(IDR_LECTURE_HTML)},
+        {"layout", "讲义 5. 题目 $x$ 8. 参考 6. 代码 H2O 条件 公式 甲 $y$ 乙", 2,
+            "<h2>讲义</h2><ol start='5'><li>题目 $x$<ol start='8'><li><a href='https://example.org/path'>参考</a></li></ol></li>"
+            "<li><code>代码</code> H<sub>2</sub>O</li></ol><table><tr><th>条件</th><th>公式</th></tr>"
+            "<tr><td>甲</td><td rowspan='2'>$y$</td></tr><tr><td>乙</td></tr></table>"},
         {"lecture-text", texhop::resource(IDR_LECTURE_TEXT), 3},
         {"complex", texhop::resource(IDR_COMPLEX), 6},
         {"complex-rich", texhop::resource(IDR_COMPLEX), 6, texhop::resource(IDR_COMPLEX_KATEX)},
@@ -112,6 +116,6 @@ int main(int argc, char** argv) try {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true);
     }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--wps|--publish base|lecture|lecture-text|complex|complex-rich|mixed|single|laplace|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--wps|--publish base|lecture|lecture-text|layout|complex|complex-rich|mixed|single|laplace|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

@@ -32,6 +32,7 @@ struct Request {
     std::stop_token stop;
     std::shared_ptr<const SourcePolicy> sources{};
     std::chrono::steady_clock::time_point submitted{};
+    bool wps{};
 };
 
 enum class ClipboardError {
