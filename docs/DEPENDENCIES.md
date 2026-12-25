@@ -31,3 +31,7 @@ Get-FileHash -Algorithm SHA256 parse5.min.js
 parse5 的[许可文件](../third_party/notices/parse5.txt)随源码保存。entities 6.0.1 与已收录的 8.1.0 许可文字相同，两者共用[一份声明](../third_party/notices/entities.txt)。
 
 notices 收录对应许可、Unicode 表声明及浏览器包相关的传递依赖声明。npm 的命令行参数处理器、Pandoc、Temml 及其他对照项目不随应用交付。
+
+## 发行时的许可核对
+
+项目自有代码、脚本和文档采用 [Apache License 2.0](../LICENSE)，保留各自的版权声明。上游文件沿用原有许可。发行包保留完整的第三方声明，包括 QuickJS 的 Unicode 数据、浏览器脚本的传递依赖及 WIL 附加声明。当前分发清单没有额外的 Apache NOTICE 归属文件。更换依赖时重新核对上游要求，尤其是修改过的文件和归属声明。
