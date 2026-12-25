@@ -4,6 +4,7 @@
 #include "app/feedback.hpp"
 #include "app/settings.hpp"
 #include "app/theme.hpp"
+#include "app/guide.hpp"
 #include "app/interaction.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
@@ -28,7 +29,7 @@ constexpr UINT_PTR shell_timer = 2;
 constexpr UINT_PTR diagnostic_timer = 5;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
-enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics };
+enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide };
 
 INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcept {
     if (msg == WM_INITDIALOG) {
@@ -98,8 +99,14 @@ public:
         } else if (!hotkeys_->apply(prefs_.keys)) {
             set_status(Msg::HotkeyLost, true, true);
         } else if (has_icon_ && !quiet && ready) {
-            notify(automatic_ ? tr(Msg::AutoIntro) :
-                   tr(Msg::ManualIntro), false);
+            if (should_introduce(config_,quiet)) {
+                if (notify(tr(Msg::GuideIntro),false)) {
+                    guide_tip_=true;
+                    ui::appearance.introduced=true;
+                    save_appearance(config_,ui::appearance);
+                }
+            } else if (!ui::appearance.introduced)
+                notify(automatic_ ? tr(Msg::AutoIntro) : tr(Msg::ManualIntro),false);
         }
 
         MSG msg{};
@@ -161,13 +168,14 @@ private:
             SetTimer(hwnd_, shell_timer, 2000, nullptr);
         }
     }
-    void notify(const wchar_t* info, bool warning) const noexcept {
+    bool notify(const wchar_t* info, bool warning) noexcept {
+        guide_tip_=false;
         auto icon = data();
         icon.uFlags = NIF_INFO;
         icon.dwInfoFlags = (warning ? NIIF_WARNING : NIIF_INFO) | NIIF_NOSOUND;
         StringCchCopyW(icon.szInfoTitle, std::size(icon.szInfoTitle), tr(Msg::AppTitle));
         StringCchCopyW(icon.szInfo, std::size(icon.szInfo), info);
-        Shell_NotifyIconW(NIM_MODIFY, &icon);
+        return Shell_NotifyIconW(NIM_MODIFY, &icon)!=FALSE;
     }
     void set_status(Msg key, bool announce = true, bool warning = false) {
         status_key_=key;
@@ -280,8 +288,8 @@ private:
         return {};
     }
     void settings() {
-        if (config_.empty() || settings_open_) return;
-        settings_open_ = true;
+        if (config_.empty() || dialog_open_) return;
+        dialog_open_ = true;
         SettingsDialog dialog(prefs_, login_state(), [this](const Preferences& value, std::optional<bool> login) {
             return apply_preferences(value, login);
         }, [this](Language choice) {
@@ -303,7 +311,7 @@ private:
         });
         ui::ShortcutScope editing(ui::Access::Settings);
         const bool opened = dialog.show(hwnd_);
-        settings_open_ = false;
+        dialog_open_ = false;
         if (!opened) set_status(Msg::SettingsFailed, true, true);
     }
     void pause() {
@@ -410,8 +418,24 @@ private:
             stop_listening(); set_status(Msg::VersionLost); return;
         }
     }
+    void quick_start() {
+        if (quitting_ || dialog_open_) return;
+        dialog_open_=true;
+        ui::ShortcutScope blocked;
+        const Guide state{!automatic_ && !paused_ && !gate_.armed(),automatic_,paused_};
+        const auto chosen=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_GUIDE),hwnd_,
+            Guide::dispatch,reinterpret_cast<LPARAM>(&state));
+        dialog_open_=false;
+        if (quitting_ || paused_) return;
+        if (chosen==IDC_GUIDE_ONCE && !automatic_ && !gate_.armed()) arm();
+        if (chosen==IDC_GUIDE_AUTO && !automatic_) toggle();
+        if (chosen==IDC_GUIDE_MANUAL) {
+            if (automatic_) toggle();
+            else if (gate_.armed()) arm();
+        }
+    }
     void menu(POINT at) {
-        if (quitting_ || !worker_ || settings_open_) return;
+        if (quitting_ || !worker_ || dialog_open_) return;
         expire_summary(GetClipboardSequenceNumber());
         if (at.x == -1 && at.y == -1) GetCursorPos(&at);
         wil::unique_hmenu popup(CreatePopupMenu());
@@ -420,18 +444,26 @@ private:
         AppendMenuW(m, MF_GRAYED, 0, status_.c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         const UINT flag = paused_ ? MF_GRAYED : MF_STRING;
-        AppendMenuW(m, flag | (automatic_ ? MF_CHECKED : 0), Toggle, tr(Msg::MenuAuto));
-        AppendMenuW(m, flag, Convert, tr(Msg::MenuConvert));
+        const auto item=[&](UINT flags,Command cmd,Msg key,int shortcut) {
+            std::wstring title=tr(key);
+            if (auto chord=prefs_.keys[shortcut]) title+=L"\t"+shortcut_name(chord);
+            AppendMenuW(m,flags,cmd,title.c_str());
+        };
+        item(flag | (automatic_?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
+        item(flag,Convert,Msg::MenuConvert,0);
         AppendMenuW(m, flag | (automatic_ ? MF_GRAYED : 0) | (gate_.armed() ? MF_CHECKED : 0), Arm,
                     gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Details, tr(Msg::MenuDetails));
-        AppendMenuW(m, can_restore() ? MF_STRING : MF_GRAYED, Restore, tr(Msg::MenuRestore));
-        AppendMenuW(m, MF_STRING, Pause, paused_ ? tr(Msg::MenuResume) : tr(Msg::MenuPause));
+        item(can_restore()?MF_STRING:MF_GRAYED,Restore,Msg::MenuRestore,1);
+        item(MF_STRING,Pause,paused_?Msg::MenuResume:Msg::MenuPause,2);
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (history_.active(Clock::now()) ? MF_CHECKED : 0),
                     Diagnostics,tr(Msg::MenuDiagnostics));
         AppendMenuW(m, config_.empty() ? MF_GRAYED : MF_STRING, Settings, tr(Msg::MenuSettings));
+        AppendMenuW(m, MF_STRING, StartGuide, tr(Msg::MenuGuide));
         AppendMenuW(m, MF_STRING, About, tr(Msg::MenuAbout));
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Exit, tr(Msg::MenuExit));
         SetMenuDefaultItem(m, Convert, FALSE);
         SetForegroundWindow(hwnd_);
@@ -443,11 +475,12 @@ private:
     }
     void command(int cmd) {
         switch (cmd) {
+        case StartGuide: quick_start(); break;
         case Settings: settings(); break;
         case Diagnostics: {
-            settings_open_=true;
+            dialog_open_=true;
             bool shown=center_.show(hwnd_);
-            settings_open_=false;
+            dialog_open_=false;
             if ((history_.active(Clock::now()) || !history_.entries().empty()) &&
                     !SetTimer(hwnd_,diagnostic_timer,1000,nullptr)) {
                 history_.stop();
@@ -459,9 +492,9 @@ private:
         }
         case Details: {
             expire_summary(GetClipboardSequenceNumber());
-            settings_open_=true;
+            dialog_open_=true;
             const bool requested=details_.show(hwnd_);
-            settings_open_=false;
+            dialog_open_=false;
             if (requested && !quitting_) restore();
             break;
         }
@@ -545,6 +578,12 @@ private:
         if (msg == taskbar_created_ && msg != 0 && !quitting_) { add_icon(); return 0; }
         switch (msg) {
         case tray_message:
+            if (LOWORD(l)==NIN_BALLOONUSERCLICK && guide_tip_) {
+                guide_tip_=false;
+                quick_start();
+                return 0;
+            }
+            if (LOWORD(l)==NIN_BALLOONHIDE || LOWORD(l)==NIN_BALLOONTIMEOUT) guide_tip_=false;
             if (LOWORD(l) == WM_CONTEXTMENU || LOWORD(l) == NIN_SELECT || LOWORD(l) == NIN_KEYSELECT) {
                 menu(POINT{GET_X_LPARAM(w), GET_Y_LPARAM(w)});
             }
@@ -585,11 +624,11 @@ private:
     Toast toast_;
     Mode mode_{Mode::Manual};
     std::shared_ptr<const SourcePolicy> sources_{std::make_shared<SourcePolicy>()};
-    bool automatic_{}, working_{}, error_{}, config_invalid_{}, settings_open_{};
+    bool automatic_{}, working_{}, error_{}, config_invalid_{}, dialog_open_{};
     Preferences prefs_;
     std::filesystem::path config_;
     std::unique_ptr<Hotkeys> hotkeys_;
-    bool paused_{}, listening_{}, has_icon_{}, quitting_{}, failed_{};
+    bool guide_tip_{},paused_{}, listening_{}, has_icon_{}, quitting_{}, failed_{};
     std::wstring status_;
     Msg status_key_{Msg::Initial};
     bool result_status_{}, registered_{};

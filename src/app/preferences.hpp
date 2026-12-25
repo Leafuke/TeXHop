@@ -35,6 +35,7 @@ struct Preferences {
 
 bool valid_app(std::wstring_view app) noexcept;
 bool valid_keys(const Keys& keys) noexcept;
+std::wstring shortcut_name(WORD key);
 std::filesystem::path user_config();
 std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept;
 bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;

@@ -202,6 +202,12 @@ TEST(T103) {
         CHECK(load_config(path)==p && fs::last_write_time(path)==stamp);
     }
 }
+TEST(T106) {
+    CHECK(shortcut_name(0).empty());
+    CHECK(shortcut_name(recommended[0])==L"Ctrl+Alt+Shift+M");
+    CHECK(shortcut_name(chord(VK_F11,HOTKEYF_CONTROL))==L"Ctrl+F11");
+    CHECK(shortcut_name(chord('8',HOTKEYF_ALT))==L"Alt+8");
+}
 TEST(T105) {
     wil::unique_hwnd window(CreateWindowExW(0,L"STATIC",L"test",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr));
     CHECK(window);

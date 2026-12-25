@@ -111,6 +111,18 @@ bool valid_keys(const Keys& keys) noexcept {
     return true;
 }
 
+std::wstring shortcut_name(WORD key) {
+    if (!key) return {};
+    std::wstring label;
+    const auto mods=HIBYTE(key), vk=LOBYTE(key);
+    if (mods&HOTKEYF_CONTROL) label+=L"Ctrl+";
+    if (mods&HOTKEYF_ALT) label+=L"Alt+";
+    if (mods&HOTKEYF_SHIFT) label+=L"Shift+";
+    if (vk>=VK_F1 && vk<VK_F12) label+=L"F"+std::to_wstring(vk-VK_F1+1);
+    else label+=wchar_t(vk);
+    return label;
+}
+
 std::filesystem::path user_config() {
     wil::unique_cotaskmem_string folder;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, folder.put()))) return {};
