@@ -1,4 +1,5 @@
 #include "app/worker.hpp"
+#include "app/inbox.hpp"
 #include "fake_port.hpp"
 #include <condition_variable>
 #include <deque>
@@ -91,4 +92,21 @@ TEST(T97_Warm) {
     while (!reports && Clock::now()<until) Sleep(1);
     CHECK(reports==1 && fake.empties==1);
     fake.audit();
+}
+
+TEST(T101) {
+    texhop::ResultInbox box;
+    texhop::Report r;
+    for (unsigned i=1;i<=301;++i) {
+        r.commit.state=i==2?texhop::CommitState::TextOnly:texhop::CommitState::Published;
+        r.commit.job_id=i;
+        CHECK(box.push(r)==(i==1));
+    }
+    r.worker_stopped=r.worker_failed=true;
+    CHECK(!box.push(r));
+    CHECK(box.pop()->commit.job_id==2);
+    for(unsigned i=102;i<=301;++i) CHECK(box.pop()->commit.job_id==i);
+    auto stop=box.pop();
+    CHECK(stop && stop->worker_stopped && stop->worker_failed && !box.pop());
+    CHECK(box.push(r) && box.pop()->worker_stopped);
 }

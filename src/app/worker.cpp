@@ -72,7 +72,7 @@ Worker::Worker(Observer observer, HDESK desktop, std::unique_ptr<Clipboard> inje
         recovery_seq_.store(0);
         backup_.reset();
         owner_.store(nullptr);
-        observer_(done);
+        observer_(std::move(done));
     });
 }
 
@@ -145,7 +145,7 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
         if (report.commit.written_seq) report.sequence=report.commit.written_seq;
         if (!report.sequence) report.sequence=request->request_seq;
         scheduler_.finish(request->job_id);
-        observer_(report);
+        observer_(std::move(report));
     }
 }
 

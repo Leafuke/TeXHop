@@ -32,7 +32,7 @@ struct Report {
 // The observer runs on the worker thread. It may enqueue UI work, not wait for it.
 class Worker final {
 public:
-    using Observer = std::function<void(const Report&)>;
+    using Observer = std::function<void(Report)>;
     using Progress = std::function<void(std::uint64_t)>;
     explicit Worker(Observer observer, HDESK isolated_desktop = nullptr,
                     std::unique_ptr<Clipboard> injected = {}, Progress progress = {});

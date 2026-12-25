@@ -128,6 +128,64 @@ bool pipeline(const std::string& input, int repeats, bool rich = false, bool rec
     port.audit();
     return true;
 }
+// Mixed traffic through the production worker. The only port is in memory.
+bool soak(bool sustained) {
+    using namespace std::chrono_literals;
+    namespace sim=texhop::testing;
+    auto adapter=std::make_unique<sim::Fake>();
+    auto& port=*adapter;
+    std::mutex guard;
+    std::condition_variable ready;
+    std::optional<Report> report;
+    Worker worker([&](const Report& r){
+        std::scoped_lock lock(guard);
+        report=r;
+        ready.notify_one();
+    },nullptr,std::make_unique<Clipboard>(std::move(adapter),SessionId{}));
+    diagnostics::History history;
+    history.start(Clock::now());
+    const auto start=Clock::now();
+    const auto until=start+(sustained?30min:0min);
+    const auto page=encode_cf_html(resource(IDR_LECTURE_HTML)).value();
+    const auto text=to_utf16(resource(IDR_LECTURE_TEXT)).value();
+    const auto complex=to_utf16(resource(IDR_COMPLEX)).value();
+    unsigned i=0, full=0;
+    auto sample=[&]{
+        std::printf("seconds=%.3f completed=%u entries=%zu",ms(Clock::now()-start)/1000,i,history.entries().size());
+        usage();
+        std::fflush(stdout);
+    };
+    do {
+        if (!history.active(Clock::now())) history.start(Clock::now());
+        const auto type=i%8;
+        const auto before=port.empties;
+        if (type!=4) port.replace(type==1 ? text : type==2 ? complex :
+            type==5 ? L"plain" : type==6 ? L"\\(unfinished" : L"\\(x^2\\)");
+        if (type==1) port.at(sim::F::Html)=page;
+        if (type==7) port.busy.insert(port.opens+2);
+        const auto job=worker.submit(type==4?Mode::Restore:type==1?Mode::Auto:Mode::Manual,port.seq);
+        std::unique_lock lock(guard);
+        if (!ready.wait_for(lock,8s,[&]{return report.has_value();}) ||
+            report->worker_stopped || report->commit.job_id!=job) return false;
+        const bool skip=type==5 || type==6;
+        const auto expected=skip?CommitState::Unchanged:type==4?CommitState::Restored:CommitState::Published;
+        if (report->commit.state!=expected || port.empties!=before+!skip ||
+            (!history.record(*report,Clock::now()) && history.active(Clock::now()))) return false;
+        if (history.entries().size()==diagnostics::History::capacity) ++full;
+        report.reset();
+        lock.unlock();
+        port.audit();
+        ++i;
+        if (i%100==0) sample();
+        if (sustained && i>250 && Clock::now()<until) Sleep(1000);
+    } while (i<1000 || Clock::now()<until);
+    sample();
+    if (sustained) {
+        Sleep(60000);
+        sample();
+    }
+    return full>0;
+}
 }
 
 int main(int argc, char** argv) {
@@ -135,6 +193,7 @@ int main(int argc, char** argv) {
     const std::string base(texhop::resource(IDR_SAMPLE));
     if (base.empty()) return 1;
     const std::string_view option=argc>1 ? argv[1] : "";
+    if (option=="--soak" || option=="--stress") return soak(option=="--soak")?0:1;
     if (option=="--cases") {
         const auto page=resource(IDR_COMPLEX_KATEX);
         const DecodedHtml html{page,page,page};

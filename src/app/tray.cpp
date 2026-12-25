@@ -10,7 +10,7 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <strsafe.h>
-#include <deque>
+#include "app/inbox.hpp"
 #include <memory>
 #include <string>
 
@@ -70,15 +70,11 @@ public:
         // A hidden top-level window receives TaskbarCreated after Explorer restarts.
         if (!CreateWindowExW(WS_EX_TOOLWINDOW, window_class, tr(Msg::AppTitle), WS_POPUP, 0, 0, 0, 0,
                              nullptr, nullptr, instance, this)) return 1;
-        worker_ = std::make_unique<Worker>([this](const Report& report) noexcept {
-            try {
-                std::scoped_lock guard(mutex_);
-                inbox_.push_back(report);
-            } catch (...) {
-                PostMessageW(hwnd_, WM_CLOSE, 0, 0);
-                return;
-            }
-            PostMessageW(hwnd_, results_message, 0, 0);
+        fallback_.reset(CreateEventW(nullptr,FALSE,FALSE,nullptr));
+        if (!fallback_) return 1;
+        worker_ = std::make_unique<Worker>([this](Report report) noexcept {
+            if (inbox_.push(std::move(report)) && !PostMessageW(hwnd_,results_message,0,0))
+                SetEvent(fallback_.get());
         }, nullptr, nullptr, [this](std::uint64_t id) {
             PostMessageW(hwnd_, parsed_message, static_cast<WPARAM>(id), 0);
         });
@@ -103,12 +99,18 @@ public:
         }
 
         MSG msg{};
-        BOOL ok{};
-        while ((ok = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        // Modal loops consume the ordinary posted message. If Windows refuses
+        // it (for example a full queue), the main loop still wakes on the event.
+        HANDLE fallback=fallback_.get();
+        for (;;) {
+            const auto wait=MsgWaitForMultipleObjectsEx(1,&fallback,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            if (wait==WAIT_FAILED) return 1;
+            if (wait==WAIT_OBJECT_0) SendMessageW(hwnd_,results_message,0,0);
+            if (!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) continue;
+            if (msg.message==WM_QUIT) return failed_ ? 1 : 0;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        return ok < 0 || failed_ ? 1 : 0;
     }
 
 private:
@@ -450,9 +452,8 @@ private:
         }
     }
     void results() {
-        std::deque<Report> pending;
-        { std::scoped_lock lock(mutex_); pending.swap(inbox_); }
-        for (const auto& report : pending) {
+        while (auto next=inbox_.pop()) {
+            const auto& report=*next;
             if (report.worker_stopped) {
                 if (report.worker_failed) {
                     failed_ = true;
@@ -580,8 +581,8 @@ private:
     DiagnosticsDialog center_{history_};
     RecentConversion recent_;
     DetailsDialog details_{recent_,[this]{ return can_restore(); }};
-    std::mutex mutex_;
-    std::deque<Report> inbox_;
+    ResultInbox inbox_;
+    wil::unique_handle fallback_;
     std::unique_ptr<Worker> worker_;
 };
 } // namespace
