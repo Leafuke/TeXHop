@@ -328,4 +328,49 @@ TEST(T86) {
     }
 }
 
+TEST(T93) {
+    const auto text=resource(IDR_COMPLEX), page=resource(IDR_COMPLEX_KATEX);
+    std::size_t i=0, at=0;
+    for (int index=0; index<6; ++index) {
+        i=text.find("\\[",i);
+        CHECK(i!=View::npos);
+        const auto end=text.find("\\]",i);
+        CHECK(end!=View::npos);
+        const auto formula=std::string(text.substr(i,end+2-i));
+        i=end+2;
+        at=page.find("<math ",at);
+        CHECK(at!=View::npos);
+        const auto close=page.find("</math>",at);
+        CHECK(close!=View::npos);
+        const auto native=std::string(page.substr(at,close+7-at));
+        at=close+7;
+        std::string escaped;
+        for (char ch:formula) {
+            if (ch=='&') escaped+="&amp;";
+            else if (ch=='<') escaped+="&lt;";
+            else if (ch=='>') escaped+="&gt;";
+            else escaped+=ch;
+        }
+        const auto attr="<div data-math-source='"+escaped+"'>"+escaped+"</div>";
+        const auto expected=math(formula);
+        CHECK(converted(formula,attr)==expected);
+        const auto tree=rich(formula+" $z$",native+" $z$");
+        CHECK(tree && tree->report().preserved==1 && tree->converted()==1);
+        CHECK(tree->html().starts_with(expected));
+        const auto existing=rich(formula,native);
+        CHECK(!existing && existing.error().code==ConvertCode::AlreadyStructured);
+    }
+}
+
+TEST(T94) {
+    constexpr auto body="<li>含 🧲 <b>磁场 $B$</b>，<span data-math-source='x^2'>x²</span></li>";
+    const auto page="<ol><li>之前 $q$</li>"s+body+"<li>之后 $z$</li></ol>";
+    const auto clip=rich("2. 含 🧲 磁场 $B$，x²",page,body);
+    CHECK(clip && clip->converted()==2 && clip->html().starts_with("<ol start=\"2\">"));
+    CHECK(!clip->html().contains("之前") && !clip->html().contains("之后"));
+    CHECK(clip->html().contains("<strong>磁场 <math ") && clip->html().contains("<msup>"));
+    CHECK(!rich("x²",page,"x²"));
+    CHECK(!rich("2. 含 🧲 磁场 $B$，x³",page,body));
+}
+
 } // namespace

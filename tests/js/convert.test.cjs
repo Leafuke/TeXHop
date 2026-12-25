@@ -475,3 +475,41 @@ test("T86. Check source trees before aligning arrays, authenticate each drawing"
     }
   }
 });
+
+test("T93. Compare all six Office structures across four representations",()=>{
+  const escape = s => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+  let checked=0;
+  for (const [formula,tex] of read("tests/fixtures/complex.md").matchAll(/\\\[(.+?)\\\]/g)) {
+    const katex=ctx.katex.renderToString(tex,{displayMode:true});
+    const native=katex.match(/<math .*?<\/math>/s)[0];
+    const attr='<div data-math-source="'+escape(formula)+'">'+escape(formula)+'</div>';
+    // A single native tree requires no write. Add one new expression to
+    // exercise the preserved tree in the actual output validator.
+    assert.equal(selected(formula,native).code,"AlreadyStructured");
+    const expected=convert(formula).html;
+    for (const [markup,preserved] of [[katex,1],[native,1],[attr,0]]) {
+      const r=selected(formula+" $z$",markup+" $z$");
+      assert.equal(r.preserved,preserved,tex);
+      assert.equal(r.total,2);
+      assert.equal(r.html.slice(0,r.html.indexOf("</math>")+7),expected);
+      assert.doesNotMatch(r.html,/<svg|<annotation|class=/);
+    }
+    ++checked;
+  }
+  assert.equal(checked,6);
+});
+
+test("T94. A partial response retains context without copying surrounding formulas",()=>{
+  const item='<li>中文🧲 <b>磁场 $B$ 与 </b>'+ctx.katex.renderToString("x^2")+'</li>';
+  const full='<ol><li>上文 $m$</li>'+item+'<li>下文 $n$</li></ol>';
+  const middle=selected('2. 中文🧲 磁场 $B$ 与 x²',full,item);
+  assert.equal(middle.total,2);
+  assert.equal(middle.preserved,1);
+  assert.match(middle.html,/^<ol start="2"><li><p>中文🧲 <strong>磁场 <math /);
+  assert.doesNotMatch(middle.html,/上文|下文/);
+  assert.equal(selected("上文 $m$ 中文🧲 磁场 $B$ 与 x² 下文 $n$",full).total,4);
+  assert.equal(selected("中文🧲 磁场 $B$ 与 x²",full,item.slice(4,-25)).code,"UnsupportedRich");
+  const answer=convert("2. 中文🧲 **磁场 $B$ 与** $x^2$");
+  assert.equal(answer.total,2);
+  assert.match(answer.html,/<msup>/);
+});

@@ -470,4 +470,26 @@ TEST(T89) {
     CHECK(log.entries().empty() && !log.record(r,t+1205s));
 }
 
+TEST(T95) {
+    Pipeline p;
+    const auto md=to_utf16(resource(IDR_COMPLEX)).value();
+    for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+        for (bool html:{false,true}) {
+            p.port.replace(md);
+            if (html) p.port.at(F::Html)=encode_cf_html(resource(IDR_COMPLEX_KATEX)).value();
+            const auto before=p.port.contents;
+            const auto r=p.run(mode);
+            CHECK(r.commit.state==State::Published && r.profile && r.profile->displays==6);
+            CHECK(r.profile->structure==(html ? inspection::Structure::KaTeX : inspection::Structure::Delimiters));
+            CHECK(r.formulas+r.conversion.preserved==6 && !r.conversion.literal);
+            CHECK(p.port.at(F::Text)==unicode(md));
+            const auto packet=decode_cf_html(p.port.at(F::Html));
+            CHECK(packet && packet->fragment.contains("<maligngroup/>") &&
+                  packet->fragment.contains("<msqrt>") && packet->fragment.contains("<mover"));
+            CHECK(!packet->fragment.contains("<svg") && !packet->fragment.contains("annotation"));
+            CHECK(p.run(Mode::Restore).commit.state==State::Restored && before==p.port.contents);
+        }
+    }
+}
+
 } // namespace
