@@ -87,8 +87,6 @@ struct Fake final : ClipboardPort {
         return owner ? seq : previous;
     }
     bool own_window() noexcept override { return owner; }
-    bool personal_data{};
-    bool personal() noexcept override { return personal_data; }
     std::uintptr_t identity{123};
     std::uintptr_t owner_id() noexcept override { return identity; }
     std::wstring source{L"ChatGPT.exe"};

@@ -1,33 +1,39 @@
 #include "core/format_policy.hpp"
 #include "core/unicode.hpp"
-#include <algorithm>
+#include <windows.h>
 #include <cstring>
 
 namespace texhop {
 std::uint32_t ClipboardFormats::mask() const noexcept {
     std::uint32_t result{};
     for (bool bit:{text,html,history,cloud,excluded,dedicated_math,unsupported,chromium_token,
-                   chromium_url,ole,enterprise,legacy_text,rtf,qq,wechat,chat_metadata,embedded,
+                   chromium_url,rtf,qq,wechat,chat_metadata,embedded,
                    office,files,chat_object}) result=result*2+bit;
     return result;
 }
 
 void classify_registered(ClipboardFormats& f,std::wstring_view name) noexcept {
-    if (name==L"DataObject" || name==L"Ole Private Data") f.ole=true;
-    else if (name==L"EnterpriseDataProtectionId") f.enterprise=true;
-    else if (name==L"Rich Text Format") f.rtf=true;
-    else if (name==L"WeChat_RichEdit_Format") f.wechat=true;
-    else if (name==L"QQ_Unicode_RichEdit_Format") f.qq=true;
-    else if (name==L"x-application-mimetype-xwechat") f.chat_metadata=true;
-    else if (name==L"QQ_MultiMsg_RichEdit_Format" || name==L"QQ_RichEdit_Format") f.chat_object=true;
-    else if (name==L"OneNote 2007 Internal" || name==L"OneNote 2010 Internal" ||
-             name==L"Object Descriptor" || name==L"Link Source Descriptor" ||
-             name==L"Rich Text Format Without Objects" || name==L"RichEdit Text and Objects" ||
-             name==L"Embed Source" || name==L"Native" || name==L"OwnerLink" ||
-             name==L"Link Source" || name==L"Art::GVML ClipFormat") f.office=true;
-    else if (name==L"PNG" || name==L"JFIF" || name==L"image/png") f.embedded=true;
-    else if (name==L"FileNameW" || name==L"FileName" || name==L"FileContents" ||
-             name==L"FileGroupDescriptorW") f.files=true;
+    // Windows registers names case-insensitively. Match whole names only.
+    const auto is=[name](std::wstring_view key) {
+        const auto size=static_cast<int>(key.size());
+        return name.size()==key.size() &&
+               CompareStringOrdinal(name.data(),size,key.data(),size,TRUE)==CSTR_EQUAL;
+    };
+    // These accompanying OLE formats do not require opening or reading any data.
+    if (is(L"DataObject") || is(L"Ole Private Data") || is(L"EnterpriseDataProtectionId")) return;
+    if (is(L"Rich Text Format")) f.rtf=true;
+    else if (is(L"WeChat_RichEdit_Format")) f.wechat=true;
+    else if (is(L"QQ_Unicode_RichEdit_Format")) f.qq=true;
+    else if (is(L"x-application-mimetype-xwechat")) f.chat_metadata=true;
+    else if (is(L"QQ_MultiMsg_RichEdit_Format") || is(L"QQ_RichEdit_Format")) f.chat_object=true;
+    else if (is(L"OneNote 2007 Internal") || is(L"OneNote 2010 Internal") ||
+             is(L"Object Descriptor") || is(L"Link Source Descriptor") ||
+             is(L"Rich Text Format Without Objects") || is(L"RichEdit Text and Objects") ||
+             is(L"Embed Source") || is(L"Native") || is(L"OwnerLink") ||
+             is(L"Link Source") || is(L"Art::GVML ClipFormat")) f.office=true;
+    else if (is(L"PNG") || is(L"JFIF") || is(L"image/png")) f.embedded=true;
+    else if (is(L"FileNameW") || is(L"FileName") || is(L"FileContents") ||
+             is(L"FileGroupDescriptorW")) f.files=true;
     else f.unsupported=true;
 }
 
@@ -35,7 +41,7 @@ ClipboardError preflight(const ClipboardFormats& f,Mode) noexcept {
     using enum ClipboardError;
     if (f.excluded) return Protected;
     if (f.dedicated_math) return AlreadyStructured;
-    if (f.unsupported || (f.chat_metadata && !f.wechat && !f.qq)) return Unsupported;
+    if (f.unsupported) return Unsupported;
     if (f.files || (f.embedded && !f.text)) return Embedded;
     if (!f.text) return MissingText;
     return None;
@@ -120,7 +126,7 @@ FormatRisk assess_formats(ClipboardPort& port,const ClipboardFormats& f,std::wst
     using enum FormatRisk;
     if (f.embedded || text.find_first_of(L"\ufffc\ufffd")!=text.npos) return Object;
     if (f.office) return Office;
-    if (f.chat_object || ((f.qq || f.wechat) && text.find_first_of(L"@\u2005\u200b")!=text.npos) ||
+    if (f.chat_object || ((f.qq || f.wechat || f.chat_metadata) && text.find_first_of(L"@\u2005\u200b")!=text.npos) ||
         (f.qq && !text_copy(port,ClipboardFormat::QQ,text)) ||
         (f.wechat && !text_copy(port,ClipboardFormat::WeChat,text))) return Chat;
     return f.rtf && !plain_rtf(port,text) ? Formatting : None;

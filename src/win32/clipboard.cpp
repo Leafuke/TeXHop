@@ -2,7 +2,7 @@
 #include "core/format_policy.hpp"
 
 #include <bcrypt.h>
-#include <ole2.h>
+#include <ole2.h> // Required by wil::unique_hglobal_locked.
 #include <wil/resource.h>
 
 #include <cstring>
@@ -12,7 +12,8 @@ namespace texhop {
 bool classify_standard(ClipboardFormats& f,UINT id) noexcept {
     switch (id) {
     case CF_UNICODETEXT: f.text=true; break;
-    case CF_TEXT: case CF_OEMTEXT: case CF_LOCALE: f.legacy_text=true; break;
+    // Synthesized text aliases may come before or after Unicode.
+    case CF_TEXT: case CF_OEMTEXT: case CF_LOCALE: break;
     case CF_HDROP: f.files=true; break;
     case CF_DIB: case CF_DIBV5: case CF_BITMAP: case CF_PALETTE:
     case CF_METAFILEPICT: case CF_ENHMETAFILE: f.embedded=true; break;
@@ -72,22 +73,6 @@ public:
     bool own_window() noexcept override { return GetClipboardOwner() == window_; }
     std::uintptr_t owner_id() noexcept override {
         return reinterpret_cast<std::uintptr_t>(GetClipboardOwner());
-    }
-    bool personal() noexcept override {
-        // OLE must open the clipboard itself. The caller rechecks version,
-        // owner and complete format policy after we reacquire it.
-        if (!close()) return false;
-        bool ok=false;
-        if (SUCCEEDED(OleInitialize(nullptr))) {
-            IDataObject* data{};
-            PWSTR enterprise{},source{},target{},description{};
-            auto hr=OleGetClipboardWithEnterpriseInfo(&data,&enterprise,&source,&target,&description);
-            ok=hr==S_OK && data && enterprise && !*enterprise;
-            if (data) data->Release();
-            for (auto value:{enterprise,source,target,description}) CoTaskMemFree(value);
-            OleUninitialize();
-        }
-        return open()==ClipboardError::None && ok;
     }
     std::wstring source_name() override {
         const auto owner = GetClipboardOwner();

@@ -668,16 +668,20 @@ TEST(T99) {
 TEST(T110) {
     Rig r;
     auto& f=r.port.extra;
-    f.legacy_text=true;
     for (auto name:{L"DataObject", L"Ole Private Data", L"EnterpriseDataProtectionId"})
         classify_registered(f,name);
-    CHECK(f.ole && f.enterprise && !f.unsupported);
+    CHECK(f==ClipboardFormats{});
+    f.excluded=true;
     r.rejected(Error::Protected);
-    CHECK(!r.port.body_reads);
-    r.port.personal_data=true;
-    CHECK(r.read());
-    classify_registered(f,L"Unknown private content");
+    f.excluded=false;
+    for (auto flag:{F::History,F::Cloud}) {
+        r.port.at(flag)=Bytes(4);
+        r.rejected(Error::Protected);
+        r.port.at(flag).clear();
+    }
+    classify_registered(f,L"EnterpriseDataProtectionId.Extra");
     r.rejected(Error::Unsupported);
+    CHECK(!r.port.body_reads && !r.port.empties);
 }
 TEST(T111) {
     Rig r;
@@ -732,18 +736,18 @@ TEST(T129) {
 }
 TEST(T130) {
     Rig r;
-    r.port.extra.chat_metadata=true;
-    r.rejected(Error::Unsupported);
+    classify_registered(r.port.extra,L"x-application-mimetype-xwechat");
+    r.port.at(F::Text).clear();
+    r.rejected(Error::MissingText);
     CHECK(!r.port.body_reads);
     r.port.extra={.embedded=true};
-    r.port.at(F::Text).clear();
     r.rejected(Error::Embedded);
     CHECK(!r.port.body_reads);
 }
 
 TEST(T131) {
     std::array<UINT,4> ids{CF_TEXT,CF_OEMTEXT,CF_UNICODETEXT,CF_LOCALE};
-    const ClipboardFormats expected{.text=true,.legacy_text=true};
+    const ClipboardFormats expected{.text=true};
     int count=0;
     do {
         ClipboardFormats f;
@@ -759,15 +763,14 @@ TEST(T131) {
     classify_registered(notepad,L"EnterpriseDataProtectionId");
     classify_registered(notepad,L"Ole Private Data");
     CHECK(classify_standard(notepad,CF_LOCALE) && classify_standard(notepad,CF_OEMTEXT));
+    CHECK(notepad==expected);
     Rig r;
     r.port.extra=notepad;
     r.request.mode=Mode::Auto;
     r.port.source=L"Notepad.exe";
-    r.rejected(Error::Protected);
-    CHECK(!r.port.body_reads);
-    r.port.personal_data=true;
     auto data=r.read();
     CHECK(data && !data->needs_confirmation() && data->format_mask==notepad.mask());
+    CHECK(r.port.opens==1 && r.port.closes==1 && r.port.reads==1 && r.port.body_reads==1);
 }
 TEST(T132) {
     Rig r;

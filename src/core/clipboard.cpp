@@ -94,12 +94,6 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         }
     }
 
-    if (formats->enterprise) {
-        const auto seq=port.sequence();
-        if (!port.personal()) return std::unexpected(Protected);
-        if (!seq || seq!=port.sequence() || owner!=port.owner_id()) return std::unexpected(Stale);
-        if (auto why=recheck(port,*formats,request.mode); why!=None) return std::unexpected(why);
-    }
     if (auto reason=status(request);reason!=None) return std::unexpected(reason);
     Snapshot snapshot;
     snapshot.owner=owner;

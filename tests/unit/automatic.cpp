@@ -2,6 +2,8 @@
 #include "app/diagnostics.hpp"
 #include "app/result.hpp"
 #include "app/feedback.hpp"
+#include "core/format_policy.hpp"
+#include "win32/clipboard.hpp"
 #include "fake_port.hpp"
 #include <condition_variable>
 #include <deque>
@@ -554,6 +556,13 @@ TEST(T104) {
 TEST(T108) {
     Pipeline p;
     p.port.source=L"Notepad.exe";
+    classify_registered(p.port.extra,L"DataObject");
+    CHECK(classify_standard(p.port.extra,CF_TEXT));
+    CHECK(classify_standard(p.port.extra,CF_UNICODETEXT));
+    classify_registered(p.port.extra,L"EnterpriseDataProtectionId");
+    classify_registered(p.port.extra,L"Ole Private Data");
+    CHECK(classify_standard(p.port.extra,CF_LOCALE));
+    CHECK(classify_standard(p.port.extra,CF_OEMTEXT));
     p.port.replace(LR"(利用 \[ \int_0^{2\pi}\cos^2\theta\,\mathrm d\theta =\int_0^{2\pi}\sin^2\theta\,\mathrm d\theta =\pi, \] 得到)");
     auto original=p.port.at(F::Text);
     const auto r=p.run();
@@ -561,6 +570,47 @@ TEST(T108) {
     const auto html=decode_cf_html(p.port.at(F::Html)).value().fragment;
     CHECK(html.contains("∫") && html.find("∫")!=html.rfind("∫") && html.contains("π"));
     CHECK(original==p.port.at(F::Text));
+    CHECK(p.port.reads==1 && p.port.opens==2 && p.port.empties==1);
+}
+
+TEST(T108_Metadata) {
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        for (auto name:{L"EnterpriseDataProtectionId",L"X-Application-MimeType-XWeChat",
+                        L"x-application-mimetype-xwechat",L"ole private data",L"DATAOBJECT"}) {
+            Pipeline p;
+            classify_registered(p.port.extra,name);
+            p.port.replace(L"文字 \\[x^2\\]");
+            const auto result=p.run(mode);
+            CHECK(result.commit.state==State::Published && result.formulas==1);
+            CHECK(p.port.reads==1 && p.port.empties==1);
+        }
+    }
+}
+
+TEST(T108_Chat) {
+    Pipeline p;
+    p.port.source=L"Weixin.exe";
+    classify_registered(p.port.extra,L"x-application-mimetype-xwechat");
+    p.port.replace(L"普通文字 $x$");
+    CHECK(p.run().commit.state==State::Published);
+    p.port.replace(L"@同学\u2005 $x$");
+    CHECK(p.run().commit.error==Error::NeedsConfirmation);
+    CHECK(p.port.empties==1);
+}
+
+TEST(T108_Multiline) {
+    Pipeline p;
+    p.port.source=L"Notepad.exe";
+    classify_registered(p.port.extra,L"dataobject");
+    classify_registered(p.port.extra,L"OLE PRIVATE DATA");
+    classify_registered(p.port.extra,L"enterprisedataprotectionid");
+    p.port.replace(L"利用\r\n\\[ x=1 \\]\r\n得到\r\n\r\n利用\r\n\\[ x=1 \\]\r\n"
+                   L"得到\r\n\\[ y=2 \\]\r\n因此\r\n\\[ \\boxed{x+y=3} \\]\r\n");
+    const auto original=p.port.at(F::Text);
+    const auto r=p.run();
+    CHECK(r.commit.state==State::Published && r.formulas==4);
+    CHECK(decode_cf_html(p.port.at(F::Html)).value().fragment.contains("<menclose"));
+    CHECK(p.port.at(F::Text)==original);
 }
 
 TEST(T109) {
