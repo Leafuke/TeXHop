@@ -513,3 +513,33 @@ test("T94. A partial response retains context without copying surrounding formul
   assert.equal(answer.total,2);
   assert.match(answer.html,/<msup>/);
 });
+
+test("T96. Recognize marked TeX fields and dual output inside a source wrapper",()=>{
+  for (const field of ["data-latex","data-tex"]) {
+    const tag='<span role="math" '+field+'="x^2">x²</span>';
+    assert.match(selected("x²",tag).html,/<msup>/);
+    assert.equal(selected("x²",tag.replace('role="math"','')).code,"NoMath");
+    assert.equal(selected("x²",tag.replace("x^2","x^3")).conflict,"Exponent");
+    assert.equal(selected("x²",tag.replace("<span",'<span data-math-source="x^3"')).code,"SourceMismatch");
+    assert.equal(selected("x²",tag,"x²").code,"UnsupportedRich");
+  }
+  const inline=ctx.katex.renderToString("x^2");
+  for (const text of ["x²","x^2","x2x^2x2"]) {
+    const r=selected(text+" "+text,inline+" "+inline);
+    assert.equal(r.preserved,2);
+    assert.equal(r.html.match(/<msup>/g).length,2);
+  }
+  assert.equal(selected("x2x^3x2",inline).code,"SourceMismatch");
+  assert.equal(selected("x2x^2x2",inline.replace(">2</mn>",">3</mn>")).code,"SourceMismatch");
+  for(const displayMode of [false,true]) {
+    const tex="\\sqrt{x}";
+    const html=ctx.katex.renderToString(tex,{displayMode});
+    const text=displayMode?"\\["+tex+"\\]":"\\("+tex+"\\)";
+    const wrapped='<span data-math-source="'+tex+'">'+html+'</span>';
+    assert.match(selected(text,wrapped).html,/<msqrt>/);
+    assert.equal(selected(text,wrapped.replace("sqrt{x}","sqrt{y}")).code,"SourceMismatch");
+    assert.equal(selected(text,wrapped.replace("<svg","<svg onclick='bad'")).html,undefined);
+    assert.equal(selected(text,wrapped.replace('class="katex-mathml"','class="other"')).html,undefined);
+    assert.equal(selected(text,wrapped.replace('><span','>extra<span')).html,undefined);
+  }
+});

@@ -72,6 +72,7 @@ function Test-Alignment($doc) {
     } finally { $zip.Dispose() }
 }
 function Test-RichContent($doc,[string]$fixture,[string]$stage) {
+    $complex=$fixture -in 'complex','complex-rich'
     $report=[ordered]@{Sample=$fixture;Stage=$stage;Equations=$doc.OMaths.Count;Images=$doc.Shapes.Count+$doc.InlineShapes.Count}
     if ($fixture -in 'lecture','lecture-text','reference') {
         $intro=Find-TextRange $doc '因此，'
@@ -83,7 +84,7 @@ function Test-RichContent($doc,[string]$fixture,[string]$stage) {
         $report.IntroList=$intro.ListFormat.ListType
         $report.Bullet=(Find-TextRange $doc '与曲面边界连环').ListFormat.ListType
     }
-    if ($fixture -eq 'complex') {
+    if ($complex) {
         [xml]$xml=$doc.Content.WordOpenXML
         $ns=[Xml.XmlNamespaceManager]::new($xml.NameTable)
         $ns.AddNamespace('m','http://schemas.openxmlformats.org/officeDocument/2006/math')
@@ -94,31 +95,41 @@ function Test-RichContent($doc,[string]$fixture,[string]$stage) {
             $report.CasesRows=@($equations[2].SelectNodes('.//m:eqArr/m:e',$ns) | ForEach-Object { $_.InnerText })
             $report.LeftBrace=$equations[2].SelectNodes('.//m:dPr/m:begChr[@m:val="{"]',$ns).Count
             $report.NoRightBrace=$equations[2].SelectNodes('.//m:dPr/m:endChr[@m:val=""]',$ns).Count
+            $report.Integral=$equations[3].InnerText
+            $report.Scripts=$equations[3].SelectNodes('.//m:sSubSup|.//m:nary',$ns).Count
+            $report.Vector=$equations[3].SelectNodes('.//m:acc',$ns).Count
+            $report.RootFraction=$equations[4].SelectNodes('.//m:rad//m:f',$ns).Count
             $report.NestedMatrices=$equations[5].SelectNodes('.//m:m',$ns).Count
         }
     }
-    if ($fixture -eq 'complex' -and $doc.OMaths.Count -eq 6) {
+    if ($complex -and $doc.OMaths.Count -eq 6) {
         Test-Alignment $doc
     }
     $report | ConvertTo-Json -Compress -Depth 4
     if ($fixture -eq 'lecture' -and ($report.Equations -ne 3 -or $report.IntroBold -ne 0 -or
         $report.BeforeL -ne -1 -or $report.AfterL -ne -1 -or $report.EndBold -ne -1 -or
         $report.IntroList -ne 0 -or $report.Bullet -eq 0 -or $report.Heading -ne 3)) { throw 'Lecture structure mismatch' }
-    if ($fixture -eq 'complex' -and ($report.Equations -ne 6 -or $report.AlignedRows.Count -ne 3 -or
+    if ($complex -and ($report.Equations -ne 6 -or $report.Images -ne 0 -or
+        ($report.AlignedRows -join ',') -cne 'long&=a2,&=b,z&=x+1' -or
+        ($report.CasesRows -join ',') -cne 'x2&x>0,0&x=0,-x&否则' -or $report.Integral -cne '01F⋅dS' -or
+        !$report.RootFraction -or !$report.Scripts -or !$report.Vector -or
         ($report.Matrix -join ',') -ne '1,,3,,5,6,7,8,' -or $report.CasesRows.Count -ne 3 -or
         !$report.LeftBrace -or !$report.NoRightBrace -or !$report.NestedMatrices)) { throw 'Complex structure mismatch' }
-    if ($fixture -in 'lecture','complex') {
-        $which = if ($fixture -eq 'lecture') {2} else {1}
-        $eq=$doc.OMaths.Item($which)
-        $before=$eq.Range.Text
-        $point=$eq.Range.Start+1
-        $doc.Range($point,$point).InsertBefore('2')
-        if ($fixture -eq 'complex') {Test-Alignment $doc}
-        if ($eq.Range.Text -eq $before -or !$doc.Undo(1) -or $doc.OMaths.Item($which).Range.Text -ne $before) {
-            throw 'Editing or undo failed'
+    if ($complex -or $fixture -eq 'lecture') {
+        $indices = if ($complex) {1..6} else {2}
+        foreach ($which in $indices) {
+            $eq=$doc.OMaths.Item($which)
+            $before=$eq.Range.Text
+            $point=$eq.Range.Start+1
+            $doc.Range($point,$point).InsertBefore('2')
+            if ($complex -and $which -eq 1) {Test-Alignment $doc}
+            if ($doc.OMaths.Item($which).Range.Text -eq $before -or !$doc.Undo(1) -or
+                $doc.OMaths.Item($which).Range.Text -ne $before) {
+                throw "Editing or undo failed at equation $which"
+            }
         }
-        'Edited and undone.'
-        if ($fixture -eq 'complex') {
+        "Edited and undone at equations $indices."
+        if ($complex) {
             $matrix=$doc.OMaths.Item(2).Functions.Item(1).Delim.E.Item(1).Functions.Item(1).Mat
             $empty=$matrix.Cell(1,2).Range
             $beforeCell=$empty.Text
@@ -139,7 +150,7 @@ try {
     $w.DisplayAlerts=0
     $w.AutomationSecurity=3
     "Word $($w.Version) build $($w.Build)"
-    $samples = if ($Live) { 'reference','lecture','complex' } else { 'lecture-text','lecture','complex','mixed' }
+    $samples = if ($Live) { 'reference','lecture','complex','complex-rich' } else { 'lecture-text','lecture','complex','complex-rich','mixed' }
     foreach($name in $samples) {
         if ($Live) {
             $d=$w.Documents.Add()
@@ -151,7 +162,7 @@ try {
             $d=$w.Documents.Open($html,$false,$false,$false)
         }
         Test-RichContent $d $name $(if($Live){'Paste'}else{'HTML'})
-        if ($name -in 'lecture','complex') {
+        if ($name -in 'lecture','complex','complex-rich') {
             $docx=Join-Path $folder "$name.docx"
             $d.SaveAs2($docx,16,$false,'',$false)
             $d.Close(0)

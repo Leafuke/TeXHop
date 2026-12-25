@@ -153,19 +153,20 @@ struct Probe {
     }
     // Keep a single verified fixture available for an explicit, time-bounded
     // Office paste. A caller signals the process-specific event after paste.
-    void office(bool reference, bool complex) {
+    void office(bool reference, bool complex, bool paired) {
         const auto raw = resource(complex ? IDR_COMPLEX : IDR_LECTURE_TEXT);
         const auto content = to_utf16(raw).value();
-        const auto data = resource(IDR_LECTURE_HTML);
+        const auto data = resource(paired ? IDR_COMPLEX_KATEX : IDR_LECTURE_HTML);
         const auto source = encode_cf_html(data).value();
         const DecodedHtml decoded{data,data,data};
-        const auto converted = Converter{}.convert(raw, {}, {}, {}, complex ? nullptr : &decoded);
-        CHECK(converted && converted->converted() == (complex ? 6u : 3u));
+        const auto converted = Converter{}.convert(raw, {}, {}, {}, complex && !paired ? nullptr : &decoded);
+        CHECK(converted && converted->converted()+converted->report().preserved == (complex ? 6u : 3u));
+        if (paired) CHECK(converted->report().preserved==6 && !converted->converted());
         const auto expected = encode_cf_html(converted->html()).value();
         const auto name = L"Local\\TeXHop.QA.Done." + std::to_wstring(GetCurrentProcessId());
         wil::unique_handle done(CreateEventW(nullptr, TRUE, FALSE, name.c_str()));
         CHECK(done && GetLastError()!=ERROR_ALREADY_EXISTS);
-        write(content, complex ? nullptr : &source);
+        write(content, complex && !paired ? nullptr : &source);
         if (!reference) {
             const auto r = task(Mode::Auto);
             CHECK(r.commit.state == CommitState::Published);
@@ -258,7 +259,7 @@ int main(int argc, char** argv) try {
     if ((argc != 2 && argc != 3) || std::string_view(argv[1]) != "--qa-marker") return 2;
     const std::string_view action = argc == 3 ? argv[2] : "";
     if (action != "" && action != "--paced" && action != "--rich" && action != "--rich-paced" &&
-        action != "--lecture" && action != "--complex" && action != "--reference") return 2;
+        action != "--lecture" && action != "--complex" && action != "--complex-rich" && action != "--reference") return 2;
     wil::unique_hwnd window(CreateWindowExW(0, L"STATIC", L"TeXHop QA", 0, 0, 0, 0, 0,
         HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr));
     CHECK(window && AddClipboardFormatListener(window.get()));
@@ -269,8 +270,8 @@ int main(int argc, char** argv) try {
         return 3;
     }
     try {
-        if (action == "--lecture" || action == "--complex" || action == "--reference")
-            probe.office(action == "--reference", action == "--complex");
+        if (action == "--lecture" || action == "--complex" || action == "--complex-rich" || action == "--reference")
+            probe.office(action == "--reference", action.starts_with("--complex"), action=="--complex-rich");
         else probe.run(action == "--paced" || action == "--rich-paced", action.starts_with("--rich"));
     }
     catch (...) {

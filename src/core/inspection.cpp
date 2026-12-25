@@ -78,7 +78,7 @@ Profile profile(const SelectionInput& input, const Conversion& result) noexcept 
         s.layout=layout(part);
         s.route=InputPath::Rich;
         const bool math=part.contains("<math");
-        const bool attr=part.contains("data-math-source");
+        const bool attr=has_math_attribute(part);
         if (math && part.contains("katex-html")) s.structure=Structure::KaTeX;
         else if (math && attr) s.structure=Structure::Mixed;
         else if (math) s.structure=Structure::MathML;

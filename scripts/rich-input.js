@@ -13,6 +13,10 @@
   const attr = (node, name) => node.attrs?.find(a => a.name === name && !a.namespace)?.value;
   const has = (node, name) => attr(node, name) !== undefined;
   const classes = (node, name) => (attr(node, "class") || "").split(/\s+/).includes(name);
+  // An arbitrary data-tex field on a code editor or preview is not evidence
+  // that the surrounding text is an equation. Require an explicit math role.
+  const markedSource = n => has(n,"data-math-source") ||
+    (attr(n,"role")==="math" && (has(n,"data-latex") || has(n,"data-tex")));
   const children = node => (node.childNodes || []).filter(c => c.tagName ||
       (c.nodeName === "#text" && c.value.trim()));
   const folded = s => s.replace(/[\s\u200b\ufeff]+/g, "");
@@ -324,7 +328,7 @@
   };
 
   function atom(el, doc, getText) {
-    let explicit = attr(el, "data-math-source");
+    let explicit;
     let display;
     const field = attr(el,"data-math-display");
     if (field !== undefined) {
@@ -336,22 +340,28 @@
       if (display === false) mismatch();
       display = true;
     }
-    let native, annotation, visual, drawings;
+    let native, annotation, visual, drawings, treeNode, visualNode;
     function inspect(n) {
       if (n !== el && (n.tagName === "pre" || n.tagName === "code" || structural.has(n.tagName))) fail();
-      const source = attr(n,"data-math-source");
-      if (source !== undefined) {
-        if (explicit !== undefined && unpack(source).tex !== unpack(explicit).tex) mismatch();
+      if (markedSource(n)) for (const key of ["data-math-source","data-latex","data-tex"]) {
+        const source=attr(n,key);
+        if (source===undefined) continue;
+        const candidate=unpack(source);
+        if (explicit!==undefined && candidate.tex!==unpack(explicit).tex) mismatch();
+        if (candidate.display!==undefined && display!==undefined && candidate.display!==display) mismatch();
+        display??=candidate.display;
         explicit = source;
       }
       if (n.tagName === "math") {
         if (native) mismatch();
+        treeNode=n;
         const result = nativeTree(n, doc.escape, display);
         native = result.native;
         display = result.display;
         annotation = result.source;
       } else if (classes(n,"katex-html") && attr(n,"aria-hidden") === "true") {
         if (visual !== undefined) mismatch();
+        visualNode=n;
         ({text:visual,drawings}=visualData(n));
       } else {
         if (blocked.has(n.tagName) || ["script","style","template"].includes(n.tagName)) fail();
@@ -363,8 +373,19 @@
     const visible = visual ?? getText(el);
     const literal = explicit ?? annotation;
     const source = literal === undefined ? null : unpack(literal);
-    if (drawings && (!native || !annotation || !source ||
-        !(classes(el,"katex") || classes(el,"katex-display")))) fail();
+    // Some sources wrap the complete KaTeX output in their own source
+    // attribute. Verify the siblings, not the class of the outer wrapper.
+    const pair=visualNode?.parentNode;
+    const paired=!!(pair && treeNode && classes(pair,"katex") &&
+        classes(treeNode.parentNode,"katex-mathml") && treeNode.parentNode.parentNode===pair &&
+        children(pair).length===2 && children(pair)[0]===treeNode.parentNode &&
+        children(treeNode.parentNode).length===1);
+    if (drawings && (!paired || !annotation || !source)) fail();
+    if (paired) {
+      for (let n=pair;n!==el;n=n.parentNode) {
+        if (!n.parentNode || children(n.parentNode).length!==1) fail();
+      }
+    }
     if (literal !== undefined && bytes(literal) > doc.options.maxFormulaBytes + 4) limit();
     if (source && bytes(source.tex) > doc.options.maxFormulaBytes) limit();
     if (source && (!source.tex || !noControl(source.tex))) fail();
@@ -394,20 +415,12 @@
     }
     const shape = !native && visual===undefined ? styled(el) : visualShape(visible);
     if (native || scripted || (visible.trim() && !printed.wrapped && normalize(visible)!==content)) {
-      evidence={source:!!source,dual:visual!==undefined,flat:native ? getTextInsideMath(el) : "",
-                visible:shape, scripted,drawings};
+      evidence={source:!!source,dual:visual!==undefined,flat:native ? getText(treeNode) : "",
+                visible:shape, scripted,drawings, annotation:paired ? annotation : undefined};
     }
     return { content, native, display, visible, evidence, defaultDisplay:el.tagName === "div",
              literal:printed.wrapped ? visible : literal };
 
-    function getTextInsideMath(n) {
-      if (n.tagName === "math") return getText(n);
-      for (const child of n.childNodes || []) {
-        const s = getTextInsideMath(child);
-        if (s) return s;
-      }
-      return "";
-    }
   }
 
   // Cross-check the selection in document order. Do not search for a
@@ -463,6 +476,14 @@
         if (projection) variants.push(projection.replaceAll("-","−"),projection);
       }
       if (t.visible && !unpack(t.visible).wrapped) variants.push(t.visible);
+      // Accept the exact source or the full dual textContent only for
+      // siblings at this location. Never collapse separate occurrences.
+      if (t.evidence?.annotation) {
+        const {flat,annotation}=t.evidence;
+        variants.push(annotation);
+        if (flat && t.visible && folded(flat)!==folded(annotation))
+          variants.push(flat+annotation+t.visible);
+      }
       if (!t.native && t.visible && !unpack(t.visible).wrapped) variants.push(t.content);
       variants.sort((a,b) => folded(b).length - folded(a).length);
       for (const value of variants) {
@@ -512,7 +533,7 @@
       for (const c of n.childNodes || []) todo.push([c,depth+1]);
       const loc = n.sourceCodeLocation;
       if (!loc) continue;
-      if ((n.tagName === "math" || has(n,"data-math-source") || classes(n,"katex") ||
+      if ((n.tagName === "math" || markedSource(n) || classes(n,"katex") ||
            classes(n,"katex-display")) && loc.startOffset < end && loc.endOffset > begin &&
           (loc.startOffset < begin || loc.endOffset > end)) fail();
       for (const tag of [loc.startTag, loc.endTag]) {
@@ -663,7 +684,7 @@
       if (has(n,"hidden") || css.display === "none" || css.visibility === "hidden" ||
           attr(n,"aria-hidden") === "true") { flush(); return; }
       if (blocked.has(tag) || tag.includes(":")) fail();
-      if (!s.code && (tag === "math" || has(n,"data-math-source") ||
+      if (!s.code && (tag === "math" || markedSource(n) ||
           classes(n,"katex") || classes(n,"katex-display"))) {
         flush();
         if (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end || loc.startOffset < last)

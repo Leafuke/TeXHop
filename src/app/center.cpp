@@ -73,7 +73,7 @@ std::wstring technical(const Event& e) {
         to_utf16(diagnostics::reason(e.clipboard)).value(),
         issue ? to_utf16(inspection::label(*issue)).value() : L"—");
     if (const auto& p=e.profile) {
-        constexpr const wchar_t* structures[]{L"TeX",L"data-math-source",L"MathML",L"KaTeX",L"MathML + TeX"};
+        constexpr const wchar_t* structures[]{L"TeX",L"HTML + TeX",L"MathML",L"KaTeX",L"MathML + TeX"};
         const auto route=p->route==InputPath::Rich ? tr(Msg::Rich) :
             p->route==InputPath::Reflow ? tr(Msg::SimplePath) : L"Markdown";
         line+=L"\r\n"+message_text(Msg::TechRoute,p->html?L"Unicode + HTML":L"Unicode",

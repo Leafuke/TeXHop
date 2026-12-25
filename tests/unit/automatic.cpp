@@ -492,4 +492,30 @@ TEST(T95) {
     }
 }
 
+TEST(T96) {
+    Pipeline p;
+    for (auto mode : {Mode::Manual,Mode::Auto,Mode::Once}) {
+        for (const auto* field : {"data-latex","data-tex","DATA-TEX"}) {
+            const auto lead=std::string("<span role='math' ")+field;
+            p.port.replace(L"磁场 x²");
+            p.port.at(F::Html)=encode_cf_html("磁场 "+lead+" = 'x^2'>x²</span>").value();
+            const auto original=p.port.contents;
+            auto r=p.run(mode);
+            CHECK(r.commit.state==State::Published && r.formulas==1);
+            CHECK(r.profile && r.profile->structure==inspection::Structure::Attribute);
+            CHECK(decode_cf_html(p.port.at(F::Html))->fragment.contains("<msup>"));
+            CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==original);
+            const auto empties=p.port.empties;
+            p.port.replace(L"x²");
+            p.port.at(F::Html)=encode_cf_html(lead+"='x^3'>x²</span>").value();
+            const auto bad=p.run(mode);
+            CHECK(bad.conversion_error && bad.conversion_error->conflict==Conflict::Exponent);
+            CHECK(p.port.empties==empties);
+        }
+    }
+    p.port.replace(L"x²");
+    p.port.at(F::Html)=encode_cf_html("<span data-latex='x^2'>x²</span>").value();
+    CHECK(p.run().commit.state==State::Unchanged);
+}
+
 } // namespace

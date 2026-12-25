@@ -181,6 +181,19 @@ std::expected<DecodedHtml, CodecError> decode_cf_html(std::span<const std::byte>
     return DecodedHtml{raw.substr(hs, he - hs), raw.substr(fs, fe - fs), raw.substr(ss, se - ss)};
 }
 
+bool has_math_attribute(std::string_view html) noexcept {
+    constexpr View names[]{"data-math-source","data-latex","data-tex"};
+    for (auto at=html.find_first_of("dD");at!=html.npos;at=html.find_first_of("dD",at+1)) {
+        const auto rest=html.substr(at);
+        for (auto name:names) {
+            if (rest.size()>name.size() &&
+                View("= \t\r\n\f").contains(rest[name.size()]) &&
+                equal_ascii(rest.substr(0,name.size()),name)) return true;
+        }
+    }
+    return false;
+}
+
 MathPresence selected_math(const DecodedHtml& html) noexcept {
     constexpr auto uncertain = MathPresence::Uncertain;
     const View text = html.context;

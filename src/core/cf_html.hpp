@@ -27,6 +27,8 @@ enum class MathPresence { None, Present, Uncertain };
 [[nodiscard]] EncodedHtml encode_cf_html(std::string_view fragment);
 [[nodiscard]] std::expected<DecodedHtml, CodecError>
 decode_cf_html(std::span<const std::byte> bytes) noexcept;
+// A cheap hint only. Rich parsing confirms the element and any required math role.
+[[nodiscard]] bool has_math_attribute(std::string_view html) noexcept;
 [[nodiscard]] MathPresence selected_math(const DecodedHtml& html) noexcept;
 
 } // namespace texhop

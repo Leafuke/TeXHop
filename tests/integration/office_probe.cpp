@@ -61,6 +61,7 @@ int main(int argc, char** argv) try {
         {"lecture", texhop::resource(IDR_LECTURE_TEXT), 3, texhop::resource(IDR_LECTURE_HTML)},
         {"lecture-text", texhop::resource(IDR_LECTURE_TEXT), 3},
         {"complex", texhop::resource(IDR_COMPLEX), 6},
+        {"complex-rich", texhop::resource(IDR_COMPLEX), 6, texhop::resource(IDR_COMPLEX_KATEX)},
         {"mixed", "x 与 y，错误 \\(\\bad\\)。", 2,
             R"(<p><math><mi>x</mi></math> 与 <span data-math-source="y">y</span>，错误 \(\bad\)。</p>)"},
         {"single", R"(\[\frac{1}{2d}\])", 1},
@@ -82,6 +83,6 @@ int main(int argc, char** argv) try {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, true);
     }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--publish base|lecture|lecture-text|complex|mixed|single|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--publish base|lecture|lecture-text|complex|complex-rich|mixed|single|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

@@ -35,14 +35,6 @@ ClipboardError preflight(const ClipboardFormats& formats, Mode) noexcept {
     return None;
 }
 
-// The cheap hint must also accept mixed-case HTML attribute names.
-bool has_math_attribute(std::string_view html) noexcept {
-    constexpr std::string_view name = "data-math-source";
-    return std::ranges::search(html, name, [](unsigned char a, unsigned char b) {
-        return (a >= 'A' && a <= 'Z' ? a + ('a'-'A') : a) == b;
-    }).begin() != html.end();
-}
-
 ClipboardError inspect(const Snapshot& snapshot) noexcept {
     if (snapshot.has_html()) {
         auto html = decode_cf_html(snapshot.html_backup);
