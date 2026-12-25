@@ -296,7 +296,8 @@ Capture Clipboard::read(const Request& request) noexcept {
 }
 
 CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
-                               std::string_view html, const std::function<bool()>& enter_commit) noexcept {
+                               std::string_view html, const std::function<bool()>& enter_commit,
+                               const std::function<bool()>& retry_busy) noexcept {
     CommitResult result{request.job_id};
     if (!snapshot.snapshot_seq || request.job_id != snapshot.job_id ||
         request.request_seq != snapshot.request_seq) {
@@ -313,7 +314,15 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
     }
     result.preparation = std::chrono::steady_clock::now() - preparing;
     if (result.error != None || (result.error = status(request)) != None) return result;
-    if ((result.error = port_->open()) != None) return result;
+    // All blocks are still ours on Busy. Reuse them only for this snapshot,
+    // never after a successful open, close failure or partial publication.
+    while ((result.error = port_->open()) != None) {
+        if (result.error != Busy || !retry_busy) return result;
+        try {
+            if (!retry_busy()) return result;
+        } catch (...) { result.error = Cancelled; return result; }
+        if ((result.error = status(request)) != None) return result;
+    }
     if (port_->sequence() != snapshot.snapshot_seq) result.error = Stale;
     else if ((result.error = status(request)) == None) {
         try {

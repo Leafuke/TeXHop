@@ -636,4 +636,29 @@ TEST(T29_RetryRestored) {
     rig.port.audit();
 }
 
+TEST(T99) {
+    for (int scenario=0;scenario<4;++scenario) {
+        Rig rig;
+        auto& p=rig.port;
+        const auto old=rig.read().value();
+        p.busy={2,3};
+        int retries{};
+        const auto r=rig.service.commit(rig.request,old,fragment,[&]{ ++rig.entered; return true; },[&]{
+            if (++retries==2) {
+                if (scenario==1) p.replace(L"new");
+                if (scenario==2) rig.stop.request_stop();
+                if (scenario==3) return false;
+            }
+            return true;
+        });
+        CHECK(retries==2 && p.allocations==4 && rig.entered==(scenario==0));
+        CHECK(p.empties==(scenario==0));
+        if (scenario==0) CHECK(r.state==State::Published && p.transferred==3);
+        if (scenario==1) CHECK(r.error==Error::Stale && p.at(F::Text)==unicode(L"new"));
+        if (scenario==2) CHECK(r.error==Error::Cancelled);
+        if (scenario==3) CHECK(r.error==Error::Busy);
+        p.audit();
+    }
+}
+
 } // namespace

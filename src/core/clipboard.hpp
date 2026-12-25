@@ -72,8 +72,8 @@ struct CommitResult {
 class ClipboardPort;
 using SessionId = std::array<std::byte, 16>;
 
-// Bound to a single worker. Each read/commit opens at most once. On Busy, retry
-// the same request after a bounded timer delay. No session spans a retry.
+// Bound to a single worker. Retry only failed opens. No open session or
+// transferred block may cross a retry boundary.
 class Clipboard {
 public:
     explicit Clipboard(std::unique_ptr<ClipboardPort> port,
@@ -89,7 +89,8 @@ public:
     // committing. No cancellation is observed beyond this boundary.
     [[nodiscard]] CommitResult commit(const Request& request, const Snapshot& snapshot,
                                       std::string_view html,
-                                      const std::function<bool()>& enter_commit) noexcept;
+                                      const std::function<bool()>& enter_commit,
+                                      const std::function<bool()>& retry_busy = {}) noexcept;
 
     [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
         const std::function<bool()>& enter_commit) noexcept;

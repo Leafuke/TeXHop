@@ -229,17 +229,13 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     report.rendered=true;
     report.formulas = fragment->converted();
     report.conversion = fragment->report();
-    const auto commit = [&] {
-        return clipboard.commit(request, *snapshot, fragment->html(), enter);
-    };
     report.publish_attempted=true;
-    report.commit = commit();
-    for (const auto delay : delays) {
-        if (report.commit.error != ClipboardError::Busy || report.commit.close_failed) break;
-        wait_for_work(wake_.get(), delay);
-        ++report.publish_retries;
-        report.commit = commit();
-    }
+    const auto retry = [&] {
+        if (report.publish_retries == delays.size()) return false;
+        wait_for_work(wake_.get(),delays[report.publish_retries++]);
+        return true;
+    };
+    report.commit = clipboard.commit(request,*snapshot,fragment->html(),enter,retry);
     report.publish_time = Clock::now() - converted;
     if (report.commit.state == CommitState::Published) {
         backup_.emplace(std::move(*snapshot));
