@@ -18,7 +18,7 @@
 
 CPU_ms 为累计进程时间，PrivateBytes、WorkingSet、PeakWS 为字节。持续退化超过 10% 且超过 2 毫秒先复测排查。不得删除异常值掩盖失败。真实剪贴板验证须遵循[测试指南](TESTING.md)。
 
-[测量脚本](../tools/Measure-Performance.ps1)默认独立启动 20 组冷、热进程，之后采集三批常规样例，生成 runs.log 和 measurements.csv。可指定使用相同测试参数的旧构建作为对照，脚本逐批交替执行顺序。原始 v0.7.0 未提供扩展参数，比较新样例时使用只加计时的 32d0e43 构建作为对照。不要将其他来源的文件作为测试程序。
+[测量脚本](../tools/Measure-Performance.ps1)默认独立启动 20 组冷、热进程，之后采集三批常规样例，生成 runs.log 和 measurements.csv。可指定使用相同测试参数的旧构建作为对照，脚本逐批交替执行顺序。原始 v0.7.0 未提供扩展参数，比较新样例时使用只加计时的 5624ed4 构建作为对照。不要将其他来源的文件作为测试程序。
 
 ```powershell
 pwsh -NoProfile -File tools/Measure-Performance.ps1 -Build out/build -Output out/verify/performance
