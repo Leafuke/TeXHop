@@ -7,6 +7,8 @@
 #include "ids.h"
 #include <wil/resource.h>
 #include <cstdio>
+#include <fcntl.h>
+#include <io.h>
 #include <string_view>
 
 namespace {
@@ -19,9 +21,11 @@ struct Sample {
     std::string_view rich{};
 };
 
-int probe(const Sample& sample, bool publish, bool emit_html = false) {
+int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=false) {
     const DecodedHtml source{sample.rich, sample.rich, sample.rich};
-    const auto converted = Converter{}.convert(sample.input, {}, {}, {}, sample.rich.empty() ? nullptr : &source);
+    Limits limits;
+    limits.wps=wps;
+    const auto converted = Converter{}.convert(sample.input, limits, {}, {}, sample.rich.empty() ? nullptr : &source);
     const auto original = to_utf16(sample.input);
     if (!converted || !original ||
         converted->display_count() + converted->inline_count() != sample.count) return 1;
@@ -30,6 +34,11 @@ int probe(const Sample& sample, bool publish, bool emit_html = false) {
     const auto decoded = decode_cf_html(*payload);
     if (!decoded || decoded->fragment != converted->html() ||
         selected_math(*decoded) != MathPresence::Present) return 1;
+    if (wps) {
+        if (converted->report().wps_count!=sample.count || _setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
+        const auto docx=converted->wps();
+        return !docx.empty() && std::fwrite(docx.data(),1,docx.size(),stdout)==docx.size()?0:1;
+    }
     if (emit_html) {
         const auto html = decoded->context;
         return std::fwrite(html.data(), 1, html.size(), stdout) == html.size() ? 0 : 1;
@@ -65,6 +74,23 @@ int main(int argc, char** argv) try {
         {"mixed", "x 与 y，错误 \\(\\bad\\)。", 2,
             R"(<p><math><mi>x</mi></math> 与 <span data-math-source="y">y</span>，错误 \(\bad\)。</p>)"},
         {"single", R"(\[\frac{1}{2d}\])", 1},
+        {"laplace", R"(**变换与矩阵**
+
+取行内分式 \(\frac{1}{2d}\) 作为对照。
+
+原函数的变换为
+
+\[ F(p)=\int_0^\infty f(t)e^{-pt}\,\mathrm dt \]
+
+导函数的变换为
+
+\[ \mathcal L[f'(t)]=\int_0^\infty f'(t)e^{-pt}\,\mathrm dt \]
+
+下方矩阵含有三个空位。
+
+\[\begin{pmatrix}1&&3\\&5&6\\7&8&\end{pmatrix}\]
+
+对照结束。)", 4},
         {"adjacent", "$$a=b$$\n$$c=d$$", 2},
         {"table", "| 项目 | 公式 |\n| --- | --- |\n| 比值 | $\\frac{x}{2}$ |", 1},
         {"matrix", R"(\[\begin{pmatrix}1&\\3&4\end{pmatrix}\])", 1},
@@ -82,7 +108,10 @@ int main(int argc, char** argv) try {
     if (argc == 3 && std::string_view(argv[1]) == "--html") {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, true);
     }
+    if (argc == 3 && std::string_view(argv[1]) == "--wps") {
+        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true);
+    }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--publish base|lecture|lecture-text|complex|complex-rich|mixed|single|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--wps|--publish base|lecture|lecture-text|complex|complex-rich|mixed|single|laplace|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

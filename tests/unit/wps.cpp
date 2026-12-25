@@ -64,3 +64,71 @@ TEST(T145) {
     auto s=math(R"(\[\begin{cases}x&x>0\\0&\text{否则}\end{cases}\])");
     CHECK(s.contains("<m:begChr m:val=\"{\"") && s.contains("<m:endChr m:val=\"\"") && s.contains("否则"));
 }
+
+namespace {
+Conversion wps(std::string_view src,std::string_view rich={}) {
+    const DecodedHtml doc{rich,rich,rich};
+    Limits limits;
+    limits.wps=true;
+    return Converter{}.convert(src,limits,{},{},rich.empty()?nullptr:&doc);
+}
+std::size_t occurrences(std::string_view s,std::string_view needle) {
+    std::size_t count{};
+    while (auto at=s.find(needle)+1) {
+        ++count;
+        s.remove_prefix(at-1+needle.size());
+    }
+    return count;
+}
+}
+TEST(T146) {
+    auto r=wps(resource(IDR_COMPLEX));
+    CHECK(r && r->report().wps_count==6 && !r->report().wps_literal);
+    CHECK(occurrences(r->wps(),"<m:oMath>")==6 && r->wps().contains("<m:accPr>"));
+    CHECK(r->wps().contains("否则") && r->wps().contains("<m:rad>"));
+}
+TEST(T147) {
+    const auto src=resource(IDR_COMPLEX);
+    auto plain=wps(src),rich=wps(src,resource(IDR_COMPLEX_KATEX));
+    CHECK(rich && plain && rich->report().wps_count==6);
+    CHECK(occurrences(rich->wps(),"<m:mr>")==occurrences(plain->wps(),"<m:mr>"));
+}
+TEST(T148) {
+    const auto src=resource(IDR_SAMPLE);
+    auto r=wps(src),base=Converter{}.convert(src);
+    CHECK(r && base && base->wps().empty() && base->html()==r->html());
+    CHECK(occurrences(r->wps(),"<m:f>")==3 && r->wps().contains("<m:borderBox>"));
+}
+TEST(T149) {
+    auto r=wps("正文 $x$ 与 $x$。");
+    CHECK(r && occurrences(r->wps(),"<m:oMath>")==2 && r->wps().contains("正文 "));
+    CHECK(!r->wps().contains("<m:oMathPara>"));
+}
+TEST(T150) {
+    auto r=wps(R"(\[\int_0^\infty f(t)e^{-pt}\,\mathrm dt\])");
+    CHECK(r && r->wps().contains("<m:nary>") && r->wps().contains("<m:sSup>"));
+}
+TEST(T151) {
+    auto r=wps("$a$");
+    CHECK(r && r->wps().starts_with("PK\x03\x04") && r->wps().substr(r->wps().size()-22,4)=="PK\x05\x06");
+    for (auto n:{"[Content_Types].xml","_rels/.rels","word/document.xml"}) CHECK(occurrences(r->wps(),n)>=2);
+    CHECK(!r->wps().contains("docProps") && !r->wps().contains("vbaProject"));
+}
+TEST(T152) {
+    auto r=wps("**标题**\n\n正文 $x$。");
+    CHECK(r && r->wps().contains("<w:b/>") && occurrences(r->wps(),"<w:p>")==2);
+    CHECK(occurrences(r->wps(),"doNotImportParagraphEnd")==1);
+}
+TEST(T153) {
+    auto r=wps(R"(甲 & 乙 < 1 \(x < y\))");
+    CHECK(r && r->wps().contains("甲 &amp; 乙 &lt; 1") && r->wps().contains("&lt;</m:t>"));
+}
+TEST(T154) {
+    auto r=wps(R"($x$ 和 $\phantom{x}+a$)");
+    CHECK(r && r->report().wps_count==1 && r->report().wps_literal==1 && r->report().first_wps_issue==2);
+    CHECK(r->wps().contains(R"($\phantom{x}+a$)") && r->html().contains("<mphantom>"));
+}
+TEST(T155) {
+    auto r=wps(R"($\phantom{x}+a$)");
+    CHECK(!r && r.error().code==ConvertCode::WpsUnsupported && r.error().formula_number==1);
+}

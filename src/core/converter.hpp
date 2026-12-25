@@ -24,7 +24,7 @@ struct Limits {
 enum class ConvertCode {
     NoMath, InvalidInput, AmbiguousTable, UnclosedDelimiter, ParseFailed,
     ForbiddenCommand, InvalidStructure, LimitExceeded, Cancelled, EngineError,
-    AlreadyStructured, SourceMismatch, UnsupportedRich
+    AlreadyStructured, SourceMismatch, UnsupportedRich, WpsUnsupported
 };
 enum class Conflict { None, Sign, Exponent, Subscript, Value };
 struct ConvertReason {
@@ -40,16 +40,19 @@ struct ConversionReport {
     InputPath path{InputPath::Markdown};
     std::optional<ConvertReason> first_issue{};
     bool has_objects{}; // The HTML selection contains non-text content.
+    std::size_t wps_count{}, wps_literal{}, first_wps_issue{}; // WPS-only fallback excludes common literals.
 };
 class RenderedFragment {
     friend class Converter;
     std::string html_;
+    std::string wps_;
     std::size_t inline_count_;
     std::size_t display_count_;
     ConversionReport report_;
-    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport);
+    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport,std::string);
 public:
     std::string_view html() const noexcept;
+    std::string_view wps() const noexcept {return wps_;}
     const ConversionReport& report() const noexcept { return report_; }
     std::size_t converted() const noexcept { return inline_count_ + display_count_ - report_.preserved; }
     std::size_t inline_count() const noexcept;

@@ -1,6 +1,7 @@
 #include "core/converter.hpp"
 #include "core/unicode.hpp"
 #include "core/validate.hpp"
+#include "core/omml/tree.hpp"
 #include <utility>
 #include <version>
 
@@ -9,8 +10,8 @@ static_assert(__cpp_lib_expected >= 202211L);
 static_assert(std::expected<int, int>{41}.transform([](int n) { return n + 1; }).value() == 42);
 
 namespace texhop {
-RenderedFragment::RenderedFragment(std::string html, std::size_t inlines, std::size_t displays, ConversionReport report)
-    : html_(std::move(html)), inline_count_(inlines), display_count_(displays), report_(report) {}
+RenderedFragment::RenderedFragment(std::string html, std::size_t inlines, std::size_t displays, ConversionReport report,std::string wps)
+    : html_(std::move(html)), wps_(std::move(wps)), inline_count_(inlines), display_count_(displays), report_(report) {}
 std::string_view RenderedFragment::html() const noexcept { return html_; }
 std::size_t RenderedFragment::inline_count() const noexcept { return inline_count_; }
 std::size_t RenderedFragment::display_count() const noexcept { return display_count_; }
@@ -61,11 +62,23 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
         roots + raw->report.literal > limits.max_formulas)
         return fail(ConvertCode::LimitExceeded);
     const auto checking = engine::Clock::now();
-    auto checked = validate_fragment(*raw, control);
+    omml::Node tree;
+    auto checked = validate_fragment(*raw, control,limits.wps && raw->wps_html.empty() ? &tree : nullptr);
+    std::string wps;
+    if (checked && limits.wps) {
+        if (!raw->wps_html.empty()) {
+            raw->html.swap(raw->wps_html);
+            checked=validate_fragment(*raw,control,&tree);
+            raw->html.swap(raw->wps_html);
+        }
+        if (checked) wps=omml::package(tree,*raw,control);
+    }
     if (times) times->validation = engine::Clock::now() - checking;
     if (!checked) return fail(checked.error());
     if (const auto reason = control.interruption()) return fail(*reason);
-    return RenderedFragment(std::move(raw->html), raw->inline_count, raw->display_count, raw->report);
+    return RenderedFragment(std::move(raw->html), raw->inline_count, raw->display_count, raw->report,std::move(wps));
+} catch (const ConvertReason& reason) {
+    return std::unexpected(reason);
 } catch (const std::bad_alloc&) {
     return fail(ConvertCode::LimitExceeded);
 } catch (...) {

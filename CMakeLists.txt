@@ -56,7 +56,8 @@ set(desktop_resources "${CMAKE_CURRENT_BINARY_DIR}/app.rc" "${CMAKE_CURRENT_BINA
 
 add_library(texhop_core STATIC
     src/core/converter.cpp src/core/inspection.cpp src/core/unicode.cpp src/core/resource.cpp
-    src/core/validate.cpp src/core/omml/equation.cpp src/engine/quickjs_engine.cpp
+    src/core/validate.cpp src/core/omml/equation.cpp src/core/omml/document.cpp
+    src/core/zip.cpp src/engine/quickjs_engine.cpp
     src/core/cf_html.cpp src/core/format_policy.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
 texhop_target(texhop_core)
 target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
@@ -83,7 +84,8 @@ if(BUILD_TESTING)
                T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T57 T58 T59 T60 T61 T62 T63 T64 T65
                T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78 T79 T80 T81 T82 T83 T84 T85 T86 T87 T88 T89 T90 T91 T92 T93 T94 T95 T96 T97 T98 T99 T100 T101 T102 T103 T104 T105 T106 T107
                T108 T109 T110 T111 T112 T113 T114 T115 T116 T117 T118 T119 T120 T121 T122 T123 T124 T125 T126 T127 T128 T129 T130 T131 T132 T133 T134 T135
-               T136 T137 T138 T139 T140 T141 T142 T143 T144 T145)
+               T136 T137 T138 T139 T140 T141 T142 T143 T144 T145
+               T146 T147 T148 T149 T150 T151 T152 T153 T154 T155)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()

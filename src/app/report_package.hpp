@@ -1,5 +1,6 @@
 #pragma once
 #include "app/diagnostics.hpp"
+#include "core/zip.hpp"
 #include <filesystem>
 #include <span>
 
@@ -17,10 +18,8 @@ public:
     bool save(const std::filesystem::path& path,std::stop_token stop={}) const noexcept;
     std::size_t cases() const noexcept { return cases_; }
 private:
-    std::string archive(std::stop_token stop) const;
     void add_example(const inspection::Profile& profile,std::size_t number,std::stop_token stop);
-    struct Part {std::string name, data;};
-    std::vector<Part> parts_;
+    std::vector<ZipPart> parts_;
     std::size_t count_{},cases_{};
     bool extended_{};
 };
