@@ -2,6 +2,27 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.10.0 · 2026-12-25
+
+This release improves copying equations from **OneNote, Word, Notepad, and chat input boxes** and fixes an unresponsive tray icon while Settings is open.
+
+### Copying and conversion
+
+- `Improved` When you copy a paragraph containing LaTeX from OneNote or Word, TeXHop checks the HTML selection against the plain text. If they match and no special objects are detected, automatic conversion can keep supported formatting even when the app also supplies private formats, metafile previews, or styled RTF.
+- `Fixed` Notepad metadata, empty Word paragraph markers, and HTML line breaks or nonbreaking spaces in place of ordinary spaces could cause TeXHop to skip valid equations.
+- `Improved` TeXHop checks supported text copies from QQ and WeChat input boxes. Automatic conversion leaves the clipboard unchanged when custom emoji, mentions, or images could be lost.
+- `New` If TeXHop keeps the original to protect special content, choose **Convert current clipboard** in the tray. Choose **Convert text and equations** if that is all you need. Copying something else or waiting 60 seconds cancels the request.
+
+### Tray and settings
+
+- `Fixed` While Settings is open, left-click the tray icon to bring back the most recently used window or right-click to open the menu.
+- `Improved` Toggling automatic conversion from the tray or with a hotkey updates the checkbox in Settings without discarding other unsaved changes.
+
+### Stability and diagnostics
+
+- `Improved` TeXHop starts a read-only helper as needed. If the source app stops responding, the read times out and you can retry on the next conversion. TeXHop still ships as a single executable.
+- `New` Diagnostics shows startup and confirmation wait times and distinguishes source timeouts, reader restarts, and requests superseded by a newer copy.
+
 ## 0.9.1 · 2026-12-25
 
 - Choose the standalone TeXHop.exe or a ZIP with bilingual guides. Both contain the same unsigned program.

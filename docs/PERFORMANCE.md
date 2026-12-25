@@ -23,3 +23,9 @@ CPU_ms 为累计进程时间，PrivateBytes、WorkingSet、PeakWS 为字节。�
 ```powershell
 pwsh -NoProfile -File tools/Measure-Performance.ps1 -Build out/build -Output out/verify/performance
 ```
+
+## v0.10.0 读取进程
+
+使用同一个 Release 的 `texhop_bench.exe`。用 `tools/Measure-Performance.ps1 -IncludeReader` 将读取进程加入测量。额外的 `--ipc-cold` 和 `--ipc-warm` 分别记录未预热和自动预热后的首笔富文本六式。准备耗时单列，辅助进程的资源样本写在带 `-reader` 后缀的行内。旧版对照程序不会收到新参数。新增的 `--ipc` 和 `--ipc-rich` 分别从独立读取进程取得内置纯文本与富文本六式，主进程执行转换并写入内存剪贴板。每个模式首笔单列，随后重复 100 次。用 `--pipeline` 和 `--rich` 作为同机对照。真实应用等待、系统剪贴板及 Office 导入要另测。
+
+`--ipc-idle` 检查空闲约 60 秒回收读取进程，随后用下一笔合成数据验证可以再次启动并写回。`--ipc-stress` 在真实进程通道传递合成输入，执行 1,000 次混合任务。`--ipc-soak` 将相同流程延长到至少 30 分钟，末尾另有 60 秒空闲观察。每次采样的 Reader 行记录读取进程资源。两进程累计 CPU、私有内存、工作集、句柄、GDI 与 USER 分别记录，工作集可能含共享页。比较空闲及运行中的趋势，检查异常重建与退出后的残留进程。测试入口不读取系统剪贴板。

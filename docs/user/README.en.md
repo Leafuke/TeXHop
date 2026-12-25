@@ -27,6 +27,8 @@ Automatic mode and **Convert next copy** prepare the engine with a built-in exam
 
 ## Tray menu
 
+Right-click the tray icon for the menu. Left-click to bring back the most recently used open window. Changing automatic mode from the tray or with a hotkey updates Settings without discarding other edits.
+
 | Command | What it does |
 |---|---|
 | Automatic conversion | Processes eligible copies while enabled. The default is off. Your choice survives a restart. |
@@ -58,6 +60,14 @@ All three modes flag retained source, formatting changes and confirmed formula e
 - **Hotkeys** are unassigned by default. The suggested combinations use `Ctrl+Alt+Shift` with **M** to convert, **R** to restore, **P** to pause or resume, and **A** to toggle automatic conversion. If a key is in use, change or clear it.
 - **Start when I log in to Windows** applies to the current account. It is independent of automatic conversion. If you move TeXHop, use **Fix path** in General and apply the change. Disable sign-in startup before removing the program.
 
+## Copying from Office or chat input boxes
+
+When you copy LaTeX from OneNote or Word, TeXHop checks the HTML selection against the plain text. Matching selections without apparent objects can convert even with private formats, metafile previews or styled RTF. TeXHop also checks supported QQ and WeChat text copies against the original.
+
+- If automatic or one-shot conversion kept the original, choose **Convert current clipboard**. When prompted, choose **Convert text and equations** only if that is all you need. Copying something else, pausing or waiting 60 seconds cancels the request.
+- **Restore backed-up content** recovers only text and available HTML. Both automatic and manual conversion can lose app-specific formats. To recover them, pause conversion and copy again from the source.
+- You may see two `TeXHop.exe` processes. The clipboard reader exits when idle. If a read times out, try again when the source app responds.
+
 ## Reading the result
 
 TeXHop handles `\(...\)`, `\[...\]`, `$...$` and `$$...$$`. A web selection can also contain an explicit source in its HTML. The application checks the selection against the text, keeps supported existing MathML and removes duplicate visual copies of the same equation.
@@ -67,7 +77,7 @@ TeXHop handles `\(...\)`, `\[...\]`, `$...$` and `$$...$$`. A web selection can 
 - **Reformatted from plain text** means the text and equations were accounted for, but some original styling could not be retained.
 - **Clipboard unchanged** can indicate inconsistent sources, conflicting signs or scripts, an incomplete selection, unsupported formats or no successful conversions.
 
-Hover over the tray icon or open **Last conversion details**. The tray menu shows assigned shortcuts. All four work while viewing diagnostics or details. While browsing settings you can convert, restore or pause using the applied shortcuts. Use settings to change automatic mode. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
+Hover over the tray icon or open **Last conversion details**. The tray menu shows assigned shortcuts. All four work while viewing diagnostics or details. All four applied hotkeys also work while browsing Settings. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
 
 Appearance, notification preferences and the guide flag are stored in `appearance.v1` alongside the existing settings. A missing or invalid file falls back to System default and Smart.
 
@@ -96,9 +106,9 @@ Choose the paste target and observed issue if helpful. A successful write means 
 
 - An immediate paste may arrive before TeXHop finishes. Undo that paste, wait for completion and paste again. TeXHop does not intercept or simulate keystrokes.
 - Paste into normal body text. Try **Keep Source Formatting** if the target drops styles. Word on Windows has imported editable equations in tests. OneNote behavior may vary by version.
-- Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, RTF, dedicated math formats, protected content and unknown private formats can cause a skip.
+- Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, dedicated math formats, protected content and missing Unicode text can cause a skip. Extra formats that cannot be verified may require confirmation.
 - Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, an 8 MiB output fragment and a two-second conversion budget.
-- Automatic mode reads eligible clipboard data to detect equations. Pause it before handling confidential material. Only the latest original can be restored. The optional diagnostic records contain no copied content. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
+- Automatic mode reads eligible clipboard data to detect equations. TeXHop does not check enterprise identity. Pause conversion before handling confidential material. A pending confirmation can hold a separate copy for up to 60 seconds. Only the latest original can be restored. The optional diagnostic records contain no copied content. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
 - Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. Language is saved separately in `language.v1`. Neither contains clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)

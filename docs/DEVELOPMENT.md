@@ -15,6 +15,13 @@
 | 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp) |
 | 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc.in) | [偏好及快捷键](../tests/unit/preferences.cpp) |
 
+## v0.10.0 的调试入口
+
+- 窗口激活和托盘回调见 [window_manager.hpp](../src/app/window_manager.hpp)，设置草稿同步见 [settings.cpp](../src/app/settings.cpp)。确认降级的界面只携带任务号。
+- 先检查 [format_policy.cpp](../src/core/format_policy.cpp) 的格式分类，再检查 [clipboard.cpp](../src/core/clipboard.cpp) 的授权、版本和写入条件。增加来源时使用脱敏格式组合和特殊对象反例。
+- [读取协议](../src/core/reader_protocol.hpp)由主程序与同一个 EXE 的子进程共用。主进程负责作业对象、取消、超时和最终写回。新增使用工作线程的测试 EXE 时，必须明确分派内部读取入口。默认单元测试和基准的读取入口只注入伪输入。
+- 诊断代码新增等待确认、过期确认、读取超时、读取进程异常及退避、任务被替代等原因。导出仍只接受去除来源和正文的事件。
+
 ## 编译和测试
 
 使用 Visual Studio 2026 的 C++ 桌面工具、MSVC 14.52（`cl` 至少 19.52.37029）和 Windows SDK。项目已包含[离线依赖](DEPENDENCIES.md)。Node.js 只用于脚本测试和按需重建第三方脚本。
