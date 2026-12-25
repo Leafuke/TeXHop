@@ -51,6 +51,8 @@ TeXHop handles `\(...\)`, `\[...\]`, `$...$` and `$$...$$`. A web selection can 
 
 Most fast conversions are silent. Hover over the tray icon or open **Last conversion details**. A tip appears for slower conversions after 200 ms, for retained LaTeX and for formatting changes.
 
+TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
+
 ## Troubleshooting and privacy
 
 - An immediate paste may arrive before TeXHop finishes. Undo that paste, wait for completion and paste again. TeXHop does not intercept or simulate keystrokes.

@@ -2,7 +2,7 @@
 
 将带有 LaTeX 公式的对话或笔记复制到 Word、OneNote。随式贴在本机把公式转换为 MathML，尽量保留原文的标题、加粗和列表。粘贴到纯文本编辑器时仍能取回原文。
 
-**Windows x64 · v0.5.0 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
+**Windows x64 · v0.5.1 便携预览版**　[使用指南](docs/user/README.md) · [English guide](docs/user/README.en.md) · [更新记录](docs/user/CHANGELOG.md)
 
 ## 第一次使用
 

@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.5.1 · 2026-12-25
+
+- Check subscript and superscript formatting in HTML, including styled text inside delimiters. Conflicting sources leave the clipboard unchanged.
+- Improve KaTeX roots, vectors, matrices, cases and multiline equations. Check the original math structure before adapting it for Office.
+
 ## 0.5.0 · 2026-12-25
 
 - Switch between Simplified Chinese, English and the Windows display language in General settings. The language preference is independent of earlier settings.

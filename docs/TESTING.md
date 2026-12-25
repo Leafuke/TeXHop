@@ -24,6 +24,8 @@ node --test tests/js/convert.test.cjs
 
 新增原生用例时检查 [CTest 注册](../CMakeLists.txt)。新增内嵌样例时同步[资源编号](../resources/ids.h)与[测试资源](../tests/fixtures.rc)。修改脚本后重建原生目标，验证 Node 和实际 QuickJS 宿主两条路径。
 
+T84–T87 覆盖 HTML 上下标和跨样式定界符、KaTeX 图形及六式恢复。[富文本六式](../tests/fixtures/complex-katex.html)由内置 KaTeX 从 [Markdown 六式](../tests/fixtures/complex.md)生成，Node T86 对比每个字节，并验证图形被替换时拒绝写回。
+
 ## 双语和状态验证
 
 T69–T71 覆盖正负号和脚标冲突、重复公式及部分转换序号。T76–T78 检查语言偏好隔离、双语文案格式、三种模式的转换和恢复一致性。T79–T80 检查选区列表编号、段落间距和合并单元格。T81–T83 检查最近一次结果、过期任务、来源过滤和恢复告警。
