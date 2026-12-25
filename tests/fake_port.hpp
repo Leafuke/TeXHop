@@ -39,7 +39,7 @@ inline Bytes unicode(std::wstring text) {
 inline View raw(const Bytes& data) { return {reinterpret_cast<const char*>(data.data()), data.size()}; }
 
 struct Fake final : ClipboardPort {
-    std::array<Bytes, 5> contents;
+    std::array<Bytes, 8> contents;
     std::uint32_t seq{17};
     ClipboardFormats extra;
     bool opened{}, owner{}, invalid_access{}, refuse_empty{}, fail_enum{};
@@ -87,6 +87,10 @@ struct Fake final : ClipboardPort {
         return owner ? seq : previous;
     }
     bool own_window() noexcept override { return owner; }
+    bool personal_data{};
+    bool personal() noexcept override { return personal_data; }
+    std::uintptr_t identity{123};
+    std::uintptr_t owner_id() noexcept override { return identity; }
     std::wstring source{L"ChatGPT.exe"};
     std::wstring source_name() override { return source; }
     std::expected<ClipboardFormats, ClipboardError> formats() noexcept override {

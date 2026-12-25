@@ -1,4 +1,4 @@
-#include "core/clipboard_port.hpp"
+#include "core/format_policy.hpp"
 #include "core/unicode.hpp"
 
 #include <windows.h>
@@ -24,15 +24,6 @@ ClipboardError status(const Request& request) noexcept {
     if (request.stop.stop_requested()) return Cancelled;
     if (request.deadline && std::chrono::steady_clock::now() >= *request.deadline) return Expired;
     return request.request_seq ? None : Stale;
-}
-
-ClipboardError preflight(const ClipboardFormats& formats, Mode) noexcept {
-    if (formats.excluded) return Protected;
-    if (formats.dedicated_math) return AlreadyStructured;
-    if (!formats.text || formats.unsupported) return Unsupported;
-    // All three input modes have the same format policy. Only the two
-    // exact Chromium provenance IDs are exempt from unsupported formats.
-    return None;
 }
 
 ClipboardError inspect(const Snapshot& snapshot) noexcept {
@@ -84,6 +75,7 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         if (source.empty() || (request.sources && !request.sources->allows(source)))
             return std::unexpected(SourceDenied);
     }
+    const auto owner=port.owner_id();
     auto formats = port.formats();
     if (!formats) return std::unexpected(formats.error());
     if (auto reason = preflight(*formats, request.mode); reason != None)
@@ -102,7 +94,16 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         }
     }
 
+    if (formats->enterprise) {
+        const auto seq=port.sequence();
+        if (!port.personal()) return std::unexpected(Protected);
+        if (!seq || seq!=port.sequence() || owner!=port.owner_id()) return std::unexpected(Stale);
+        if (auto why=recheck(port,*formats,request.mode); why!=None) return std::unexpected(why);
+    }
+    if (auto reason=status(request);reason!=None) return std::unexpected(reason);
     Snapshot snapshot;
+    snapshot.owner=owner;
+    snapshot.format_mask=formats->mask();
     snapshot.job_id = request.job_id;
     snapshot.request_seq = request.request_seq;
     snapshot.history_requested = formats->history;
@@ -126,6 +127,10 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         if (bytes->size() > budget) return std::unexpected(TooLarge);
         snapshot.html_backup = std::move(*bytes);
     }
+    // Ordinary text does not need an extra request for a private rich copy.
+    if (formats->html || inspect(snapshot)==None)
+        snapshot.risk=assess_formats(port,*formats,snapshot.original);
+    if (owner!=port.owner_id()) return std::unexpected(Stale);
     snapshot.snapshot_seq = port.sequence();
     if (!snapshot.snapshot_seq) return std::unexpected(Stale);
     if (snapshot.snapshot_seq != request.request_seq) {
@@ -274,6 +279,10 @@ std::span<const std::byte> clipboard_payload(ClipboardFormat format,
 Clipboard::Clipboard(std::unique_ptr<ClipboardPort> port, std::optional<SessionId> session) noexcept
     : port_(std::move(port)), session_(session) {}
 Clipboard::~Clipboard() = default;
+bool Clipboard::self_write(const Request& request) const noexcept {
+    return last_write_ && last_write_==request.request_seq && port_->own_window() &&
+           !(restored_ && request.mode==Mode::Manual);
+}
 
 Capture Clipboard::read(const Request& request) noexcept {
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
@@ -297,8 +306,12 @@ Capture Clipboard::read(const Request& request) noexcept {
 
 CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
                                std::string_view html, const std::function<bool()>& enter_commit,
-                               const std::function<bool()>& retry_busy) noexcept {
+                               const std::function<bool()>& retry_busy,bool confirmed) noexcept {
     CommitResult result{request.job_id};
+    if (snapshot.needs_confirmation() && (!confirmed || request.mode!=Mode::Manual)) {
+        result.error=NeedsConfirmation;
+        return result;
+    }
     if (!snapshot.snapshot_seq || request.job_id != snapshot.job_id ||
         request.request_seq != snapshot.request_seq) {
         result.error = Stale;
@@ -323,8 +336,13 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
         } catch (...) { result.error = Cancelled; return result; }
         if ((result.error = status(request)) != None) return result;
     }
-    if (port_->sequence() != snapshot.snapshot_seq) result.error = Stale;
-    else if ((result.error = status(request)) == None) {
+    if (port_->sequence()!=snapshot.snapshot_seq || port_->owner_id()!=snapshot.owner) result.error=Stale;
+    else if (snapshot.format_mask) {
+        auto now=port_->formats();
+        if (!now || now->mask()!=snapshot.format_mask || port_->sequence()!=snapshot.snapshot_seq)
+            result.error=Stale;
+    }
+    if (result.error==None && (result.error=status(request))==None) {
         try {
             if (enter_commit()) publish(*port_, data, result);
             else result.error = Cancelled;

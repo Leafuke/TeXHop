@@ -1,5 +1,5 @@
 #include "win32/clipboard.hpp"
-#include "core/clipboard_port.hpp"
+#include "core/format_policy.hpp"
 
 #include <bcrypt.h>
 #include <ole2.h>
@@ -9,6 +9,17 @@
 #include <utility>
 
 namespace texhop {
+bool classify_standard(ClipboardFormats& f,UINT id) noexcept {
+    switch (id) {
+    case CF_UNICODETEXT: f.text=true; break;
+    case CF_TEXT: case CF_OEMTEXT: case CF_LOCALE: f.legacy_text=true; break;
+    case CF_HDROP: f.files=true; break;
+    case CF_DIB: case CF_DIBV5: case CF_BITMAP: case CF_PALETTE:
+    case CF_METAFILEPICT: case CF_ENHMETAFILE: f.embedded=true; break;
+    default: return false;
+    }
+    return true;
+}
 namespace {
 using Format = ClipboardFormat;
 
@@ -48,6 +59,7 @@ public:
 
     bool close() noexcept override {
         // Close explicitly to report failure. WIL covers unwinding before here.
+        if (!session_) return false;
         session_.release();
         return CloseClipboard() != FALSE;
     }
@@ -58,6 +70,25 @@ public:
         return seq && own_window() ? seq : before_close;
     }
     bool own_window() noexcept override { return GetClipboardOwner() == window_; }
+    std::uintptr_t owner_id() noexcept override {
+        return reinterpret_cast<std::uintptr_t>(GetClipboardOwner());
+    }
+    bool personal() noexcept override {
+        // OLE must open the clipboard itself. The caller rechecks version,
+        // owner and complete format policy after we reacquire it.
+        if (!close()) return false;
+        bool ok=false;
+        if (SUCCEEDED(OleInitialize(nullptr))) {
+            IDataObject* data{};
+            PWSTR enterprise{},source{},target{},description{};
+            auto hr=OleGetClipboardWithEnterpriseInfo(&data,&enterprise,&source,&target,&description);
+            ok=hr==S_OK && data && enterprise && !*enterprise;
+            if (data) data->Release();
+            for (auto value:{enterprise,source,target,description}) CoTaskMemFree(value);
+            OleUninitialize();
+        }
+        return open()==ClipboardError::None && ok;
+    }
     std::wstring source_name() override {
         const auto owner = GetClipboardOwner();
         DWORD pid{};
@@ -91,15 +122,10 @@ public:
             else if (id == html_) result.html = true;
             else if (id == chromium_token_) result.chromium_token = true;
             else if (id == chromium_url_) result.chromium_url = true;
-            else if (id == CF_UNICODETEXT) result.text = true;
-            else if (result.text && (id == CF_TEXT || id == CF_OEMTEXT || id == CF_LOCALE)) {
-                // Windows enumerates synthesized text variants after the source.
-                // Do not independently back up ANSI/OEM or convert an ANSI source.
-                continue;
-            } else {
-                // This includes a marker copied by another process. The format
-                // itself never authenticates an owner. No private names are read.
-                result.unsupported = true;
+            else if (!classify_standard(result,id)) {
+                wchar_t name[256]{};
+                if (!GetClipboardFormatNameW(id,name,256)) result.unsupported=true;
+                else classify_registered(result,name);
             }
         }
     }
@@ -146,6 +172,9 @@ private:
         case Format::History: return history_;
         case Format::Cloud: return cloud_;
         case Format::Marker: return marker_;
+        case Format::QQ: return RegisterClipboardFormatW(L"QQ_Unicode_RichEdit_Format");
+        case Format::WeChat: return RegisterClipboardFormatW(L"WeChat_RichEdit_Format");
+        case Format::Rtf: return RegisterClipboardFormatW(L"Rich Text Format");
         }
         return 0;
     }

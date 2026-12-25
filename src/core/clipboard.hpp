@@ -37,9 +37,12 @@ struct Request {
 enum class ClipboardError {
     None, Busy, Stale, Cancelled, Expired, OwnWrite, Protected, Unsupported,
     AlreadyStructured, SourceDenied, NoMath, InvalidText, InvalidHtml, TooLarge, ReadFailed,
-    PrepareFailed, EmptyFailed, HtmlFailed, TextFailed, CloseFailed
+    PrepareFailed, EmptyFailed, HtmlFailed, TextFailed, CloseFailed,
+    MissingText, Embedded, NeedsConfirmation, ConfirmationExpired, Declined,
+    ReadTimeout, ReaderFailed, ServicePaused, TaskTimeout, ConversionTimeout, Superseded
 };
 
+enum class FormatRisk { None, Formatting, Chat, Office, Object };
 struct Snapshot {
     std::uint64_t job_id{};
     std::uint32_t request_seq{};
@@ -50,6 +53,10 @@ struct Snapshot {
     bool history_requested{};
     bool cloud_requested{};
 
+    std::uintptr_t owner{};
+    std::uint32_t format_mask{};
+    FormatRisk risk{};
+    [[nodiscard]] bool needs_confirmation() const noexcept {return risk!=FormatRisk::None;}
     [[nodiscard]] bool has_html() const noexcept { return !html_backup.empty(); }
 };
 
@@ -82,6 +89,7 @@ public:
     Clipboard(const Clipboard&) = delete;
     Clipboard& operator=(const Clipboard&) = delete;
 
+    [[nodiscard]] bool self_write(const Request& request) const noexcept;
     [[nodiscard]] std::expected<Snapshot, ClipboardError> read(const Request& request) noexcept;
 
     // Called once, with the clipboard open and version checked. The controller
@@ -90,7 +98,7 @@ public:
     [[nodiscard]] CommitResult commit(const Request& request, const Snapshot& snapshot,
                                       std::string_view html,
                                       const std::function<bool()>& enter_commit,
-                                      const std::function<bool()>& retry_busy = {}) noexcept;
+                                      const std::function<bool()>& retry_busy = {}, bool confirmed=false) noexcept;
 
     [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
         const std::function<bool()>& enter_commit) noexcept;

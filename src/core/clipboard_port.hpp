@@ -4,13 +4,16 @@
 
 namespace texhop {
 
-enum class ClipboardFormat { Text, Html, History, Cloud, Marker };
+enum class ClipboardFormat { Text, Html, History, Cloud, Marker, QQ, WeChat, Rtf };
 
 struct ClipboardFormats {
     bool text{}, html{}, history{}, cloud{};
     bool excluded{}, dedicated_math{}, unsupported{};
     // Presence only. No provenance value is read, logged or republished.
     bool chromium_token{}, chromium_url{};
+    bool ole{}, enterprise{}, legacy_text{}, rtf{}, qq{}, wechat{}, chat_metadata{};
+    bool embedded{}, office{}, files{}, chat_object{};
+    [[nodiscard]] std::uint32_t mask() const noexcept;
     bool operator==(const ClipboardFormats&) const noexcept = default;
 };
 
@@ -42,6 +45,8 @@ public:
         return before_close;
     }
     virtual bool own_window() noexcept = 0;
+    virtual std::uintptr_t owner_id() noexcept { return 0; }
+    virtual bool personal() noexcept { return false; }
     virtual std::wstring source_name() = 0;
     virtual std::expected<ClipboardFormats, ClipboardError> formats() noexcept = 0;
     virtual std::expected<std::vector<std::byte>, ClipboardError>

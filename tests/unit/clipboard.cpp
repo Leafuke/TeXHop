@@ -1,4 +1,6 @@
 #include "fake_port.hpp"
+#include "core/format_policy.hpp"
+#include "win32/clipboard.hpp"
 namespace {
 using namespace texhop;
 using namespace texhop::testing;
@@ -51,7 +53,7 @@ TEST(T07) {
     rig.rejected(Error::AlreadyStructured);
     port.extra = {};
     port.at(F::Text).clear();
-    rig.rejected(Error::Unsupported);
+    rig.rejected(Error::MissingText);
     port.fail_enum = true;
     rig.rejected(Error::ReadFailed);
     CHECK(!port.body_reads);
@@ -662,3 +664,115 @@ TEST(T99) {
 }
 
 } // namespace
+
+TEST(T110) {
+    Rig r;
+    auto& f=r.port.extra;
+    f.legacy_text=true;
+    for (auto name:{L"DataObject", L"Ole Private Data", L"EnterpriseDataProtectionId"})
+        classify_registered(f,name);
+    CHECK(f.ole && f.enterprise && !f.unsupported);
+    r.rejected(Error::Protected);
+    CHECK(!r.port.body_reads);
+    r.port.personal_data=true;
+    CHECK(r.read());
+    classify_registered(f,L"Unknown private content");
+    r.rejected(Error::Unsupported);
+}
+TEST(T111) {
+    Rig r;
+    auto& p=r.port;
+    p.at(F::Text)=unicode(L"test $x$");
+    for (auto name:{L"QQ_Unicode_RichEdit_Format",L"WeChat_RichEdit_Format",L"x-application-mimetype-xwechat"})
+        classify_registered(p.extra,name);
+    p.at(F::WeChat)=bytes(R"(<WeChatRichEditFormat><EditElement type="0"><![CDATA[test $x$]]></EditElement></WeChatRichEditFormat>)");
+    p.at(F::QQ)=unicode(LR"(<QQRichEditFormat><EditElement type="0"><![CDATA[test $x$]]></EditElement></QQRichEditFormat>)");
+    CHECK(!r.read().value().needs_confirmation());
+    p.at(F::WeChat)=bytes(R"(<WeChatRichEditFormat><EditElement type="2"/></WeChatRichEditFormat>)");
+    auto snap=r.read().value();
+    CHECK(snap.needs_confirmation());
+    CHECK(r.commit(snap).error==Error::NeedsConfirmation && !p.empties);
+    p.extra.excluded=true;
+    CHECK(r.service.commit(r.request,snap,fragment,[]{return true;},{},true).error==Error::Stale);
+    CHECK(!p.empties);
+}
+TEST(T112) {
+    Rig r;
+    r.port.extra.rtf=true;
+    r.port.at(F::Text)=unicode(L"$x$");
+    r.port.at(F::Rtf)=bytes(R"({\rtf1\ansi $x$})");
+    CHECK(!r.read().value().needs_confirmation());
+    r.port.at(F::Rtf)=bytes(R"({\rtf1\ansi \b $x$})");
+    CHECK(r.read().value().needs_confirmation());
+    r.port.extra.files=true;
+    r.rejected(Error::Embedded);
+}
+TEST(T113) {
+    Rig r;
+    auto s=r.read().value();
+    ++r.port.identity;
+    CHECK(r.commit(s).error==Error::Stale && !r.port.empties);
+}
+
+TEST(T129) {
+    Rig r;
+    r.port.extra.wechat=true;
+    const auto xml=LR"(<WeChatRichEditFormat><EditElement type="0"><![CDATA[测试 \(x\)]]></EditElement></WeChatRichEditFormat>)";
+    r.port.at(F::WeChat)=unicode(xml);
+    r.port.at(F::Text)=unicode(L"测试 \\(x\\)");
+    CHECK(!r.read().value().needs_confirmation());
+    for (auto text:{L"@联系人 $x$",L"测试 \\(y\\)",L"测试 \ufffc $x$"}) {
+        r.port.at(F::Text)=unicode(text);
+        CHECK(r.read().value().needs_confirmation());
+    }
+    r.port.at(F::Text)=unicode(L"测试 \\(x\\)");
+    r.port.at(F::WeChat)=bytes("<WeChatRichEditFormat><EditElement type=\"0\">");
+    CHECK(r.read().value().needs_confirmation());
+    CHECK(!r.port.empties);
+}
+TEST(T130) {
+    Rig r;
+    r.port.extra.chat_metadata=true;
+    r.rejected(Error::Unsupported);
+    CHECK(!r.port.body_reads);
+    r.port.extra={.embedded=true};
+    r.port.at(F::Text).clear();
+    r.rejected(Error::Embedded);
+    CHECK(!r.port.body_reads);
+}
+
+TEST(T131) {
+    std::array<UINT,4> ids{CF_TEXT,CF_OEMTEXT,CF_UNICODETEXT,CF_LOCALE};
+    const ClipboardFormats expected{.text=true,.legacy_text=true};
+    int count=0;
+    do {
+        ClipboardFormats f;
+        for (auto id:ids) CHECK(classify_standard(f,id));
+        CHECK(f==expected && f.mask()==expected.mask());
+        CHECK(preflight(f,Mode::Auto)==Error::None);
+        ++count;
+    } while (std::ranges::next_permutation(ids).found);
+    CHECK(count==24);
+    ClipboardFormats notepad;
+    classify_registered(notepad,L"DataObject");
+    CHECK(classify_standard(notepad,CF_TEXT) && classify_standard(notepad,CF_UNICODETEXT));
+    classify_registered(notepad,L"EnterpriseDataProtectionId");
+    classify_registered(notepad,L"Ole Private Data");
+    CHECK(classify_standard(notepad,CF_LOCALE) && classify_standard(notepad,CF_OEMTEXT));
+    Rig r;
+    r.port.extra=notepad;
+    r.request.mode=Mode::Auto;
+    r.port.source=L"Notepad.exe";
+    r.rejected(Error::Protected);
+    CHECK(!r.port.body_reads);
+    r.port.personal_data=true;
+    auto data=r.read();
+    CHECK(data && !data->needs_confirmation() && data->format_mask==notepad.mask());
+}
+TEST(T132) {
+    Rig r;
+    r.port.extra.wechat=true;
+    r.port.at(F::Text)=unicode(L"ordinary text");
+    r.rejected(Error::NoMath);
+    CHECK(r.port.reads==1);
+}
