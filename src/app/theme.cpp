@@ -46,7 +46,7 @@ bool option(int id) { return id>=IDC_THEME_SYSTEM && id<=IDC_THEME_DARK; }
 bool on_paper(const Style& style,int id) noexcept {
     if (style.resource==IDD_GUIDE) return id>=IDC_GUIDE_COPY && id<=IDC_GUIDE_RESTORE;
     if (style.resource!=IDD_SETTINGS) return true;
-    return id>=400 && id!=406 && id!=IDC_PREVIEW_TITLE && id!=IDC_THEME_TITLE;
+    return id>=IDC_WPP && id!=406 && id!=IDC_PREVIEW_TITLE && id!=IDC_THEME_TITLE;
 }
 
 void miniature(HDC dc,RECT r,int id) noexcept {
@@ -239,14 +239,14 @@ void settings_background(HWND h,HDC dc,const Style& style) noexcept {
         box(dc,r,c.surface,c.border,px(h,14));
     };
     if (IsDlgButtonChecked(h,IDC_GENERAL)) {
-        panel({112,39,402,168});
+        panel({112,39,402,183});
         for (int y:{81,123}) {
             RECT divider{123,y,391,y+1};
             MapDialogRect(h,&divider);
             divider.bottom=divider.top+1;
             box(dc,divider,c.border,c.border,0);
         }
-        panel({112,174,402,204});
+        panel({112,189,402,219});
     } else if (IsDlgButtonChecked(h,IDC_STYLE)) {
         panel({112,122,402,171});
         RECT sample{112,197,402,231};

@@ -14,6 +14,8 @@ Event summarize(const Report& report) noexcept {
     e.profile=report.profile;
     e.wps_requested=report.wps_requested;
     e.wps_published=report.commit.has_wps;
+    e.wpp_requested=report.wpp_requested;
+    e.wpp_published=report.commit.has_wpp;
     e.wps_count=report.conversion.wps_count;
     e.wps_literal=report.conversion.wps_literal;
     e.total_ms=ms(report.elapsed);
@@ -104,6 +106,9 @@ std::string details(const Event& e) {
     if (e.wps_requested)
         value+=std::format(R"("wps":{{"written":{},"equations":{},"additional_literal":{}}},)",
                            e.wps_published,e.wps_count,e.wps_literal);
+    if (e.wpp_requested)
+        value+=std::format(R"("wpp":{{"written":{},"equations":{},"additional_literal":{}}},)",
+                           e.wpp_published,e.wps_count,e.wps_literal);
     constexpr const char* risks[]{"none","formatting","chat","additional","object"};
     value+=std::format(R"("format_risk":"{}",)",risks[std::size_t(e.risk)]);
     if (e.startup)

@@ -123,7 +123,7 @@ void wait_ui(Condition ready) {
 }
 
 void check_copy(HWND window, const std::wstring& original, std::string_view expected,
-                std::string_view wps={}) {
+                std::string_view wps={},std::string_view wpp={}) {
     auto session = wil::open_clipboard(window);
     CHECK(session);
     auto text = GetClipboardData(CF_UNICODETEXT);
@@ -138,6 +138,14 @@ void check_copy(HWND window, const std::wstring& original, std::string_view expe
         CHECK(data && GlobalSize(data)>=wps.size());
         wil::unique_hglobal_locked docx(data);
         CHECK(docx.get() && std::memcmp(docx.get(),wps.data(),wps.size())==0);
+    }
+    const auto slides=RegisterClipboardFormatW(L"Art::Text ClipFormat");
+    CHECK(slides && !!IsClipboardFormatAvailable(slides)==!wpp.empty());
+    if (!wpp.empty()) {
+        const auto data=GetClipboardData(slides);
+        CHECK(data && GlobalSize(data)>=wpp.size());
+        wil::unique_hglobal_locked drawing(data);
+        CHECK(drawing.get() && std::memcmp(drawing.get(),wpp.data(),wpp.size())==0);
     }
     const UINT format = RegisterClipboardFormatW(L"HTML Format");
     if (expected.empty()) { CHECK(!IsClipboardFormatAvailable(format)); return; }
@@ -208,14 +216,14 @@ int run(HDESK desktop, bool benchmark) {
     CHECK(self.commit.error == ClipboardError::OwnWrite);
     if (!benchmark) {
         Limits limits;
-        limits.wps=true;
+        limits.wps=limits.wpp=true;
         const auto both=Converter{}.convert(sample,limits);
-        CHECK(both && !both->wps().empty() && both->html()==reference->html());
+        CHECK(both && !both->wps().empty() && !both->wpp().empty() && both->html()==reference->html());
         for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
             copy(owner.get(),source);
-            const auto r=complete(worker.submit(mode,GetClipboardSequenceNumber(),{},{},true));
-            CHECK(r.commit.has_wps && r.conversion.wps_count==6);
-            check_copy(owner.get(),source,both->html(),both->wps());
+            const auto r=complete(worker.submit(mode,GetClipboardSequenceNumber(),{},{},true,true));
+            CHECK(r.commit.has_wps && r.commit.has_wpp && r.conversion.wps_count==6);
+            check_copy(owner.get(),source,both->html(),both->wps(),both->wpp());
             CHECK(complete(worker.submit(Mode::Restore,r.commit.written_seq)).commit.state==CommitState::Restored);
             check_copy(owner.get(),source,{});
         }

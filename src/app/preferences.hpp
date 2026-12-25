@@ -29,13 +29,15 @@ struct Preferences {
     Scope scope{};
     std::vector<std::wstring> excluded, included;
     Keys keys{};
-    bool wps{};
+    bool wps{}, wpp{};
     SourcePolicy policy() const;
     bool operator==(const Preferences&) const = default;
 };
 
 bool load_wps(const std::filesystem::path& config) noexcept;
 bool save_wps(const std::filesystem::path& config,bool enabled) noexcept;
+bool load_wpp(const std::filesystem::path& config) noexcept;
+bool save_wpp(const std::filesystem::path& config,bool enabled) noexcept;
 bool valid_app(std::wstring_view app) noexcept;
 bool valid_keys(const Keys& keys) noexcept;
 std::wstring shortcut_name(WORD key);

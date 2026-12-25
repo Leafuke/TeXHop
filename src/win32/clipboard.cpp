@@ -161,6 +161,7 @@ private:
         case Format::Marker: return marker_;
         case Format::QQ: return RegisterClipboardFormatW(L"QQ_Unicode_RichEdit_Format");
         case Format::WeChat: return RegisterClipboardFormatW(L"WeChat_RichEdit_Format");
+        case Format::Wpp: return RegisterClipboardFormatW(L"Art::Text ClipFormat");
         case Format::Wps: return RegisterClipboardFormatW(L"Kingsoft WPS 9.0 Format");
         case Format::Rtf: return RegisterClipboardFormatW(L"Rich Text Format");
         }

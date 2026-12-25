@@ -299,3 +299,18 @@ TEST(T176) {
     }
     CHECK(std::filesystem::remove(legacy) && std::filesystem::remove(flag) && std::filesystem::remove(dir));
 }
+
+TEST(T216) {
+    const auto dir=std::filesystem::temp_directory_path()/
+        (L"TeXHop-wpp-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    const auto path=dir/L"settings.v1",slides=dir/L"wpp.v1";
+    CHECK(!load_wpp({}) && !save_wpp({},true) && !load_wpp(path));
+    CHECK(save_wpp(path,true) && load_wpp(path) && !load_wps(path) && !should_introduce(path,false));
+    CHECK(save_wps(path,true) && load_wps(path) && load_wpp(path));
+    CHECK(save_wpp(path,false) && !load_wpp(path) && load_wps(path));
+    for (auto data:{"THW1","THP","THP1x","THP2",""}) {
+        {std::ofstream out(slides,std::ios::binary);out<<data;}
+        CHECK(!load_wpp(path) && load_wps(path));
+    }
+    CHECK(std::filesystem::remove(slides) && std::filesystem::remove(dir/L"wps.v1") && std::filesystem::remove(dir));
+}

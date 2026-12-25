@@ -171,15 +171,25 @@ bool save_config(const std::filesystem::path& path, const Preferences& prefs) no
 } catch (...) { return false; }
 
 // Separate from settings.v1, which legacy versions round-trip byte for byte.
-bool load_wps(const std::filesystem::path& config) noexcept try {
+static bool read_flag(const std::filesystem::path& config,const wchar_t* name,std::string_view on) noexcept try {
     if (config.empty()) return false;
-    const auto path=config.parent_path()/L"wps.v1";
+    const auto path=config.parent_path()/name;
     wil::unique_hfile file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
         nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
     char data[5]{};
     DWORD n{};
     return file && ReadFile(file.get(),data,sizeof(data),&n,nullptr) && n==4 &&
-           std::string_view(data,n)=="THW1";
+           std::string_view(data,n)==on;
+} catch (...) { return false; }
+
+bool load_wps(const std::filesystem::path& config) noexcept {
+    return read_flag(config,L"wps.v1","THW1");
+}
+bool load_wpp(const std::filesystem::path& config) noexcept {
+    return read_flag(config,L"wpp.v1","THP1");
+}
+bool save_wpp(const std::filesystem::path& config,bool enabled) noexcept try {
+    return !config.empty() && replace_file(config.parent_path()/L"wpp.v1",enabled?"THP1":"THP0");
 } catch (...) { return false; }
 
 bool save_wps(const std::filesystem::path& config,bool enabled) noexcept try {
@@ -212,7 +222,8 @@ bool should_introduce(const std::filesystem::path& config,bool quiet) noexcept t
     if (quiet || config.empty()) return false;
     const auto folder=config.parent_path();
     return !std::filesystem::exists(config) && !std::filesystem::exists(folder/L"language.v1") &&
-        !std::filesystem::exists(folder/L"appearance.v1") && !std::filesystem::exists(folder/L"wps.v1");
+        !std::filesystem::exists(folder/L"appearance.v1") &&
+        !std::filesystem::exists(folder/L"wps.v1") && !std::filesystem::exists(folder/L"wpp.v1");
 } catch (...) { return false; }
 
 Language load_language(const std::filesystem::path& config) noexcept try {

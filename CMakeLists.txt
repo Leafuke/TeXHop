@@ -56,7 +56,7 @@ set(desktop_resources "${CMAKE_CURRENT_BINARY_DIR}/app.rc" "${CMAKE_CURRENT_BINA
 
 add_library(texhop_core STATIC
     src/core/converter.cpp src/core/inspection.cpp src/core/unicode.cpp src/core/resource.cpp
-    src/core/validate.cpp src/core/omml/equation.cpp src/core/omml/document.cpp
+    src/core/validate.cpp src/core/omml/equation.cpp src/core/omml/document.cpp src/core/omml/presentation.cpp
     src/core/zip.cpp src/engine/quickjs_engine.cpp
     src/core/cf_html.cpp src/core/format_policy.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
 texhop_target(texhop_core)
@@ -88,7 +88,8 @@ if(BUILD_TESTING)
                T146 T147 T148 T149 T150 T151 T152 T153 T154 T155
                T156 T157 T158 T159 T160 T161 T162 T163 T164 T165 T166 T167 T168 T169 T170
                T171 T172 T173 T174 T175 T176 T177 T178 T179 T180 T181 T182 T183 T184 T185
-               T186 T187 T188 T189 T190 T191 T192 T193 T194 T195 T196 T197 T198 T199 T200)
+               T186 T187 T188 T189 T190 T191 T192 T193 T194 T195 T196 T197 T198 T199 T200
+               T201 T202 T203 T204 T205 T206 T207 T208 T209 T210 T211 T212 T213 T214 T215 T216)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()

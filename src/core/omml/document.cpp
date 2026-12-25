@@ -1,5 +1,4 @@
-#include "core/omml/tree.hpp"
-#include "core/zip.hpp"
+#include "core/omml/presentation.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -41,13 +40,25 @@ std::size_t inspect_xml(View xml,const engine::Context& control) {
     return count;
 }
 
-struct Style {
-    bool bold{}, italic{}, strike{}, underline{}, code{};
-    View script{},color{},fill{};
-    int size{};
-    unsigned link{};
-};
+} // namespace
 
+std::string checked_zip(std::span<const ZipPart> parts,std::string_view main_part,
+                        std::size_t count,const engine::Context& control,std::size_t limit) {
+    budget(limit>=22 && limit<=Buffer::capacity);
+    std::size_t remaining=limit-22;
+    for (const auto& part:parts) {
+        const auto bytes=part.data.size()+76+2*part.name.size();
+        budget(bytes<=remaining);
+        remaining-=bytes;
+        require(inspect_xml(part.data,control)==(part.name==main_part?count:0));
+    }
+    check(control);
+    auto archive=stored_zip(parts,control.stop);
+    require(archive.size()==limit-remaining);
+    return archive;
+}
+
+namespace {
 // These values have already passed the XHTML allowlist.
 unsigned number(View digits,unsigned fallback=1) {
     if (digits.empty()) return fallback;
@@ -70,18 +81,25 @@ View css(View declarations,View key) {
 class Document : public Buffer {
     engine::Output& output;
     const engine::Context& control;
+    const Limits& limits;
+    bool writer;
+    std::optional<Presentation> slides;
     bool open{};
     std::size_t last_properties{},next{};
     Buffer relationships,definitions,numbers;
-    unsigned links{},lists{},pending_number{},depth{},quote{};
+    unsigned links{},lists{},pending_number{},ordinal{},depth{},quote{};
     void start_paragraph(View spacing={},bool rule=false) {
         if (open) return;
         open=true;
+        if (slides) slides->start_paragraph(quote+depth,rule,pending_number!=0,ordinal);
+        if (writer) start_word_paragraph(spacing,rule);
+        pending_number=0;
+    }
+    void start_word_paragraph(View spacing={},bool rule=false) {
         add("<w:p><w:pPr>");
         if (pending_number) {
             add("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"");
             add(std::to_string(pending_number));add("\"/></w:numPr>");
-            pending_number=0;
         }
         if (rule) add("<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:color=\"auto\"/></w:pBdr>");
         if (!spacing.empty()) {
@@ -101,11 +119,15 @@ class Document : public Buffer {
         add("</w:pPr>");
     }
     void finish_paragraph() {
-        if (open) add("</w:p>");
+        if (!open) return;
+        if (slides) slides->finish_paragraph();
+        if (writer) add("</w:p>");
         open=false;
     }
     void run(View s,const Style& style) {
         start_paragraph();
+        if (slides) slides->run(s,style);
+        if (!writer) return;
         if (style.link) {add("<w:hyperlink r:id=\"link");add(std::to_string(style.link));add("\">");}
         add("<w:r><w:rPr>");
         if (style.bold) add("<w:b/>");
@@ -138,7 +160,9 @@ class Document : public Buffer {
         if (display) finish_paragraph();
         start_paragraph();
         try {
-            add(equation(n,control));
+            const auto math=equation(n,control);
+            if (writer) add(math);
+            if (slides) slides->formula(math);
             ++r.wps_count;
         } catch (const Unsupported&) {
             if (source.literal.empty()) throw ConvertReason{ConvertCode::WpsUnsupported,{},source.number};
@@ -150,6 +174,7 @@ class Document : public Buffer {
     // Give each independent list its own numbering stream. A value override
     // starts a new one so subsequent siblings continue at the right number.
     unsigned numbering(bool ordered,unsigned first) {
+        if (!writer) return ++lists;
         const auto id=std::to_string(++lists);
         definitions.add("<w:abstractNum w:abstractNumId=\""+id+"\"><w:multiLevelType w:val=\"singleLevel\"/>"
                         "<w:lvl w:ilvl=\"0\"><w:start w:val=\""+std::to_string(first)+"\"/>");
@@ -163,11 +188,14 @@ class Document : public Buffer {
     void list(const Node& n,Style style) {
         finish_paragraph();
         ++depth;
-        unsigned id{};
+        const bool ordered=n.tag=="ol";
+        unsigned id{},position=number(n.attr("start"));
         for (const auto& item:n.children) {
             require(item.tag=="li");
             const auto value=item.attr("value");
-            if (!id || !value.empty()) id=numbering(n.tag=="ol",number(value,number(n.attr("start"))));
+            if (!value.empty()) position=number(value);
+            if (!id || !value.empty()) id=numbering(ordered,position);
+            ordinal=ordered ? position++ : 0;
             pending_number=id;
             for (const auto& child:item.children) {
                 if (pending_number && (child.tag=="ol" || child.tag=="ul" || child.tag=="table")) start_paragraph();
@@ -224,37 +252,44 @@ class Document : public Buffer {
             }
         }
         require(columns && std::ranges::none_of(carry,[](const Span& s){return s.left!=0;}));
-        add("<w:tbl><w:tblPr><w:tblW w:type=\"pct\" w:w=\"5000\"/><w:tblBorders>");
-        for (auto edge:{"top","left","bottom","right","insideH","insideV"}) {
-            add("<w:");add(edge);add(" w:val=\"single\" w:sz=\"4\" w:color=\"auto\"/>");
+        if (writer) {
+            add("<w:tbl><w:tblPr><w:tblW w:type=\"pct\" w:w=\"5000\"/><w:tblBorders>");
+            for (auto edge:{"top","left","bottom","right","insideH","insideV"}) {
+                add("<w:");add(edge);add(" w:val=\"single\" w:sz=\"4\" w:color=\"auto\"/>");
+            }
+            add("</w:tblBorders></w:tblPr><w:tblGrid>");
+            for (unsigned i=0;i<columns;++i) {
+                add("<w:gridCol w:w=\"");add(std::to_string(8400/columns));add("\"/>");
+            }
+            add("</w:tblGrid>");
         }
-        add("</w:tblBorders></w:tblPr><w:tblGrid>");
-        for (unsigned i=0;i<columns;++i) {
-            add("<w:gridCol w:w=\"");add(std::to_string(8400/columns));add("\"/>");
-        }
-        add("</w:tblGrid>");
         for (const auto& line:grid) {
             check(control);
-            add("<w:tr>");
+            if (writer) add("<w:tr>");
+            if (slides) slides->begin_row();
             for (const auto& [td,width]:line) {
-                add("<w:tc><w:tcPr>");
-                if (width>1) {add("<w:gridSpan w:val=\"");add(std::to_string(width));add("\"/>");}
-                if (!td) add("<w:vMerge/>");
-                else if (number(td->attr("rowspan"))>1) add("<w:vMerge w:val=\"restart\"/>");
-                add("</w:tcPr>");
+                if (writer) {
+                    add("<w:tc><w:tcPr>");
+                    if (width>1) {add("<w:gridSpan w:val=\"");add(std::to_string(width));add("\"/>");}
+                    if (!td) add("<w:vMerge/>");
+                    else if (number(td->attr("rowspan"))>1) add("<w:vMerge w:val=\"restart\"/>");
+                    add("</w:tcPr>");
+                }
+                if (slides) slides->cell(width);
                 last_properties=0;
                 if (td) {
                     auto cell=style;
                     if (td->tag=="th") cell.bold=true;
                     for (const auto& child:td->children) visit(child,cell);
                 }
-                if (!last_properties) start_paragraph();
+                if (writer && !last_properties) start_paragraph();
                 finish_paragraph();
-                add("</w:tc>");
+                if (writer) add("</w:tc>");
             }
-            add("</w:tr>");
+            if (writer) add("</w:tr>");
+            if (slides) slides->end_row();
         }
-        add("</w:tbl>");
+        if (writer) add("</w:tbl>");
         last_properties=0;
     }
     void visit(const Node& n,Style style) {
@@ -262,7 +297,12 @@ class Document : public Buffer {
         const auto& tag=n.tag;
         if (tag.empty()) { run(n.text,style); return; }
         if (tag=="math") {formula(n,style);return;}
-        if (tag=="br") {start_paragraph();add("<w:r><w:br/></w:r>");return;}
+        if (tag=="br") {
+            start_paragraph();
+            if (writer) add("<w:r><w:br/></w:r>");
+            if (slides) slides->line_break();
+            return;
+        }
         const bool heading=tag.size()==2 && tag[0]=='h' && tag[1]>='1' && tag[1]<='6';
         const bool block=heading || tag=="p" || tag=="pre" || tag=="blockquote";
         if (block) finish_paragraph();
@@ -298,15 +338,31 @@ class Document : public Buffer {
         if (block) finish_paragraph();
     }
 public:
-    Document(engine::Output& o,const engine::Context& ctx):output(o),control(ctx) {}
-    std::string build(const Node& root) {
-        add(start);
+    Document(engine::Output& o,const engine::Context& ctx,const Limits& flags)
+        :output(o),control(ctx),limits(flags),writer(flags.wps) {
+        if (flags.wpp) slides.emplace();
+    }
+    Packages build(const Node& root) {
+        if (writer) add(start);
         for (const auto& c:root.children) visit(c,{});
-        if (!last_properties) start_paragraph();
         finish_paragraph();
         const auto& report=output.report;
         if (!report.wps_count) throw ConvertReason{ConvertCode::WpsUnsupported,{},report.first_wps_issue};
-        require(next==output.sources.size() && next==report.wps_count+report.wps_literal && last_properties);
+        require(next==output.sources.size() && next==report.wps_count+report.wps_literal);
+        Packages result;
+        // The drawing shares hyperlink IDs only, never Word numbering parts.
+        if (slides) result.presentation=slides->build(relationships.xml,report.wps_count,control,limits.max_output_bytes);
+        if (writer) result.writer=docx(report.wps_count);
+        return result;
+    }
+private:
+    std::string docx(std::size_t count) {
+        // A terminal Word table needs a closing paragraph. Do not add a
+        // corresponding empty line to the presentation text.
+        if (!last_properties) {
+            start_word_paragraph();
+            add("</w:p>");
+        }
         // WPS treats a full document's final paragraph mark as pasted text.
         xml.insert(last_properties,"<w:doNotImportParagraphEnd/>");
         budget(xml.size()<=capacity);
@@ -327,23 +383,13 @@ public:
         parts.push_back({"[Content_Types].xml",declarations+"</Types>"});
         parts.push_back({"_rels/.rels",std::string(rels)+std::string(main_rel)+"</Relationships>"});
         parts.push_back({"word/document.xml",std::move(xml)});
-        std::size_t remaining=capacity-22;
-        for (const auto& part:parts) {
-            auto bytes=part.data.size()+76+2*part.name.size();
-            budget(bytes<=remaining);
-            remaining-=bytes;
-            require(inspect_xml(part.data,control)==(part.name=="word/document.xml"?report.wps_count:0));
-        }
-        check(control);
-        auto archive=stored_zip(parts,control.stop);
-        require(archive.size()==capacity-remaining);
-        return archive;
+        return checked_zip(parts,"word/document.xml",count,control,limits.max_output_bytes);
     }
 };
 } // namespace
 
-std::string package(const Node& root,engine::Output& output,const engine::Context& control) {
+Packages package(const Node& root,engine::Output& output,const engine::Context& control,const Limits& limits) {
     require(root.children.size()==1 && root.children.front().tag=="texhop-root");
-    return Document(output,control).build(root.children.front());
+    return Document(output,control,limits).build(root.children.front());
 }
 } // namespace texhop::omml

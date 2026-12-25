@@ -77,6 +77,15 @@ class Writer : public Buffer {
         return one_of(n.tag,{"msub","msup","msubsup","munder","mover","munderover"}) &&
             n.children.front().tag=="mo" && large(n.children.front().text);
     }
+    // WPS Presentation shows an empty placeholder if an integral's vector
+    // is emitted as a sibling of the operator instead of inside its operand.
+    static bool vector_operand(const Node& op,const Node& next) {
+        const auto& base=op.tag=="mo" ? op : op.children.front();
+        const auto& c=next.children;
+        return base.text=="∫" && next.tag=="mover" && next.attr("accent")=="true" &&
+            c.size()==2 && c[0].tag=="mi" && single(c[0].text) &&
+            c[1].tag=="mo" && accent(c[1].text)=="⃗";
+    }
     void sequence(Children nodes,View style) {
         for (std::size_t i=0;i<nodes.size();++i) {
             const auto& n=nodes[i];
@@ -84,7 +93,8 @@ class Writer : public Buffer {
                 // Only bind an explicit first operand. Never swallow an
                 // adjacent operator, sign, differential or another integral.
                 const Node* operand=nullptr;
-                if (i+1<nodes.size() && one_of(nodes[i+1].tag,{"mi","mn","mfrac","msqrt","mroot","msup","msub","msubsup"}) &&
+                if (i+1<nodes.size() && (vector_operand(n,nodes[i+1]) ||
+                    one_of(nodes[i+1].tag,{"mi","mn","mfrac","msqrt","mroot","msup","msub","msubsup"})) &&
                     !is_nary(nodes[i+1])) operand=&nodes[++i];
                 nary(n,style,operand);
             } else write(n,style);

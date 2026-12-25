@@ -5,7 +5,7 @@
 #include <span>
 
 namespace texhop::diagnostics {
-enum class Target { Unspecified, OneNote, Word, Wps, Other };
+enum class Target { Unspecified, OneNote, Word, Wps, PowerPoint, Wpp, Other };
 enum class Symptom { Unspecified, Skipped, Literal, WrongMath, Formatting, Editing, Slow, Other };
 
 // The preview and ZIP come from the very same fixed-name parts. The only

@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <string_view>
+#include <stdexcept>
 
 namespace {
 using namespace texhop;
@@ -23,10 +24,11 @@ struct Sample {
     std::string_view rich{};
 };
 
-int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=false, bool packet=false) {
+int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=false, bool packet=false, bool wpp=false) {
     const DecodedHtml source{sample.rich, sample.rich, sample.rich};
     Limits limits;
     limits.wps=wps;
+    limits.wpp=wpp;
     const auto converted = Converter{}.convert(sample.input, limits, {}, {}, sample.rich.empty() ? nullptr : &source);
     const auto original = to_utf16(sample.input);
     if (!converted || !original ||
@@ -45,17 +47,23 @@ int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=f
         port.replace(*original);
         if (!sample.rich.empty()) port.at(sim::F::Html)=encode_cf_html(sample.rich).value();
         Request request{1,Mode::Manual,port.seq};
-        request.wps=true;
+        request.wps=wps;
+        request.wpp=wpp;
         Clipboard cb(std::move(backend),SessionId{});
         auto snapshot=cb.read(request);
         if (!snapshot) return 1;
-        auto result=cb.commit(request,*snapshot,converted->html(),[]{return true;},{},false,converted->wps());
-        if (!result.has_wps || !result.has_marker || result.state!=CommitState::Published) return 1;
+        auto result=cb.commit(request,*snapshot,converted->html(),[]{return true;},{},false,converted->wps(),converted->wpp());
+        if (result.has_wps!=wps || result.has_wpp!=wpp || !result.has_marker || result.state!=CommitState::Published) return 1;
         std::vector<ZipPart> parts;
-        for (const auto* name:{"html.bin","unicode.bin","wps.docx","marker.bin"}) {
-            const auto format=port.order[parts.size()];
+        const auto part=[&](sim::F format,const char* name) {
+            if (port.order.at(parts.size())!=format) throw std::logic_error("clipboard format order");
             parts.push_back({name,std::string(sim::raw(port.at(format)))});
-        }
+        };
+        part(sim::F::Html,"html.bin");
+        part(sim::F::Text,"unicode.bin");
+        if (wps) part(sim::F::Wps,"wps.docx");
+        if (wpp) part(sim::F::Wpp,"wpp.zip");
+        part(sim::F::Marker,"marker.bin");
         port.audit();
         auto bytes=stored_zip(parts,{});
         return _setmode(_fileno(stdout),_O_BINARY)!=-1 &&
@@ -141,13 +149,18 @@ int main(int argc, char** argv) try {
     if (argc == 3 && std::string_view(argv[1]) == "--html") {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, true);
     }
-    if (argc == 3 && std::string_view(argv[1]) == "--packet") {
-        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true, true);
+    if (argc==3) {
+        const std::string_view cmd=argv[1];
+        if (cmd=="--packet" || cmd=="--default-packet" || cmd=="--wpp-packet" || cmd=="--both-packet") {
+            for (const auto& s:samples) if (s.name==argv[2])
+                return probe(s,false,false,cmd=="--packet" || cmd=="--both-packet",true,
+                             cmd=="--wpp-packet" || cmd=="--both-packet");
+        }
     }
     if (argc == 3 && std::string_view(argv[1]) == "--wps") {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true);
     }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--wps|--packet|--publish base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|laplace|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--wps|--packet|--default-packet|--wpp-packet|--both-packet|--publish base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|laplace|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

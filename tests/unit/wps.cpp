@@ -249,3 +249,93 @@ TEST(T175) {
     s.finish(a->job_id);
     CHECK(!s.take()->wps);
 }
+
+namespace {
+Conversion slides(std::string_view src,std::string_view rich={},bool writer=false) {
+    const DecodedHtml doc{rich,rich,rich};
+    Limits limits;
+    limits.wps=writer;
+    limits.wpp=true;
+    return Converter{}.convert(src,limits,{},{},rich.empty()?nullptr:&doc);
+}
+}
+TEST(T201) {
+    const auto src=R"(行内 $\frac{1}{2d}$ 和独立式
+
+\[x^2\])";
+    auto a=slides(src),b=slides(src,{},true),w=wps(src),plain=Converter{}.convert(src);
+    CHECK(a && b && w && plain && a->wps().empty() && w->wpp().empty() && plain->wpp().empty());
+    CHECK(a->wpp()==b->wpp() && b->wps()==w->wps() && a->html()==plain->html());
+    const auto zip=a->wpp();
+    CHECK(zip.starts_with("PK\x03\x04") && zip.substr(zip.size()-22,4)=="PK\x05\x06");
+    CHECK(occurrences(zip,"PK\x01\x02")==3 && zip.contains("clipboard/drawings/drawing1.xml"));
+    CHECK(zip.contains("<a14:m><m:oMath>") && zip.contains("<a14:m><m:oMathPara>"));
+    CHECK(zip.contains("<lc:lockedCanvas>") && zip.contains("<m:den>") && !zip.contains("<w:"));
+    CHECK(occurrences(zip,"<m:oMath>")==2 && b->report().wps_count==2);
+}
+TEST(T202) {
+    auto a=slides(resource(IDR_COMPLEX)),b=slides(resource(IDR_COMPLEX),resource(IDR_COMPLEX_KATEX),true);
+    for (const auto* r:{&a,&b}) {
+        CHECK(*r && (*r)->report().wps_count==6 && !(*r)->report().wps_literal);
+        auto z=(*r)->wpp();
+        CHECK(z.contains("<m:e><m:acc>") && !z.contains("<m:e/></m:nary><m:acc>"));
+        CHECK(z.contains("否则") && z.contains("<m:rad>") && z.contains("<m:e></m:e>"));
+    }
+    CHECK(math(R"($\int_0^1 + x$)").contains("<m:e/></m:nary>"));
+    CHECK(math(R"($\int_0^1\int_0^1 x$)").contains("<m:e/></m:nary><m:nary>"));
+}
+TEST(T203) {
+    auto r=slides(R"(甲 $x$ 乙 $\phantom{x}+a$ 丙 $y$)",{},true);
+    CHECK(r && r->report().wps_count==2 && r->report().wps_literal==1 && r->report().first_wps_issue==2);
+    for (auto zip:{r->wps(),r->wpp()}) CHECK(zip.contains(R"($\phantom{x}+a$)") && occurrences(zip,"<m:oMath>")==2);
+    auto bad=slides(R"($\phantom{x}+a$)");
+    CHECK(!bad && bad.error().code==ConvertCode::WpsUnsupported && bad.error().formula_number==1);
+}
+TEST(T204) {
+    auto r=slides("已有 x","<p>已有 <math><mi>x</mi></math></p>");
+    CHECK(r && !r->converted() && r->report().preserved==1 && r->report().wps_count==1);
+    auto bad=slides("a $b$","<math><menclose notation='circle'><mi>a</mi></menclose></math> $b$");
+    CHECK(!bad && bad.error().code==ConvertCode::WpsUnsupported && bad.error().formula_number==1);
+    CHECK(!slides("x³","<math><msup><mi>x</mi><mn>2</mn></msup></math>"));
+}
+TEST(T205) {
+    auto r=slides("x $a$","<a href='https://example.org/p?a=1&amp;b=2'>x</a> $a$",true);
+    CHECK(r && r->wpp().contains("clipboard/drawings/_rels/drawing1.xml.rels"));
+    CHECK(r->wpp().contains("a:hlinkClick") && r->wpp().contains("https://example.org/p?a=1&amp;b=2"));
+    auto t=slides("甲 $x$ 乙","<table><tr><td rowspan='2'>甲</td><td>$x$</td></tr><tr><td>乙</td></tr></table>",true);
+    CHECK(t && t->wps().contains("<w:vMerge/>") && occurrences(t->wpp(),"<a:p>")==2);
+    CHECK(t->wpp().contains("甲") && t->wpp().contains("乙") && t->wpp().contains("<a:t>\t</a:t>"));
+    CHECK(occurrences(t->wpp(),"<m:oMath>")==1);
+}
+TEST(T206) {
+    auto a=slides("5.甲 $x$ 8.乙 6.丙","<ol start='5'><li>甲 $x$<ol start='8'><li>乙</li></ol></li><li>丙</li></ol>",true);
+    CHECK(a && a->wpp().contains(">5. ") && a->wpp().contains(">8. ") && a->wpp().contains(">6. "));
+    CHECK(!a->wpp().contains("numbering.xml") && a->wps().contains("numbering.xml"));
+    auto b=slides("**甲** $x$ & \x60y\x60\n\n---\n\n> $z$");
+    CHECK(b && b->wpp().contains(" b=\"1\"") && b->wpp().contains("Consolas") && b->wpp().contains("&amp;"));
+}
+TEST(T207) {
+    Limits l;
+    l.wpp=true;
+    auto ref=Converter{}.convert("$x$",l);
+    CHECK(ref && ref->wpp().size()>ref->html().size());
+    l.max_output_bytes=ref->wpp().size()-1;
+    auto r=Converter{}.convert("$x$",l);
+    CHECK(!r && r.error().code==ConvertCode::LimitExceeded);
+    ++l.max_output_bytes;
+    CHECK(Converter{}.convert("$x$",l));
+}
+TEST(T208) {
+    reader::Client c;
+    Request r{9008,Mode::Manual,21};
+    r.wpp=true;
+    CHECK(c.read(r,Clock::now()+2s).value().has_html());
+    Scheduler s;
+    CHECK(s.submit(Mode::Auto,22,{},{},false,true));
+    auto a=s.take();
+    CHECK(a && a->wpp && !a->wps);
+    CHECK(s.submit(Mode::Restore,23,{},{},true,true));
+    CHECK(a->stop.stop_requested());
+    s.finish(a->job_id);
+    CHECK(!s.take()->native_math());
+}

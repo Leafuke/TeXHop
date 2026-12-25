@@ -19,7 +19,8 @@ struct Limits {
     std::size_t max_js_heap_bytes = 32u << 20;
     std::size_t max_js_stack_bytes = 1u << 20;
     std::chrono::milliseconds conversion_timeout{2000};
-    bool wps{};
+    bool wps{}, wpp{};
+    bool native_math() const noexcept {return wps || wpp;}
 };
 enum class ConvertCode {
     NoMath, InvalidInput, AmbiguousTable, UnclosedDelimiter, ParseFailed,
@@ -45,14 +46,15 @@ struct ConversionReport {
 class RenderedFragment {
     friend class Converter;
     std::string html_;
-    std::string wps_;
+    std::string wps_, wpp_;
     std::size_t inline_count_;
     std::size_t display_count_;
     ConversionReport report_;
-    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport,std::string);
+    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport,std::string,std::string);
 public:
     std::string_view html() const noexcept;
     std::string_view wps() const noexcept {return wps_;}
+    std::string_view wpp() const noexcept {return wpp_;}
     const ConversionReport& report() const noexcept { return report_; }
     std::size_t converted() const noexcept { return inline_count_ + display_count_ - report_.preserved; }
     std::size_t inline_count() const noexcept;

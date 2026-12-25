@@ -107,7 +107,8 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
     const auto timeout=std::clamp(std::chrono::ceil<std::chrono::milliseconds>(deadline-Clock::now()),1ms,2000ms);
     RequestHeader h{req.job_id,generation_,++attempt_,req.request_seq,unsigned(req.mode),0,0,
                     static_cast<std::uint32_t>(timeout.count())};
-    h.wps=req.wps;
+    // Only the MathML eligibility bit crosses into the read-only process.
+    h.wps=req.native_math();
     if (req.sources) {
         h.scope=unsigned(req.sources->scope);
         for (const auto& name:req.sources->names) {

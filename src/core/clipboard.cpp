@@ -122,7 +122,7 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         snapshot.html_backup = std::move(*bytes);
     }
     // Ordinary text does not need an extra request for a private rich copy.
-    if (formats->html || inspect(snapshot,request.wps)==None)
+    if (formats->html || inspect(snapshot,request.native_math())==None)
         snapshot.risk=assess_formats(port,*formats,snapshot.original);
     if (owner!=port.owner_id()) return std::unexpected(Stale);
     snapshot.snapshot_seq = port.sequence();
@@ -154,12 +154,13 @@ ClipboardError validate_text(std::wstring_view text) noexcept {
 }
 
 struct PreparedWrite {
-    Block html, text, marker, wps;
+    Block html, text, marker, wps, wpp;
     Block old_html, old_text, history, cloud;
 };
 
 ClipboardError prepare(ClipboardPort& port, const Snapshot& snapshot, std::string_view html,
-                       const std::optional<SessionId>& session, PreparedWrite& out, std::string_view wps={}) {
+                       const std::optional<SessionId>& session, PreparedWrite& out, std::string_view wps={},
+                       std::string_view wpp={}) {
     if (auto reason = validate_text(snapshot.original); reason != None) return reason;
     auto encoded = encode_cf_html(html);
     if (!encoded) return encoded.error() == CodecError::TooLarge ? TooLarge : InvalidHtml;
@@ -171,13 +172,17 @@ ClipboardError prepare(ClipboardPort& port, const Snapshot& snapshot, std::strin
     out.old_text = port.prepare(Format::Text, text);
     if (!out.html || !out.text || !out.old_text) return PrepareFailed;
 
-    // Binary DOCX. Include internal zeroes and never append a terminator.
-    if (!wps.empty()) {
-        if (wps.size()>(8u<<20)) return TooLarge;
-        if (!wps.starts_with("PK\x03\x04")) return PrepareFailed;
-        out.wps=port.prepare(Format::Wps,std::as_bytes(std::span{wps.data(),wps.size()}));
-        if (!out.wps) return PrepareFailed;
-    }
+    // Allocate both binary packages before EmptyClipboard. Preserve embedded
+    // zeroes and never add a text terminator.
+    const auto binary=[&](Format format,std::string_view bytes,Block& block) {
+        if (bytes.empty()) return None;
+        if (bytes.size()>(8u<<20)) return TooLarge;
+        if (!bytes.starts_with("PK\x03\x04")) return PrepareFailed;
+        block=port.prepare(format,std::as_bytes(std::span{bytes.data(),bytes.size()}));
+        return block ? None : PrepareFailed;
+    };
+    if (auto err=binary(Format::Wps,wps,out.wps); err!=None) return err;
+    if (auto err=binary(Format::Wpp,wpp,out.wpp); err!=None) return err;
     if (snapshot.has_html()) {
         out.old_html = port.prepare(Format::Html, snapshot.html_backup);
         if (!out.old_html) return PrepareFailed;
@@ -217,11 +222,11 @@ void publish(ClipboardPort& port, PreparedWrite& data, CommitResult& result) noe
         }
         if (result.has_text) {
             result.state = CommitState::Published;
-            if (data.wps) {
-                result.has_wps=data.wps->publish();
-                // Keep the usable HTML and original, with the same recovery rules.
-                if (!result.has_wps) result.error=WpsFailed;
-            }
+            // Both formats are optional and independent. One failure must not
+            // suppress the other or invalidate the HTML/text recovery path.
+            if (data.wps) result.has_wps=data.wps->publish();
+            if (data.wpp) result.has_wpp=data.wpp->publish();
+            if ((data.wps && !result.has_wps) || (data.wpp && !result.has_wpp)) result.error=WpsFailed;
             result.has_marker = data.marker && data.marker->publish();
         } else {
             // The new HTML remains available. Replacing or clearing it would
@@ -306,15 +311,16 @@ Capture Clipboard::read(const Request& request) noexcept {
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
     if (!result) return result;
     if (auto reason = validate_text(result->original); reason != None) return std::unexpected(reason);
-    if (auto reason = inspect(*result,request.wps); reason != None) return std::unexpected(reason);
+    if (auto reason = inspect(*result,request.native_math()); reason != None) return std::unexpected(reason);
     return result;
 }
 
 CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
                                std::string_view html, const std::function<bool()>& enter_commit,
-                               const std::function<bool()>& retry_busy,bool confirmed,std::string_view wps) noexcept {
+                               const std::function<bool()>& retry_busy,bool confirmed,std::string_view wps,
+                               std::string_view wpp) noexcept {
     CommitResult result{request.job_id};
-    if (request.wps ? wps.empty() : !wps.empty()) {
+    if (request.wps != !wps.empty() || request.wpp != !wpp.empty()) {
         result.error=PrepareFailed;
         return result;
     }
@@ -331,7 +337,7 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
     PreparedWrite data;
     const auto preparing = std::chrono::steady_clock::now();
     try {
-        result.error = prepare(*port_, snapshot, html, session_, data,wps);
+        result.error = prepare(*port_, snapshot, html, session_, data,wps,wpp);
     } catch (...) {
         result.error = PrepareFailed;
     }

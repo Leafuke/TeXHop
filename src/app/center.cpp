@@ -33,6 +33,9 @@ std::wstring explanation(const Event& e) {
     view.commit.state=e.state;
     view.commit.error=e.clipboard;
     view.commit.has_wps=e.wps_published;
+    view.commit.has_wpp=e.wpp_published;
+    view.wps_requested=e.wps_requested;
+    view.wpp_requested=e.wpp_requested;
     view.mode=e.mode;
     view.risk=e.risk;
     view.limited_restore=e.limited_restore;

@@ -34,6 +34,9 @@ struct Pipeline {
     Report run_wps(Mode mode=Mode::Auto) {
         return wait(worker.submit(mode,port.seq,{},{},true));
     }
+    Report run_wpp(Mode mode=Mode::Auto,bool writer=false) {
+        return wait(worker.submit(mode,port.seq,{},{},writer,true));
+    }
     Report wait(std::uint64_t job,bool idle=true) {
         std::unique_lock lock(mutex);
         CHECK(job && changed.wait_for(lock, 8s, [this]{ return !results.empty(); }));
@@ -1154,4 +1157,103 @@ TEST(T200) {
     std::unique_lock lock(p.mutex);
     CHECK(p.changed.wait_for(lock,5s,[&]{return !p.results.empty() && p.results.back().worker_stopped;}));
     CHECK(!emptied);
+}
+
+TEST(T209) {
+    for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+        for (bool writer:{false,true}) {
+            Pipeline p;
+            const auto original=p.port.contents;
+            const auto r=p.run_wpp(mode,writer);
+            CHECK(r.wpp_requested && r.commit.has_wpp && r.wps_requested==writer && r.commit.has_wps==writer);
+            CHECK(r.commit.has_marker && r.conversion.wps_count==1 && p.port.empties==1);
+            CHECK(p.port.order[0]==F::Html && p.port.order[1]==F::Text &&
+                p.port.order[writer?3:2]==F::Wpp && p.port.order[writer?4:3]==F::Marker);
+            CHECK(raw(p.port.at(F::Wpp)).contains("clipboard/drawings/drawing1.xml"));
+            CHECK(p.run_wpp(mode,writer).commit.error==Error::OwnWrite);
+            auto restore=p.run_wpp(Mode::Restore,true);
+            CHECK(!restore.wpp_requested && !restore.wps_requested && restore.commit.state==State::Restored);
+            CHECK(p.port.contents==original);
+        }
+    }
+}
+TEST(T210) {
+    Pipeline p;
+    p.port.replace(L"已有 x");
+    p.port.at(F::Html)=encode_cf_html("<p>已有 <math><mi>x</mi></math></p>").value();
+    CHECK(p.run().commit.error==Error::AlreadyStructured);
+    auto r=p.run_wpp();
+    CHECK(r.commit.has_wpp && !r.formulas && !r.commit.has_wps && !describe(r).contains(tr(Msg::Merged)));
+    CHECK(r.conversion.wps_count==1 && describe(r).contains(L"WPS"));
+    p.port.replace(L"a $b$");
+    p.port.at(F::Html)=encode_cf_html("<math><menclose notation='circle'><mi>a</mi></menclose></math> $b$").value();
+    auto before=p.port.contents;
+    auto bad=p.run_wpp(Mode::Manual,true);
+    CHECK(bad.conversion_error && bad.conversion_error->code==ConvertCode::WpsUnsupported);
+    CHECK(p.port.contents==before && p.port.empties==1);
+}
+TEST(T211) {
+    for (int fail:{3,4}) {
+        Pipeline p;
+        const auto before=p.port.contents;
+        p.port.fail_set={fail};
+        auto r=p.run_wpp(Mode::Once,true);
+        CHECK(r.commit.error==Error::WpsFailed && r.commit.state==State::Published && r.commit.has_marker);
+        CHECK(r.commit.has_wps==(fail==4) && r.commit.has_wpp==(fail==3));
+        CHECK(describe(r)==tr(fail==4 ? Msg::WppFailed : Msg::WriterFailed));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==before);
+    }
+}
+TEST(T212) {
+    Pipeline p;
+    const auto before=p.port.contents;
+    p.port.fail_alloc={5};
+    auto r=p.run_wpp(Mode::Manual,true);
+    CHECK(r.commit.error==Error::PrepareFailed && !p.port.empties && p.port.contents==before);
+    auto adapter=std::make_unique<Fake>();
+    auto& port=*adapter;
+    Clipboard cb(std::move(adapter));
+    Request req{9,Mode::Manual,port.seq};
+    req.wpp=true;
+    auto snap=cb.read(req).value();
+    for (auto bad:{"","invalid"})
+        CHECK(cb.commit(req,snap,fragment,[]{return true;},{},false,{},bad).error==Error::PrepareFailed);
+    CHECK(!port.empties);
+    port.audit();
+}
+TEST(T213) {
+    Pipeline p;
+    p.port.extra.unknown=true;
+    auto r=p.run_wpp(Mode::Manual,true);
+    CHECK(r.awaiting_confirmation && !p.port.empties && p.worker.decide(r.commit.job_id,true));
+    auto done=p.wait(r.commit.job_id);
+    CHECK(done.commit.has_wps && done.commit.has_wpp && done.limited_restore && done.wpp_requested);
+    p.port.replace(L"$x$");
+    auto next=p.run_wpp(Mode::Manual);
+    CHECK(next.awaiting_confirmation);
+    p.port.replace(L"新内容");
+    CHECK(p.worker.decide(next.commit.job_id,true));
+    CHECK(p.wait(next.commit.job_id).commit.error==Error::Stale && p.port.empties==1);
+}
+TEST(T214) {
+    Pipeline p;
+    p.port.replace(LR"(私密 $x$ 与 $\phantom{x}+a$)");
+    auto r=p.run_wpp();
+    CHECK(r.commit.has_wpp && r.conversion.wps_literal==1 && r.conversion.first_wps_issue==2);
+    auto json=diagnostics::details(diagnostics::summarize(r));
+    CHECK(json.contains(R"("wpp":{"written":true,"equations":1,"additional_literal":1})"));
+    CHECK(!json.contains("\"wps\":") && !json.contains("私密") && !json.contains("phantom") && !json.contains("drawing1"));
+}
+TEST(T215) {
+    Pipeline p;
+    p.port.extra.excluded=true;
+    CHECK(p.run_wpp().commit.error==Error::Protected && !p.port.body_reads);
+    p.port.extra={};
+    p.port.at(F::Wpp)=bytes("foreign");
+    CHECK(p.run_wpp().commit.error==Error::NeedsConfirmation && !p.port.empties);
+    p.port.replace(L"$x$");
+    p.port.fail_set={3};
+    auto r=p.run_wpp();
+    CHECK(r.commit.error==Error::WpsFailed && !r.commit.has_wpp && r.commit.has_marker);
+    CHECK(describe(r)==tr(Msg::WppFailed) && automatic_cue(r,Notice::Issues,false,p.port.seq)==Cue::Failed);
 }

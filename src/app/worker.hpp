@@ -36,7 +36,7 @@ struct Report {
     bool awaiting_confirmation{}, limited_restore{}, reader_restarted{};
     Clock::duration decision_time{};
     std::optional<StartupTimes> startup;
-    bool wps_requested{};
+    bool wps_requested{}, wpp_requested{};
 };
 
 // The observer runs on the worker thread. It may enqueue UI work, not wait for it.
@@ -52,7 +52,7 @@ public:
     Worker& operator=(const Worker&) = delete;
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
         std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {},
-        bool wps=false);
+        bool wps=false, bool wpp=false);
     void prewarm() noexcept;
     bool decide(std::uint64_t job,bool accept) noexcept;
     DWORD reader_pid() const noexcept {return reader_pid_.load();}
@@ -75,7 +75,7 @@ private:
     struct Pending {
         Request request;
         Snapshot snapshot;
-        std::string html, wps;
+        std::string html, wps, wpp;
         Report report;
         Clock::time_point since;
     };
@@ -84,7 +84,7 @@ private:
     std::expected<Snapshot,ClipboardError> read(Clipboard& clipboard,reader::Client* client,
                                                 const Request& request,Report& report);
     void publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
-                 std::string_view html,std::string_view wps,Report& report,bool confirmed);
+                 std::string_view html,std::string_view wps,std::string_view wpp,Report& report,bool confirmed);
     std::atomic<std::uint64_t> decision_{},current_id_{};
     std::atomic<Phase> phase_{};
     std::atomic<DWORD> reader_pid_{};

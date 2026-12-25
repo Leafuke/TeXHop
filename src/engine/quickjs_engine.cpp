@@ -231,7 +231,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     options.set("maxFormulas", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_formulas)));
     options.set("maxFormulaBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_formula_bytes)));
     options.set("maxOutputBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_output_bytes)));
-    if (limits.wps) options.set("wps", JS_TRUE);
+    if (limits.native_math()) options.set("wps", JS_TRUE);
     JSValue args[]{input.get(), options.get()};
     const Value result(ctx, JS_Call(ctx, entry.get(), JS_UNDEFINED, 2, args));
     if (!JS_IsObject(result.get())) throw JsFailure{ConvertCode::EngineError};
@@ -260,7 +260,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     }
     Output output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
         {*preserved, *literal, static_cast<InputPath>(*route), issue, *objects!=0}};
-    if (limits.wps) {
+    if (limits.native_math()) {
         const auto html = result.property("wpsHtml");
         if (!JS_IsUndefined(html.get())) output.wps_html = html.string(limits.max_output_bytes);
         const auto sources = result.property("sources");

@@ -21,7 +21,7 @@ std::wstring notes(const Report& r) {
     std::wstring line;
     if (r.conversion.first_issue)
         line=message_text(Msg::ProblemNote,problem_text(*r.conversion.first_issue),tr(Msg::KeptSource));
-    if (r.commit.has_wps) {
+    if (r.commit.native_published()) {
         if (!line.empty()) line+=L"\n";
         line+=message_text(Msg::WpsCount,r.conversion.wps_count);
         if (r.conversion.wps_literal)

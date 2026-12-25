@@ -55,5 +55,6 @@ struct Buffer {
 // Structural, cancellation and budget failures always abort the entire job.
 struct Unsupported {};
 std::string equation(const Node& math,const engine::Context& control);
-std::string package(const Node& root,engine::Output& output,const engine::Context& control);
+struct Packages { std::string writer, presentation; };
+Packages package(const Node& root,engine::Output& output,const engine::Context& control,const Limits& limits);
 }

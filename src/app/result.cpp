@@ -99,7 +99,7 @@ std::wstring conversion_line(const Report& result,bool compact) {
     };
     if (result.formulas) add(quantity(result.formulas,Msg::ConvertedOne,Msg::ConvertedMany));
     else if (!counts.wps_count) add(tr(Msg::Merged));
-    if (result.commit.has_wps) {
+    if (result.commit.native_published()) {
         add(message_text(Msg::WpsCount,counts.wps_count));
         if (counts.wps_literal) add(message_text(Msg::WpsSource,counts.wps_literal));
     }
@@ -126,6 +126,11 @@ std::wstring describe(const Report& result) {
     if (result.conversion_error) return problem_text(*result.conversion_error);
     if (result.commit.state==CommitState::Published && result.commit.error!=ClipboardError::WpsFailed)
         return conversion_line(result,false);
+    if (result.commit.state==CommitState::Published && result.commit.error==ClipboardError::WpsFailed) {
+        if (result.wpp_requested && !result.commit.has_wpp &&
+            (!result.wps_requested || result.commit.has_wps)) return tr(Msg::WppFailed);
+        if (result.commit.has_wpp && !result.commit.has_wps) return tr(Msg::WriterFailed);
+    }
     return tr(commit_message(result.commit));
 }
 } // namespace texhop

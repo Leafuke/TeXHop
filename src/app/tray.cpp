@@ -69,6 +69,7 @@ public:
             if (auto saved = load_config(config_)) prefs_ = *saved;
             else config_invalid_ = true;
             prefs_.wps=load_wps(config_);
+            prefs_.wpp=load_wpp(config_);
         }
         sources_ = std::make_shared<SourcePolicy>(prefs_.policy());
         automatic_ = prefs_.automatic;
@@ -256,17 +257,18 @@ private:
         auto policy = std::make_shared<SourcePolicy>(next.policy());
         if (!hotkeys_->apply(next.keys))
             return tr(Msg::KeyConflict);
-        const bool output_changed=prefs_.wps!=next.wps;
-        if (output_changed && !save_wps(config_,next.wps)) {
-            return tr(hotkeys_->apply(prefs_.keys) ? Msg::SaveFailed : Msg::KeyRollback);
-        }
-        if (!save_config(config_, next)) {
+        const bool writer_changed=prefs_.wps!=next.wps, slides_changed=prefs_.wpp!=next.wpp;
+        const bool writer_ok=!writer_changed || save_wps(config_,next.wps);
+        const bool slides_ok=writer_ok && (!slides_changed || save_wpp(config_,next.wpp));
+        if (!slides_ok || !save_config(config_, next)) {
             const bool rolled_back = hotkeys_->apply(prefs_.keys);
-            if (output_changed && !save_wps(config_,prefs_.wps)) return tr(Msg::WpsRollback);
+            const bool writer_restored=!writer_changed || !writer_ok || save_wps(config_,prefs_.wps);
+            const bool slides_restored=!slides_changed || !slides_ok || save_wpp(config_,prefs_.wpp);
+            if (!writer_restored || !slides_restored) return tr(Msg::WpsRollback);
             return rolled_back ? tr(Msg::SaveFailed) :
                 tr(Msg::KeyRollback);
         }
-        const bool changed = output_changed || automatic_ != next.automatic || *sources_ != *policy;
+        const bool changed = writer_changed || slides_changed || automatic_ != next.automatic || *sources_ != *policy;
         config_invalid_ = false;
         prefs_ = next;
         if (changed) {
@@ -396,7 +398,7 @@ private:
         if (!automatic_ && listening_) stop_listening();
         dismiss();
         if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
-        current_ = worker_->submit(mode, seq, until, sources_,prefs_.wps);
+        current_ = worker_->submit(mode, seq, until, sources_,prefs_.wps,prefs_.wpp);
         mode_ = mode;
         if (current_ && mode!=Mode::Restore) SetTimer(hwnd_,stage_timer,500,nullptr);
         sync_watcher();

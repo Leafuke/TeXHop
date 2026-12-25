@@ -346,7 +346,12 @@ int main(int argc, char** argv) try {
     auto click = [&](int id){ SendDlgItemMessageW(dialog, id, BM_CLICK, 0, 0); };
     auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(dialog,id), GWL_STYLE) & WS_VISIBLE) != 0; };
     CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1));
-    CHECK(visible(IDC_LANGUAGE) && visible(IDC_WPS) && visible(IDC_WPS_HINT));
+    CHECK(visible(IDC_LANGUAGE) && visible(IDC_WPS) && visible(IDC_WPP) && visible(IDC_WPS_HINT));
+    CHECK(IsDlgButtonChecked(dialog,IDC_WPP)==BST_UNCHECKED);
+    click(IDC_WPP);
+    CHECK(view.dirty());
+    click(IDC_WPP);
+    CHECK(!view.dirty());
     CHECK(IsDlgButtonChecked(dialog,IDC_WPS)==BST_UNCHECKED);
     click(IDC_WPS);
     CHECK(view.dirty());
@@ -374,6 +379,7 @@ int main(int argc, char** argv) try {
     click(IDC_AUTO);
     click(IDC_LOGIN);
     click(IDC_WPS);
+    click(IDC_WPP);
     capture(dialog, "general.bmp");
     click(IDC_APPS);
     CHECK(visible(IDC_SCOPE) && !visible(IDC_AUTO) && !visible(IDC_HOTKEY1));
@@ -391,7 +397,7 @@ int main(int argc, char** argv) try {
     capture(dialog, "hotkeys.bmp");
     CHECK(count == 0);
     click(IDC_APPLY);
-    CHECK(applied.wps && !visible(IDC_WPS));
+    CHECK(applied.wps && applied.wpp && !visible(IDC_WPS) && !visible(IDC_WPP));
     CHECK(count == 1 && login.value_or(false) && applied.keys == recommended && applied.automatic);
     CHECK(applied.scope == Scope::Exclude && applied.excluded == std::vector<std::wstring>{L"Code.exe"});
     click(429);
@@ -414,6 +420,7 @@ int main(int argc, char** argv) try {
     measure(dialog);
     CHECK(IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
     CHECK(IsDlgButtonChecked(dialog,IDC_WPS)==BST_CHECKED && !view.dirty());
+    CHECK(IsDlgButtonChecked(dialog,IDC_WPP)==BST_CHECKED);
     capture(dialog,"general-en.bmp");
     click(IDC_STYLE);
     measure(dialog);

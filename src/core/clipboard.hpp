@@ -32,7 +32,8 @@ struct Request {
     std::stop_token stop;
     std::shared_ptr<const SourcePolicy> sources{};
     std::chrono::steady_clock::time_point submitted{};
-    bool wps{};
+    bool wps{}, wpp{};
+    bool native_math() const noexcept {return wps || wpp;}
 };
 
 enum class ClipboardError {
@@ -76,7 +77,8 @@ struct CommitResult {
     bool close_failed{};
     bool has_new_html{};
     std::chrono::steady_clock::duration preparation{};
-    bool has_wps{};
+    bool has_wps{}, has_wpp{};
+    bool native_published() const noexcept {return has_wps || has_wpp;}
 };
 
 class ClipboardPort;
@@ -102,7 +104,7 @@ public:
                                       std::string_view html,
                                       const std::function<bool()>& enter_commit,
                                       const std::function<bool()>& retry_busy = {}, bool confirmed=false,
-                                      std::string_view wps={}) noexcept;
+                                      std::string_view wps={}, std::string_view wpp={}) noexcept;
 
     [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
         const std::function<bool()>& enter_commit) noexcept;
