@@ -3,6 +3,7 @@
 #include "app/interaction.hpp"
 #include "app/report_jobs.hpp"
 #include "ids.h"
+#include "app/theme.hpp"
 #include <commdlg.h>
 #include <strsafe.h>
 
@@ -105,6 +106,7 @@ INT_PTR CALLBACK ExportDialog::dispatch(HWND hwnd,UINT msg,WPARAM w,LPARAM l) no
         SendDlgItemMessageW(hwnd,IDC_EXPORT_TARGET,CB_SETCURSEL,0,0);
         SendDlgItemMessageW(hwnd,IDC_EXPORT_SYMPTOM,CB_SETCURSEL,0,0);
         SendDlgItemMessageW(hwnd,IDC_EXPORT_PREVIEW,EM_SETLIMITTEXT,0,0);
+        ui::attach(hwnd,IDD_EXPORT);
         self->prepare(false);
         return TRUE;
     }

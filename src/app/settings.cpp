@@ -11,7 +11,7 @@
 namespace texhop {
 namespace {
 // The native hotkey field uses the Windows language for its empty value.
-// Localize only that idle placeholder. Keep all editing in the native control.
+// Draw inactive fields in the active palette. Keep editing in the native control.
 LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
     if (msg==WM_SETFOCUS) ui::editing_key=field;
     if ((msg==WM_KILLFOCUS || msg==WM_NCDESTROY) && ui::editing_key==field) {
@@ -19,20 +19,23 @@ LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR 
         ui::editing_key=nullptr;
     }
     if (msg==WM_NCDESTROY) RemoveWindowSubclass(field,hotkey_hint,id);
-    if ((msg==WM_PAINT || msg==WM_PRINTCLIENT) && GetFocus()!=field &&
-        !SendMessageW(field,HKM_GETHOTKEY,0,0)) {
+    if ((msg==WM_PAINT || msg==WM_PRINTCLIENT) && GetFocus()!=field) {
+        const auto key=static_cast<WORD>(SendMessageW(field,HKM_GETHOTKEY,0,0));
+        const auto colors=ui::palette(ui::appearance.theme);
         PAINTSTRUCT ps{};
         auto dc=msg==WM_PAINT ? BeginPaint(field,&ps) : reinterpret_cast<HDC>(w);
         if (dc) {
             const int state=SaveDC(dc);
             RECT rect{};
             GetClientRect(field,&rect);
-            FillRect(dc,&rect,GetSysColorBrush(COLOR_WINDOW));
+            SetDCBrushColor(dc,colors.surface);
+            FillRect(dc,&rect,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(field,WM_GETFONT,0,0)));
-            SetTextColor(dc,GetSysColor(COLOR_GRAYTEXT));
+            SetTextColor(dc,key?colors.ink:colors.secondary);
             SetBkMode(dc,TRANSPARENT);
             rect.left+=MulDiv(3,GetDpiForWindow(field),96);
-            DrawTextW(dc,tr(Msg::NotSet),-1,&rect,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            const auto label=key?shortcut_name(key):tr(Msg::NotSet);
+            DrawTextW(dc,label.c_str(),-1,&rect,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
             RestoreDC(dc,state);
         }
         if (msg==WM_PAINT) EndPaint(field,&ps);

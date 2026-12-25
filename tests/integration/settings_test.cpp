@@ -3,6 +3,8 @@
 // additionally checks an ephemeral registry tree and briefly holds a test chord.
 #include "app/settings.hpp"
 #include "app/theme.hpp"
+#include "app/guide.hpp"
+#include "app/about.hpp"
 #include "app/details.hpp"
 #include "app/center.hpp"
 #include "app/export_dialog.hpp"
@@ -102,8 +104,10 @@ void check_resources() {
     const auto proc=GetCurrentProcess();
     DWORD gdi{},user{},handles{};
     for (int i=0;i<=50;++i) {
+        ui::appearance.theme=Theme(i%3);
         {
             SettingsDialog settings({},Login::Disabled,{});
+            Guide state{true,false,false};
             RecentConversion recent;
             DetailsDialog details(recent,[]{ return false; });
             diagnostics::History history;
@@ -115,6 +119,8 @@ void check_resources() {
                 CHECK(window && !IsWindowVisible(window.get()));
                 return window;
             };
+            auto guide=create(IDD_GUIDE,Guide::dispatch,state);
+            auto about=create(IDD_ABOUT,about_proc,state);
             auto prefs=create(IDD_SETTINGS,SettingsDialog::dispatch,settings);
             auto detail=create(IDD_DETAILS,DetailsDialog::dispatch,details);
             auto diag=create(IDD_CENTER,DiagnosticsDialog::dispatch,center);
@@ -122,6 +128,8 @@ void check_resources() {
             SendDlgItemMessageW(prefs.get(),IDC_KEYS,BM_CLICK,0,0);
             SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
             for (int refresh=0;refresh<5;++refresh) details.refresh();
+            SendMessageW(prefs.get(),WM_THEMECHANGED,0,0);
+            SendMessageW(diag.get(),WM_SETTINGCHANGE,0,0);
         }
         if (i%10==0) {
             DWORD now{};
@@ -199,6 +207,28 @@ int main(int argc, char** argv) try {
     CHECK(InitCommonControlsEx(&init));
     select_language(Language::Chinese);
     if (std::string_view(argv[1])=="--hidden") check_resources();
+    CHECK(!ui::use_dark(Theme::Dark,true,true) && !ui::use_dark(Theme::Light,true,false));
+    CHECK(ui::use_dark(Theme::System,true,false) && !ui::use_dark(Theme::System,false,false));
+    for (auto lang:{Language::Chinese,Language::English}) {
+        select_language(lang);
+        for (auto theme:{Theme::Light,Theme::Dark}) {
+            ui::appearance.theme=theme;
+            const std::string suffix=std::string(lang==Language::English?"-en":"")+(theme==Theme::Dark?"-dark":"")+".bmp";
+            Guide state{true,false,false};
+            wil::unique_hwnd guide(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_GUIDE),
+                nullptr,Guide::dispatch,reinterpret_cast<LPARAM>(&state)));
+            CHECK(guide && IsWindowEnabled(GetDlgItem(guide.get(),IDC_GUIDE_ONCE)));
+            measure(guide.get());
+            capture(guide.get(),("guide"+suffix).c_str());
+            wil::unique_hwnd about(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_ABOUT),
+                nullptr,about_proc,0));
+            CHECK(about && GetWindowTextLengthW(GetDlgItem(about.get(),IDC_NOTICES))>0);
+            measure(about.get());
+            capture(about.get(),("about"+suffix).c_str());
+        }
+    }
+    select_language(Language::Chinese);
+    ui::appearance.theme=Theme::Light;
     int changes{},styles{};
     ui::appearance={Theme::Light,Notice::Smart,false};
     Preferences applied;
@@ -293,6 +323,17 @@ int main(int argc, char** argv) try {
     click(IDC_KEYS);
     CHECK(IsDlgButtonChecked(dialog,IDC_KEYS)==BST_CHECKED);
     capture(dialog,"hotkeys-en.bmp");
+    click(IDC_STYLE);
+    click(IDC_THEME_DARK);
+    click(IDC_APPLY);
+    click(IDC_KEYS);
+    capture(dialog,"hotkeys-en-dark.bmp");
+    click(IDC_APPS);
+    capture(dialog,"sources-en-dark.bmp");
+    click(IDC_STYLE);
+    capture(dialog,"appearance-en-dark.bmp");
+    click(IDC_THEME_LIGHT);
+    click(IDC_APPLY);
     click(IDC_GENERAL);
     SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,1,0);
     click(IDC_APPLY);
@@ -392,6 +433,13 @@ int main(int argc, char** argv) try {
         CHECK(expected.save(lang==Language::English ? "diagnostics-en.zip" : "diagnostics.zip"));
         measure(preview.get());
         capture(preview.get(),lang==Language::English ? "export-en.bmp":"export.bmp");
+        ui::appearance.theme=Theme::Dark;
+        for (auto sub:{detail.get(),diag.get(),preview.get()}) ui::refresh(sub);
+        capture(detail.get(),lang==Language::English?"details-en-dark.bmp":"details-dark.bmp");
+        capture(diag.get(),lang==Language::English?"center-en-dark.bmp":"center-dark.bmp");
+        capture(preview.get(),lang==Language::English?"export-en-dark.bmp":"export-dark.bmp");
+        ui::appearance.theme=Theme::Light;
+        ui::refresh(detail.get());
         SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
         SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
         preview.reset();

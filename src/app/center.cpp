@@ -3,6 +3,7 @@
 #include "app/result.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
+#include "app/theme.hpp"
 #include <algorithm>
 
 namespace texhop {
@@ -167,6 +168,7 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
         const int tabs[]{60,117,237,297};
         SendDlgItemMessageW(hwnd,IDC_RECORD_LIST,LB_SETTABSTOPS,4,reinterpret_cast<LPARAM>(tabs));
         if (!SetTimer(hwnd,1,1000,nullptr)) { EndDialog(hwnd,0); return TRUE; }
+        ui::attach(hwnd,IDD_CENTER);
         self->refresh();
         self->selection();
         return TRUE;

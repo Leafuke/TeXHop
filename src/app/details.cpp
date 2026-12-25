@@ -2,6 +2,7 @@
 #include "app/center.hpp"
 #include "app/export_dialog.hpp"
 #include "ids.h"
+#include "app/theme.hpp"
 
 namespace texhop {
 namespace {
@@ -39,6 +40,7 @@ INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l)
             SetWindowLongPtrW(dialog,DWLP_USER,l);
             self->window_=dialog;
             self->expanded_=false;
+            ui::attach(dialog,IDD_DETAILS);
             self->refresh();
             return TRUE;
         }

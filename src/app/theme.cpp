@@ -1,6 +1,7 @@
 #include "app/theme.hpp"
 #include "ids.h"
 #include <dwmapi.h>
+#include <uxtheme.h>
 #include <wil/resource.h>
 #include <memory>
 
@@ -43,6 +44,7 @@ void box(HDC dc,RECT r,COLORREF fill,COLORREF border,int radius) noexcept {
 bool navigation(int id) { return id>=IDC_GENERAL && id<=IDC_STYLE; }
 bool option(int id) { return id>=IDC_THEME_SYSTEM && id<=IDC_THEME_DARK; }
 bool on_paper(const Style& style,int id) noexcept {
+    if (style.resource==IDD_GUIDE) return id>=IDC_GUIDE_COPY && id<=IDC_GUIDE_RESTORE;
     if (style.resource!=IDD_SETTINGS) return true;
     return id>=400 && id!=406 && id!=IDC_PREVIEW_TITLE && id!=IDC_THEME_TITLE;
 }
@@ -200,6 +202,18 @@ void update(HWND h,Style& style) noexcept {
     style.paper.reset(CreateSolidBrush(c.surface));
     const BOOL dark=c.dark;
     DwmSetWindowAttribute(h,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+    // Scrollbars and list popups are native. Keep text/background colors
+    // independent of whether the OS can supply a matching scrollbar theme.
+    for (int id:{IDC_RECORD_LIST,IDC_RECORD_INFO,IDC_NOTICES,IDC_DETAIL_TECH_TEXT,
+                 IDC_EXPORT_PREVIEW,IDC_NAMES,IDC_PROCESS,IDC_NOTICE,IDC_LANGUAGE,IDC_SCOPE,
+                 IDC_EXPORT_TARGET,IDC_EXPORT_SYMPTOM}) {
+        if (const auto item=GetDlgItem(h,id)) {
+            const auto name=dark?L"DarkMode_Explorer":nullptr;
+            SetWindowTheme(item,name,nullptr);
+            COMBOBOXINFO info{sizeof(info)};
+            if (GetComboBoxInfo(item,&info) && info.hwndList) SetWindowTheme(info.hwndList,name,nullptr);
+        }
+    }
     LOGFONTW lf{};
     auto base=reinterpret_cast<HFONT>(SendMessageW(h,WM_GETFONT,0,0));
     if (base && GetObjectW(base,sizeof(lf),&lf)) {
@@ -260,7 +274,19 @@ LRESULT CALLBACK dialog_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD
             RECT r{};
             GetClientRect(h,&r);
             const bool settings=style.resource==IDD_SETTINGS;
-            FillRect(dc,&r,settings?style.base.get():style.paper.get());
+            const bool guide=style.resource==IDD_GUIDE;
+            FillRect(dc,&r,settings || guide?style.base.get():style.paper.get());
+            if (guide) {
+                RECT body{10,41,383,158};
+                MapDialogRect(h,&body);
+                box(dc,body,c.surface,c.border,px(h,14));
+                for (int y:{85,120}) {
+                    RECT line{19,y,373,y+1};
+                    MapDialogRect(h,&line);
+                    line.bottom=line.top+1;
+                    box(dc,line,c.border,c.border,0);
+                }
+            }
             if (settings) settings_background(h,dc,style);
             RestoreDC(dc,saved);
             return TRUE;
@@ -270,7 +296,7 @@ LRESULT CALLBACK dialog_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD
         if (!c.contrast) {
             const auto item=reinterpret_cast<HWND>(l);
             const int key=GetDlgCtrlID(item);
-            const bool muted=key==401 || key==403 || key==406 || key==412 || key==418 ||
+            const bool muted=(key>=330 && key<=334) || (key>=505 && key<=509) || key==401 || key==403 || key==406 || key==412 || key==418 ||
                 key==420 || key==434 || key==IDC_NOTICE_HINT || key==IDC_VERSION ||
                 key==IDC_RECORD_HELP || key==IDC_GUIDE_PRIVACY || !IsWindowEnabled(item);
             const bool surface=on_paper(style,key);
@@ -282,7 +308,7 @@ LRESULT CALLBACK dialog_proc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD
                 return reinterpret_cast<LRESULT>(style.sample.get());
             }
             SetBkColor(dc,surface?c.surface:c.background);
-            SetTextColor(dc,muted?c.secondary:c.ink);
+            SetTextColor(dc,muted?c.secondary:key==IDC_DETAIL_HINT?c.accent:c.ink);
             return reinterpret_cast<LRESULT>(surface?style.paper.get():style.base.get());
         }
         break;

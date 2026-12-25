@@ -5,6 +5,7 @@
 #include "app/settings.hpp"
 #include "app/theme.hpp"
 #include "app/guide.hpp"
+#include "app/about.hpp"
 #include "app/interaction.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
@@ -30,34 +31,6 @@ constexpr UINT_PTR diagnostic_timer = 5;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
 enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide };
-
-INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcept {
-    if (msg == WM_INITDIALOG) {
-        try {
-            SetWindowTextW(dlg,tr(Msg::AboutTitle));
-            SetDlgItemTextW(dlg,IDC_ABOUT_HELP,tr(Msg::AboutHelp));
-            SetDlgItemTextW(dlg,IDC_ABOUT_PRIVACY,tr(Msg::AboutPrivacy));
-            SetDlgItemTextW(dlg,IDC_ABOUT_LICENSE,tr(Msg::Notices));
-            SetDlgItemTextW(dlg,IDOK,tr(Msg::Close));
-            const auto source = to_utf16(resource(IDR_NOTICES));
-            if (source) {
-                std::wstring text;
-                for (wchar_t c : *source) {
-                    if (c == L'\r') continue;
-                    if (c == L'\n') text += L'\r';
-                    text += c;
-                }
-                SetDlgItemTextW(dlg, IDC_NOTICES, text.c_str());
-            }
-        } catch (...) { EndDialog(dlg, 0); }
-        return TRUE;
-    }
-    if (msg == WM_CLOSE || (msg == WM_COMMAND && (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL))) {
-        EndDialog(dlg, 0);
-        return TRUE;
-    }
-    return FALSE;
-}
 
 class Tray final {
 public:
@@ -504,7 +477,9 @@ private:
         case Restore: restore(); break;
         case Pause: pause(); break;
         case About:
+            dialog_open_=true;
             DialogBoxW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_ABOUT), hwnd_, about_proc);
+            dialog_open_=false;
             break;
         case Exit: quit(); break;
         }

@@ -24,7 +24,7 @@ $dlls = & $dump /dependents $binary.FullName |
     Where-Object { $_ -match '^\s+[\w.-]+\.dll\s*$' } | ForEach-Object { $_.Trim() }
 if ($LASTEXITCODE -or !$dlls) { throw 'Cannot inspect the release imports' }
 foreach($dll in $dlls) {
-    if ($dll -notmatch '^(?:kernel32|shell32|user32|ole32|bcrypt|xmllite|shlwapi|advapi32|comctl32|comdlg32|gdi32|dwmapi|api-ms-win-core-[\w-]+)\.dll$') {
+    if ($dll -notmatch '^(?:kernel32|shell32|user32|ole32|bcrypt|xmllite|shlwapi|advapi32|comctl32|comdlg32|gdi32|dwmapi|uxtheme|api-ms-win-core-[\w-]+)\.dll$') {
         throw "Review the dependency before packaging: $dll"
     }
 }
