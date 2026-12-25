@@ -1,25 +1,77 @@
-# TeXHop 随式贴
+<p align="center">
+  <img src="docs/images/texhop.svg" width="100%" alt="随式贴将复制的 LaTeX 源码转换为可编辑的分式">
+</p>
 
-**把 AI 回答里的 LaTeX 公式和正文一起粘贴到 Word 或 OneNote。** 公式可以直接编辑，标题、加粗和列表也会尽量保留。
+<h1 align="center">TeXHop 随式贴</h1>
 
-**[下载 TeXHop.exe](https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe)** · Windows x64 · [English](README.en.md)
+<p align="center">
+  从 AI 对话、网页或 Markdown 复制整段内容，粘贴到 Word 或 OneNote，公式依然可以编辑。
+</p>
 
-![Word 中的可编辑公式示例，正文里有电流 I，下方是磁场公式](docs/images/word.png)
+<h3 align="center">
+  <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">下载应用</a> ·
+  <a href="docs/user/README.md">使用指南</a> ·
+  <a href="docs/user/CHANGELOG.md">更新记录</a> ·
+  <a href="README.en.md">English</a>
+</h3>
 
-- **复制即转换**　开启自动转换后，照常按 `Ctrl+C`、`Ctrl+V`，不用逐个插入公式。
-- **毫秒级转换**　本机实测，预热后转换一段含 6 个常用公式的富文本约需 25 毫秒。
-- **轻量常驻**　单个文件不到 3 MB，免安装，空闲时几乎不占用 CPU。
-- **离线处理**　无需联网，不上传剪贴板内容。粘贴到记事本仍能看到原文。
+## ✨ 复制一次，带走整段推导
 
-## 试一试
+开启自动转换后，照常按 <kbd>Ctrl+C</kbd> 和 <kbd>Ctrl+V</kbd>。随式贴会自动转换整段文字中的 LaTeX 公式，尽量保留标题、加粗、列表和表格。
 
-1. 运行 `TeXHop.exe`，在任务栏通知区域打开 **π → 快速上手 → 试用一次**。
-2. 在 30 秒内点击下方代码块右上角的**复制按钮**。
-3. 转换完成后，在 Word 正文按 `Ctrl+V`，试着把分母里的 `d` 改成 `r`。
+| ⚡ 快速 | 🪶 轻量 | 🔒 离线 |
+| :---: | :---: | :---: |
+| 本机实测，预热后转换一段含 6 个常用公式的富文本约需 **25 毫秒**。 | 单文件**不到 3 MB**，免安装，空闲时几乎不占用 CPU。 | 公式在本机转换，无需联网，不上传剪贴板内容。 |
+
+## 📋 试着改一改分母
+
+1. **运行随式贴。** 在 Windows x64 上打开 `TeXHop.exe`，从通知区域选择 **π → 快速上手 → 试用一次**。
+2. **复制下面两行。** 在 30 秒内点击代码块右上角的**复制按钮**。直接框选可能会触发代码保护。
 
 ```text
 电流为 \(I\)，距导线 d 处的磁场为
 \[ B=\frac{\mu_0 I}{2\pi d} \]
 ```
 
-[使用指南](docs/user/README.md) · [兼容性](docs/COMPATIBILITY.md) · [隐私声明](PRIVACY.md) · [反馈问题](https://github.com/Leafuke/TeXHop/issues/new/choose) · [Apache-2.0](LICENSE)
+3. **粘贴到 Word 正文。** 转换完成后按 <kbd>Ctrl+V</kbd>，点进分母，把 *d* 改成 *r*。
+
+<p align="center">
+  <img src="docs/images/word.png" width="680" alt="Word 中的示例排版，正文包含行内公式 I，下方的磁场公式以 2πd 为分母">
+</p>
+
+> 想保留 LaTeX 源码？粘贴到记事本就能看到原文。下次复制前，还可以从 **π** 菜单选择「恢复原始剪贴板」。
+
+## 🎛️ 选择适合你的用法
+
+| 你想做什么 | 在托盘的 π 菜单中选择 |
+| --- | --- |
+| 偶尔摘录一道题 | **转换下一次复制**，只处理接下来的第一次复制 |
+| 已经复制了一段推导 | **转换当前剪贴板**，无需回到网页重新复制 |
+| 连续整理整章笔记 | **自动转换**，还可以在设置中限定来源应用 |
+| 核对哪一条公式保留了源码 | **最近一次转换**，查看公式数量和首个问题的详情 |
+
+<details open>
+<summary><strong>看看快速上手和深色模式</strong></summary>
+
+| 快速上手 | 外观与提示 |
+| --- | --- |
+| ![快速上手窗口](docs/images/guide.png) | ![深色模式下的外观与提示设置](docs/images/appearance-dark.png) |
+
+随式贴支持简体中文和英文，可跟随系统切换深浅主题。自动转换时，可以选择智能提示、逐次提示或仅在异常时提醒。
+
+</details>
+
+<details>
+<summary><strong>哪些来源和应用已经试过？</strong></summary>
+
+维护者已在 Codex 桌面端、ChatGPT、DeepSeek 和 Gemini 网页，以及 Windows 版 Word 和 OneNote 中试用。实际效果受复制方式、Office 版本和粘贴选项影响。Qwen Chat 和 Qwen Studio 仍有待排查的兼容性问题。
+
+[查看兼容性说明](docs/COMPATIBILITY.md)
+
+</details>
+
+## 💬 反馈与参与
+
+遇到公式或排版问题，欢迎[反馈问题](https://github.com/Leafuke/TeXHop/issues/new/choose)。请注明从哪里复制、粘贴到哪里，并使用不含个人信息的示例。诊断默认关闭，[诊断报告](docs/user/README.md#怎样反馈转换问题)可在保存前预览。
+
+[隐私声明](PRIVACY.md) · [安全问题](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [Apache-2.0](LICENSE)

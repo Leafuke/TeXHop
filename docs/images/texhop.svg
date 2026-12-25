@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="282" viewBox="0 0 1200 282" role="img" aria-labelledby="title">
+  <title id="title">TeXHop · LaTeX → editable math</title>
+  <style>
+    svg { --a:#bfeee7; --b:#d9ebff; --c:#ded8ff; --ink:#173755; --paper:#fff;
+          --line:#dce7ef; --chip:#ffffffbd; --border:#ffffff; --accent:#087e78;
+          --violet:#7053db; --flow:#487499; --fine:#ffffff; --grid:#467894; --box:#e9f8f6; }
+    @media (prefers-color-scheme:dark) {
+      svg { --a:#0a4648; --b:#172e4b; --c:#372f63; --ink:#f0f7ff; --paper:#19263c;
+            --line:#3b4a61; --chip:#253751db; --border:#ffffff38; --accent:#53dbca;
+            --violet:#bcafff; --flow:#95bfdf; --fine:#c1dbff; --grid:#b5ddff; --box:#153b42; }
+    }
+    .paper { fill:var(--paper); stroke:var(--border); stroke-width:2 }
+    .line { fill:var(--line) }
+    .wire { fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; stroke:var(--flow) }
+    .tile { fill:var(--chip); stroke:var(--border); stroke-width:1.6 }
+    .mark { fill:none; stroke-linejoin:round; stroke-linecap:round; stroke-width:4 }
+  </style>
+  <defs>
+    <linearGradient id="sky">
+      <stop stop-color="var(--a)"/><stop offset=".5" stop-color="var(--b)"/><stop offset="1" stop-color="var(--c)"/>
+    </linearGradient>
+    <linearGradient id="logo" x2=".4" y2="1">
+      <stop stop-color="#0eafa1"/><stop offset="1" stop-color="#046370"/>
+    </linearGradient>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop offset=".54" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="wash"><rect width="1200" height="282" rx="22" fill="url(#fade)"/></mask>
+    <filter id="lift" x="-60%" y="-60%" width="220%" height="250%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#173759" flood-opacity=".14"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#173759" flood-opacity=".08"/>
+    </filter>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.45" fill="var(--grid)"/>
+    </pattern>
+    <rect id="key" width="64" height="64" rx="17" x="-32" y="-32" class="tile"/>
+    <g id="cross" stroke="var(--fine)" stroke-width="3" stroke-linecap="round">
+      <path d="M0 -7V7M-7 0H7"/>
+    </g>
+    <g id="arrow" class="wire">
+      <path d="M0 0H58" stroke-dasharray="2 9"/><path d="M51 -8l9 8-9 8"/>
+    </g>
+  </defs>
+  <g mask="url(#wash)">
+    <rect width="1200" height="282" fill="url(#sky)"/>
+    <rect width="1200" height="282" fill="url(#dots)" opacity=".2"/>
+    <g fill="none" stroke="var(--fine)" opacity=".4" stroke-width="1.5">
+      <ellipse cx="600" cy="358" rx="665" ry="318"/>
+      <ellipse cx="600" cy="358" rx="762" ry="344"/>
+    </g>
+    <use xlink:href="#cross" x="174" y="64"/><use xlink:href="#cross" x="1010" y="151"/>
+    <use xlink:href="#cross" x="505" y="61"/><use xlink:href="#cross" x="720" y="195"/>
+  </g>
+  <g filter="url(#lift)">
+    <g transform="translate(87 68) rotate(-12)">
+      <use xlink:href="#key"/>
+      <path d="M15 -10v-5h-28L0 0l-13 15h28v-5" class="mark" stroke="var(--accent)"/>
+    </g>
+    <g transform="translate(128 185) rotate(10) scale(.84)">
+      <use xlink:href="#key"/>
+      <path class="mark" d="M-19 -1h5l7 15L1 -14h18M5 -2l11 12M16 -2L5 10" stroke="var(--violet)"/>
+    </g>
+    <g transform="translate(1110 72) rotate(12)">
+      <use xlink:href="#key"/>
+      <path d="M0 0C-25 -36 -25 36 0 0S25 36 0 0Z" class="mark" stroke="var(--violet)"/>
+    </g>
+    <g transform="translate(1071 189) rotate(-11) scale(.85)">
+      <use xlink:href="#key"/>
+      <path d="M-10 16C6 24 -6 -24 10 -16" class="mark" stroke="var(--accent)"/>
+    </g>
+  </g>
+  <!-- A selected TeX expression and the resulting editable fraction. -->
+  <g filter="url(#lift)">
+    <g transform="translate(318 135) rotate(-5)">
+      <rect class="paper" x="-127" y="-81" width="254" height="162" rx="19"/>
+      <rect x="-104" y="-57" width="74" height="9" rx="4.5" fill="var(--accent)" opacity=".75"/>
+      <rect class="line" x="-104" y="-35" width="146" height="7" rx="3.5"/>
+      <g transform="translate(81 -60)" fill="none" stroke="var(--accent)" stroke-width="2.5">
+        <rect x="7" y="6" width="15" height="18" rx="3"/>
+        <path d="M3 18a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3"/>
+      </g>
+      <rect x="-105" y="-12" width="210" height="51" rx="10" fill="var(--box)"/>
+      <text text-anchor="middle" y="22" font-size="25" font-weight="600" font-family="Consolas, 'Courier New', monospace" fill="var(--accent)">\frac{a}{b}</text>
+      <rect class="line" x="-104" y="53" width="180" height="7" rx="3.5"/>
+    </g>
+    <g transform="translate(882 135) rotate(5)">
+      <rect class="paper" x="-127" y="-81" width="254" height="162" rx="19"/>
+      <rect x="-104" y="-57" width="74" height="9" rx="4.5" fill="var(--violet)" opacity=".78"/>
+      <rect class="line" x="-104" y="-35" width="119" height="7" rx="3.5"/>
+      <g fill="var(--ink)" font-family="Cambria, Georgia, serif" font-style="italic" font-size="43" text-anchor="middle">
+        <text y="3">a</text><text y="46">b</text>
+      </g>
+      <path d="M-23 10h46" stroke="var(--ink)" stroke-width="2.5"/>
+      <path d="M37 -22v70M32 -22h10M32 48h10" class="mark" stroke="var(--violet)" style="stroke-width:2.7"/>
+      <rect class="line" x="-104" y="56" width="168" height="7" rx="3.5"/>
+      <path class="mark" stroke="var(--violet)" d="M78 -50l8 8 16-18"/>
+    </g>
+  </g>
+  <use xlink:href="#arrow" x="461" y="135"/>
+  <use xlink:href="#arrow" x="679" y="135"/>
+  <!-- Same rounded pi mark as tools/New-Icons.ps1. -->
+  <g transform="translate(532 67) scale(2.125)" filter="url(#lift)">
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#logo)" stroke="white" stroke-opacity=".45"/>
+    <path d="M14 25Q16 20 24 20H49M25 21C24 31 24 40 18 46M40 21C36 40 36 52 49 44"
+          fill="none" stroke="white" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
