@@ -394,4 +394,18 @@ TEST(T85) {
     }
 }
 
+TEST(T87) {
+    Pipeline p;
+    for (auto mode : {Mode::Manual,Mode::Once,Mode::Auto}) {
+        auto original=to_utf16(resource(IDR_COMPLEX)).value();
+        p.port.replace(original);
+        p.port.at(F::Html)=encode_cf_html(resource(IDR_COMPLEX_KATEX)).value();
+        const auto before=p.port.contents;
+        auto r=p.run(mode);
+        CHECK(r.commit.state==State::Published && r.conversion.preserved==6 && r.formulas==0);
+        CHECK(p.port.at(F::Text)==unicode(original));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==before);
+    }
+}
+
 } // namespace

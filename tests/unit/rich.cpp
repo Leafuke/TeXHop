@@ -313,4 +313,19 @@ TEST(T84) {
     CHECK(converted("$x2$","<i>$x</i>2$").contains("<mi>x</mi><mn>2</mn>"));
 }
 
+TEST(T86) {
+    const auto source=resource(IDR_COMPLEX);
+    const auto html=resource(IDR_COMPLEX_KATEX);
+    auto r=rich(source,html);
+    CHECK(r && r->display_count()==6 && r->report().preserved==6);
+    CHECK(!r->converted() && !r->html().contains("<svg") && !r->html().contains("annotation"));
+    CHECK(occurrences(r->html(),"<maligngroup/>")==6);
+    CHECK(r->html().contains("<mover") && r->html().contains("<msqrt>"));
+    for (auto extra : {"<image href='https://example.invalid'/>","<script>bad</script>","<path d='M0 0'/>"}) {
+        auto bad=std::string(html);
+        bad.insert(bad.find("</svg>"),extra);
+        CHECK(!rich(source,bad));
+    }
+}
+
 } // namespace

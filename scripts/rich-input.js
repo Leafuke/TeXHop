@@ -268,6 +268,29 @@
     if (scope.at(-1)==="^" || a[i]==="^" || b[i]==="^") conflict(number,"Exponent");
     conflict(number, "Value");
   }
+  // The visual copy is never serialized to the output. Only accept drawing
+  // nodes that match the bundled renderer for this exact TeX and mode.
+  function visualData(root) {
+    const drawings=[];
+    function geometry(n) {
+      if (n.namespaceURI!=="http://www.w3.org/2000/svg" ||
+          (n.tagName!=="svg" && n.tagName!=="path")) fail();
+      return [n.tagName,n.attrs.map(a=>[a.namespace,a.name,a.value]).sort(),children(n).map(geometry)];
+    }
+    function visit(n) {
+      if (n.nodeName==="#text") return n.value;
+      if (n.tagName==="svg") {
+        drawings.push(geometry(n));
+        return "";
+      }
+      if (n.tagName!=="span" || n.namespaceURI!==htmlNS ||
+          n.attrs.some(a=>a.namespace || a.name.startsWith("on") ||
+            a.name==="href" || a.name==="src" || (a.name==="style" && /url\s*\(/i.test(a.value)))) fail();
+      return n.childNodes.map(visit).join("");
+    }
+    const text=visit(root);
+    return {text, drawings:drawings.length ? JSON.stringify(drawings) : ""};
+  }
   globalThis.verifyRichFormula = function(t, markup, location, render) {
     if (!t.evidence) return;
     const number = location.number;
@@ -282,6 +305,13 @@
           throw new Rejection("UnsupportedRich",undefined,number);
         }
         compareShape(shape,markupShape(expected),number);
+        if (t.evidence.dual && (t.evidence.drawings || shape.includes("\x03") ||
+            t.expectedVisual.includes("<svg"))) {
+          const generated = visualData(TeXHopHTML.parseFragment(t.expectedVisual).childNodes[0]);
+          if (generated.drawings!==t.evidence.drawings)
+            throw new Rejection("UnsupportedRich",undefined,number);
+          compareShape(symbolText(generated.text),symbolText(t.visible),number);
+        }
       }
       if (!t.evidence.dual) return;
       // KaTeX's accessibility and visual copies may flatten superscripts.
@@ -306,7 +336,7 @@
       if (display === false) mismatch();
       display = true;
     }
-    let native, annotation, visual;
+    let native, annotation, visual, drawings;
     function inspect(n) {
       if (n !== el && (n.tagName === "pre" || n.tagName === "code" || structural.has(n.tagName))) fail();
       const source = attr(n,"data-math-source");
@@ -322,17 +352,19 @@
         annotation = result.source;
       } else if (classes(n,"katex-html") && attr(n,"aria-hidden") === "true") {
         if (visual !== undefined) mismatch();
-        visual = getText(n);
+        ({text:visual,drawings}=visualData(n));
       } else {
+        if (blocked.has(n.tagName) || ["script","style","template"].includes(n.tagName)) fail();
         for (const child of n.childNodes || []) if (child.tagName) inspect(child);
       }
     }
     inspect(el);
     if (explicit === undefined && !native) fail();
-    const presented = getText(el);
-    const visible = visual ?? presented;
+    const visible = visual ?? getText(el);
     const literal = explicit ?? annotation;
     const source = literal === undefined ? null : unpack(literal);
+    if (drawings && (!native || !annotation || !source ||
+        !(classes(el,"katex") || classes(el,"katex-display")))) fail();
     if (literal !== undefined && bytes(literal) > doc.options.maxFormulaBytes + 4) limit();
     if (source && bytes(source.tex) > doc.options.maxFormulaBytes) limit();
     if (source && (!source.tex || !noControl(source.tex))) fail();
@@ -363,7 +395,7 @@
     const shape = !native && visual===undefined ? styled(el) : visualShape(visible);
     if (native || scripted || (visible.trim() && !printed.wrapped && normalize(visible)!==content)) {
       evidence={source:!!source,dual:visual!==undefined,flat:native ? getTextInsideMath(el) : "",
-                visible:shape, scripted};
+                visible:shape, scripted,drawings};
     }
     return { content, native, display, visible, evidence, defaultDisplay:el.tagName === "div",
              literal:printed.wrapped ? visible : literal };
@@ -492,6 +524,7 @@
     }
     function getText(n) {
       if (n.nodeName === "#text") return n.value;
+      if (classes(n,"katex-html") && attr(n,"aria-hidden")==="true") return visualData(n).text;
       if (n.tagName === "annotation" || n.tagName === "annotation-xml") return "";
       if (n.tagName === "br") return lineBreak;
       if (n.tagName === "script" || n.tagName === "style" || n.tagName === "template" ||

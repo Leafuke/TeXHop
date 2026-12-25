@@ -444,3 +444,34 @@ test("T84. Structured scripts survive flat text, including cached and CSS source
   assert.equal(selected("x2", '<span data-math-source="x2">x2</span>').total,1);
   assert.equal(selected("x2 $a$", '<unknown><span data-math-source="x2">x<sup>2</sup></span> $a$</unknown>').html,undefined);
 });
+
+test("T86. Check source trees before aligning arrays, authenticate each drawing", () => {
+  const src=read("tests/fixtures/complex.md");
+  const page=src.trimEnd().split(/\r?\n/).map(line=>line.startsWith("\\[") ?
+    ctx.katex.renderToString(line.slice(2,-2),{displayMode:true}) :
+    "<p>"+line.replace(/\*\*(.*)\*\*/g,"<strong>$1</strong>")+"</p>").join("\n")+"\n";
+  assert.equal(page,read("tests/fixtures/complex-katex.html"));
+  const out=selected(src,page);
+  assert.equal(out.preserved,6);
+  assert.equal(out.html.match(/<maligngroup\/>/g).length,6);
+  assert.doesNotMatch(out.html,/svg|katex|annotation/);
+  for (const [,tex] of src.matchAll(/\\\[(.+?)\\\]/g)) {
+    const input="\\["+tex+"\\]";
+    const el=ctx.katex.renderToString(tex,{displayMode:true});
+    const r=selected(input,el);
+    assert.equal(r.preserved,1);
+    assert.equal(r.html,convert(input).html);
+  }
+  for (const tex of ["\\sqrt{x}","\\vec{F}"]) {
+    const el=ctx.katex.renderToString(tex), input="\\("+tex+"\\)";
+    assert.equal(selected("1. "+input,"<ol><li>"+el+"</li></ol>").preserved,1);
+    for(const bad of [el.replace("<svg ","<svg onload='bad' "),
+        el.replace("<path ","<path href='https://example.invalid/' "),
+        el.replace("<path ","<script>bad</script><path "),
+        el.replace('d="M','d="M99 '),el.replace(/<annotation.*?<\/annotation>/,""),
+        el.replace(/<svg.*?<\/svg>/s,"<svg><path d='M1 2'/></svg>")]) {
+      assert.notEqual(bad,el);
+      assert.equal(selected(input,bad).html,undefined);
+    }
+  }
+});

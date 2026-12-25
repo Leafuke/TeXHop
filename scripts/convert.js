@@ -74,12 +74,13 @@
 
   function renderFormula(doc, token, location) {
     const tex = globalThis.officeMath.prepare(token.content, location.display);
+    const dual = token.native && token.evidence?.dual;
     let blocked = false;
     let strictIssue = false;
     let raw;
     try {
       raw = globalThis.katex.renderToString(tex, {
-        output: "mathml", displayMode: location.display, throwOnError: true,
+        output: dual ? "htmlAndMathml" : "mathml", displayMode: location.display, throwOnError: true,
         maxExpand: 800, maxSize: 100, macros: {},
         trust() { blocked = true; return false; },
         strict(code) { if (code === "htmlExtension") blocked = true; strictIssue = true; return "ignore"; }
@@ -95,16 +96,24 @@
     if (strictIssue) doc.fail("ParseFailed", location);
 
     const root = mathStart + (location.display ? ' display="block">' : ">");
-    const before = '<span class="katex">' + root + "<semantics>";
+    const before = (dual && location.display ? '<span class="katex-display">' : "") +
+      '<span class="katex">' + (dual ? '<span class="katex-mathml">' : "") + root + "<semantics>";
     const encoded = doc.escape(tex).replace(/'/g, "&#x27;");
     const after = '<annotation encoding="application/x-tex">' + encoded +
                   "</annotation></semantics></math></span>";
+    if (dual && typeof raw === "string") {
+      const at = raw.indexOf(after);
+      const close = location.display ? "</span></span>" : "</span>";
+      if (at < 0 || !raw.endsWith(close)) doc.fail("InvalidStructure",location);
+      token.expectedVisual = raw.slice(at + after.length, -close.length);
+      raw = raw.slice(0,at + after.length);
+    }
     if (typeof raw !== "string" || !raw.startsWith(before) || !raw.endsWith(after)) {
       doc.fail("InvalidStructure", location);
     }
     const tree = raw.slice(before.length, -after.length);
     if (!validTree(tree)) doc.fail("InvalidStructure", location);
-    return root + globalThis.officeMath.adapt(tex, tree) + "</math>";
+    return root + tree + "</math>";
   }
 
   const blocks = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ol", "ul", "li",
@@ -159,6 +168,13 @@
       if (token.evidence)
         globalThis.verifyRichFormula(token,markup,entry.location,
           () => renderFormula(this.doc,token,entry.location));
+      // Cache and verify the source representation. Office's alignment
+      // groups intentionally change the number of cells in some arrays.
+      if ((!token.native || token.evidence?.source) && markup.includes("<mtable ")) {
+        const start = markup.indexOf(">") + 1;
+        const tex = globalThis.officeMath.prepare(token.content, display);
+        markup = markup.slice(0,start) + globalThis.officeMath.adapt(tex,markup.slice(start,-7)) + "</math>";
+      }
       this.append(markup, entry.location);
       if (display) ++this.displayCount;
       else ++this.inlineCount;
