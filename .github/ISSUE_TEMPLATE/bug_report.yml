@@ -1,0 +1,30 @@
+name: 程序故障 / Bug
+description: 启动、托盘、设置或运行异常 / Startup, tray, preferences or runtime
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容对所有人可见。请使用脱敏示例，不要粘贴私人对话、笔记、路径或未核对的报告。安全问题请参阅 [SECURITY.md](https://github.com/Leafuke/TeXHop/blob/main/SECURITY.md)。
+        Public issue. Use synthetic examples and check attachments for personal information. Report security issues privately.
+  - type: input
+    id: versions
+    attributes:
+      label: 随式贴与 Windows 版本 / TeXHop and Windows versions
+      placeholder: v0.9.1 · Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤与最小脱敏示例 / Steps and minimal example
+      description: 请注明自动、手动或单次模式。Include the conversion mode.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: 预期和实际结果 / Expected and actual results
+      description: 如有原因码，可从「最近一次转换」中抄录。Include the reason code if available.
+    validations:
+      required: true

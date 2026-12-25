@@ -1,0 +1,21 @@
+name: 功能建议 / Feature request
+description: 描述希望改进的使用场景 / Describe a workflow to improve
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容对所有人可见。请使用脱敏示例，不要粘贴私人对话、笔记、路径或未核对的报告。安全问题请参阅 [SECURITY.md](https://github.com/Leafuke/TeXHop/blob/main/SECURITY.md)。
+        Public issue. Use synthetic examples and check attachments for personal information. Report security issues privately.
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 场景与困难 / Use case and problem
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望实现的效果 / Desired result
+    validations:
+      required: true

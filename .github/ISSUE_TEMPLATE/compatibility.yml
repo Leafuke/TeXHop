@@ -1,0 +1,54 @@
+name: 复制与粘贴 / Compatibility
+description: 公式、排版或 Office 编辑问题 / Equations, formatting or Office editing
+title: "[Compatibility] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容对所有人可见。请使用脱敏示例，不要粘贴私人对话、笔记、路径或未核对的报告。安全问题请参阅 [SECURITY.md](https://github.com/Leafuke/TeXHop/blob/main/SECURITY.md)。
+        Public issue. Use synthetic examples and check attachments for personal information. Report security issues privately.
+  - type: input
+    id: versions
+    attributes:
+      label: 随式贴与 Windows 版本 / TeXHop and Windows versions
+      placeholder: v0.9.1 · Windows 11 x64
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: 来源应用、浏览器与版本 / Source app, browser and versions
+    validations:
+      required: true
+  - type: dropdown
+    id: method
+    attributes:
+      label: 复制方式 / Copy method
+      options:
+        - 正文选区 / Selected text
+        - 复制回答 / Copy response
+        - 代码块按钮 / Copy code
+        - 其他 / Other
+    validations:
+      required: true
+  - type: input
+    id: destination
+    attributes:
+      label: 目标程序、版本与粘贴选项 / Target app, version and paste option
+      placeholder: Word 16.x · Ctrl+V
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤与最小脱敏示例 / Steps and minimal example
+      description: 请注明自动、手动或单次模式。Include the conversion mode.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: 预期和实际结果 / Expected and actual results
+      description: 如有原因码，可从「最近一次转换」中抄录。Include the reason code if available.
+    validations:
+      required: true

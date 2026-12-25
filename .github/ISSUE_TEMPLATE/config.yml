@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用指南 / User guide
+    url: https://github.com/Leafuke/TeXHop/blob/main/docs/user/README.md
+    about: 排查复制与导入问题 / Troubleshoot conversion and pasting
+  - name: 安全报告 / Security policy
+    url: https://github.com/Leafuke/TeXHop/blob/main/SECURITY.md
+    about: 请勿公开敏感细节 / Do not post sensitive details publicly
