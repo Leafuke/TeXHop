@@ -34,14 +34,16 @@ void usage(HANDLE process=GetCurrentProcess()) {
     }
 }
 
-bool run(const std::string& input, std::size_t count, int repeats, const DecodedHtml* rich=nullptr) {
+bool run(const std::string& input, std::size_t count, int repeats, const DecodedHtml* rich=nullptr,bool wps=false) {
     ConversionTimes total{};
-    std::string reference;
+    std::string reference,docx;
+    Limits limits;
+    limits.wps=wps;
     std::vector<double> times;
     for (int i = 0; i < repeats; ++i) {
         const auto start = Clock::now();
         ConversionTimes t;
-        const auto output = Converter{}.convert(input,{}, {}, {},rich,&t);
+        const auto output = Converter{}.convert(input,limits, {}, {},rich,&t);
         total.load+=t.load;
         total.render+=t.render;
         total.validation+=t.validation;
@@ -54,7 +56,13 @@ bool run(const std::string& input, std::size_t count, int repeats, const Decoded
         if (output->inline_count() + output->display_count() != count) return false;
         if (!i) reference = output->html();
         if (reference != output->html()) return false;
+        if (wps) {
+            if (output->report().wps_count!=count || output->wps().empty()) return false;
+            if (!i) docx=output->wps();
+            if (docx!=output->wps()) return false;
+        }
     }
+    if (wps) std::printf("wps_bytes=%zu ",docx.size());
     const auto first = times.front();
     std::ranges::sort(times);
     std::printf("formulas=%zu input_bytes=%zu output_bytes=%zu runs=%d first=%.3f median=%.3f p95=%.3f",
@@ -105,7 +113,7 @@ std::expected<Snapshot,ClipboardError> sample_read(const Request& r) {
 }
 
 bool pipeline(const std::string& input,int repeats,bool rich=false,bool recording=false,
-              bool warm=false,bool ipc=false) {
+              bool warm=false,bool ipc=false,bool wps=false) {
     namespace sim = texhop::testing;
     auto adapter = std::make_unique<sim::Fake>();
     auto& port = *adapter;
@@ -136,7 +144,7 @@ bool pipeline(const std::string& input,int repeats,bool rich=false,bool recordin
         port.replace(original);
         if (rich) port.at(sim::F::Html) = paired;
         const auto start = Clock::now();
-        const auto job = worker.submit(rich ? Mode::Auto : Mode::Manual, port.seq);
+        const auto job = worker.submit(rich ? Mode::Auto : Mode::Manual, port.seq,{},{},wps);
         std::unique_lock lock(mutex);
         if (!ready.wait_for(lock, std::chrono::seconds(8), [&] { return report.has_value(); }))
             return false;
@@ -148,6 +156,7 @@ bool pipeline(const std::string& input,int repeats,bool rich=false,bool recordin
         if (i) for (std::size_t j=0;j<sums.size();++j) sums[j]+=ms(stages[j]);
         if (report->worker_stopped || report->commit.job_id != job ||
             report->commit.state != CommitState::Published || report->formulas != 6 ||
+            report->commit.has_wps!=wps || (wps && report->conversion.wps_count!=6) ||
             (rich && report->conversion.path != InputPath::Rich) ||
             port.at(sim::F::Text) != sim::unicode(original)) return false;
         report.reset();
@@ -202,7 +211,7 @@ bool idle_reader() {
 }
 
 // Mixed traffic through the production worker. The only port is in memory.
-bool soak(bool sustained,bool ipc=false) {
+bool soak(bool sustained,bool ipc=false,bool wps=false) {
     using namespace std::chrono_literals;
     namespace sim=texhop::testing;
     auto adapter=std::make_unique<sim::Fake>();
@@ -235,13 +244,14 @@ bool soak(bool sustained,bool ipc=false) {
         traffic(port,type);
         if (type==7) port.busy.insert(port.opens+(ipc?1:2));
         const auto job=worker.submit(type==4?Mode::Restore:type==1?Mode::Auto:Mode::Manual,
-                                     port.seq,{},traffic_policy);
+                                     port.seq,{},traffic_policy,wps);
         std::unique_lock lock(guard);
         if (!ready.wait_for(lock,8s,[&]{return report.has_value();}) ||
             report->worker_stopped || report->commit.job_id!=job) return false;
         const bool skip=type==5 || type==6;
         const auto expected=skip?CommitState::Unchanged:type==4?CommitState::Restored:CommitState::Published;
         if (report->commit.state!=expected || port.empties!=before+!skip ||
+            report->commit.has_wps!=(wps && expected==CommitState::Published) ||
             (type==1 && !report->limited_restore) ||
             (!history.record(*report,Clock::now()) && history.active(Clock::now()))) return false;
         if (history.entries().size()==diagnostics::History::capacity) ++full;
@@ -274,6 +284,12 @@ int main(int argc, char** argv) {
     const std::string base(texhop::resource(IDR_SAMPLE));
     if (base.empty()) return 1;
     const std::string_view option=argc>1 ? argv[1] : "";
+    if (option=="--wps-stress") return soak(false,true,true)?0:1;
+    if (option=="--wps-rich" || option=="--wps-ipc") {
+        const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
+        const bool ipc=option=="--wps-ipc";
+        return pipeline(text+(ipc?"":"\n")+text,100,true,false,false,ipc,true)?0:1;
+    }
     if (option=="--ipc-idle") return idle_reader()?0:1;
     if (option=="--ipc-stress" || option=="--ipc-soak") return soak(option=="--ipc-soak",true)?0:1;
     if (option=="--ipc") return pipeline(base,100,false,false,false,true)?0:1;
@@ -310,10 +326,13 @@ int main(int argc, char** argv) {
     }
     many += "\\(x\\) 和 \\(y\\)";
     usage();
-    if (!run(base, 6, runs) || !run(ten, 60, runs) || !run(many, 500, runs)) return 1;
+    const bool wps=option=="--wps-limits";
+    const int repeats=wps?3:runs;
+    if (!run(base,6,repeats,nullptr,wps) || !run(ten,60,repeats,nullptr,wps) ||
+        !run(many,500,repeats,nullptr,wps)) return 1;
     std::string filler;
     for (int i = 0; i < 8; ++i) filler += "圆形线圈的磁矩大小和圆心处的外磁场大小分别为，";
     filler += "\n\n";
     while (many.size() + filler.size() <= (1u << 20)) many += filler;
-    return run(many, 500, option=="--quick"?3:20) ? 0 : 1;
+    return run(many,500,wps || option=="--quick"?3:20,nullptr,wps) ? 0 : 1;
 }

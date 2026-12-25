@@ -1,6 +1,6 @@
 # TeXHop privacy statement
 
-Applies to TeXHop v0.10.0 for Windows
+Applies to TeXHop v0.11.0 for Windows
 
 ## Clipboard
 
@@ -10,13 +10,17 @@ TeXHop processes Unicode text and eligible HTML selections locally. It can read 
 
 A read-only helper may start from the same EXE. The processes use anonymous local shared memory for the current request, source rules, executable name, eligible text and HTML. The reader can compare supported chat and rich-text copies in memory. TeXHop does not save this data in files or diagnostic reports. TeXHop does not query enterprise data identity, back up enterprise markers or republish them. A marker alone will not stop text processing. Pause conversion before handling sensitive material.
 
+WPS Writer compatibility is off by default. When enabled, TeXHop packages text, supported links, editable equations and any retained LaTeX in memory. It writes this document data to the system clipboard alongside HTML and the original Unicode text. It does not start an office suite or save the generated document to disk. The generated package is excluded from backups and diagnostics.
+
 A manual text-only request can hold one pending snapshot and result for up to 60 seconds. Cancelling, pausing, copying something new or quitting invalidates the pending request. After confirmation, restoration covers only backed-up text and available HTML. App-specific objects cannot be restored.
 
 ## Settings and diagnostics
 
-The files settings.v1, language.v1 and appearance.v1 under %LOCALAPPDATA%\TeXHop hold preferences such as mode, source app lists, shortcuts, language and appearance. They contain no clipboard text. The app picker can list local processes. Enabling sign-in startup stores a TeXHop command under the current user's Run registry key.
+The files settings.v1, language.v1, appearance.v1 and wps.v1 under %LOCALAPPDATA%\TeXHop hold preferences such as mode, source app lists, shortcuts, language, appearance and WPS compatibility. They contain no clipboard text. The app picker can list local processes. Enabling sign-in startup stores a TeXHop command under the current user's Run registry key.
 
 Last conversion details may show the source executable name. Diagnostic recording is off by default. When enabled, it keeps up to 200 summaries in memory for up to 15 minutes. You can clear them after stopping. Exiting clears them. A report can contain OS and app versions, formats, counts, timing, reason codes and selected paste targets and symptoms. Extended samples are synthetic. Reports exclude copied text, original equations, source app names, URLs and local paths.
+
+Diagnostic summaries can show whether WPS output was requested and written, how many equations it contains and how many additional equations were kept as LaTeX.
 
 ## Network and removal
 

@@ -122,7 +122,8 @@ void wait_ui(Condition ready) {
     }
 }
 
-void check_copy(HWND window, const std::wstring& original, std::string_view expected) {
+void check_copy(HWND window, const std::wstring& original, std::string_view expected,
+                std::string_view wps={}) {
     auto session = wil::open_clipboard(window);
     CHECK(session);
     auto text = GetClipboardData(CF_UNICODETEXT);
@@ -130,6 +131,14 @@ void check_copy(HWND window, const std::wstring& original, std::string_view expe
     wil::unique_hglobal_locked locked(text);
     CHECK(locked.get() && GlobalSize(text) >= (original.size() + 1) * sizeof(wchar_t));
     CHECK(std::memcmp(original.c_str(), locked.get(), (original.size() + 1) * sizeof(wchar_t)) == 0);
+    const auto native=RegisterClipboardFormatW(L"Kingsoft WPS 9.0 Format");
+    CHECK(native && !!IsClipboardFormatAvailable(native)==!wps.empty());
+    if (!wps.empty()) {
+        const auto data=GetClipboardData(native);
+        CHECK(data && GlobalSize(data)>=wps.size());
+        wil::unique_hglobal_locked docx(data);
+        CHECK(docx.get() && std::memcmp(docx.get(),wps.data(),wps.size())==0);
+    }
     const UINT format = RegisterClipboardFormatW(L"HTML Format");
     if (expected.empty()) { CHECK(!IsClipboardFormatAvailable(format)); return; }
     auto html = GetClipboardData(format);
@@ -197,6 +206,21 @@ int run(HDESK desktop, bool benchmark) {
     }
     const auto self = complete(worker.submit(Mode::Manual, GetClipboardSequenceNumber()));
     CHECK(self.commit.error == ClipboardError::OwnWrite);
+    if (!benchmark) {
+        Limits limits;
+        limits.wps=true;
+        const auto both=Converter{}.convert(sample,limits);
+        CHECK(both && !both->wps().empty() && both->html()==reference->html());
+        for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+            copy(owner.get(),source);
+            const auto r=complete(worker.submit(mode,GetClipboardSequenceNumber(),{},{},true));
+            CHECK(r.commit.has_wps && r.conversion.wps_count==6);
+            check_copy(owner.get(),source,both->html(),both->wps());
+            CHECK(complete(worker.submit(Mode::Restore,r.commit.written_seq)).commit.state==CommitState::Restored);
+            check_copy(owner.get(),source,{});
+        }
+        std::puts("WPS binary, HTML, Unicode and restore match for all three modes.");
+    }
     copy(owner.get(), L"plain");
     auto plain = complete(worker.submit(Mode::Once, GetClipboardSequenceNumber()));
     CHECK(plain.commit.error == ClipboardError::NoMath);

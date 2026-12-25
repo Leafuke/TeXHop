@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.11.0 · 2026-12-25
+
+- **New** — Choose **Settings → General → Enable WPS Writer compatibility** to paste passages with editable equations. It is off by default and works in all three conversion modes. HTML for Word and OneNote and plain text remain available.
+- **Web selections** — Verified MathML, KaTeX and mixed equations can be prepared for WPS together with headings, numbering, links, code, text scripts and merged cells.
+- **Recovery** — Individual unsupported equations retain their verified LaTeX. Missing source for a failed equation or no editable output stops conversion before the clipboard changes. A failed WPS write is reported separately.
+- **Tested** — Paste, edit, undo, save and reopen in WPS Writer 12.1.0.29158 for Windows. See the [user guide](README.en.md).
+
 ## 0.10.0 · 2026-12-25
 
 This release improves copying equations from **OneNote, Word, Notepad, and chat input boxes** and fixes an unresponsive tray icon while Settings is open.

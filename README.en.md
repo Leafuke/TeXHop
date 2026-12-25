@@ -23,6 +23,8 @@ Turn on automatic conversion and use <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> as 
 | :---: | :---: | :---: |
 | Six common equations took about **25 ms** in a local test after warm-up. | One file **under 3 MB**. No installation and minimal CPU use while idle. | TeXHop runs locally and never uploads your clipboard contents. |
 
+**Using WPS Writer?** Select **π → Settings → General → Enable WPS Writer compatibility**, click **Apply**, then copy again. The option is off by default. Word and OneNote output remains available. See [instructions and tested versions](docs/user/README.en.md#paste-into-wps-writer).
+
 ## 📋 Try editing the denominator
 
 1. **Run TeXHop.** Open `TeXHop.exe` on Windows x64. In the notification area, open **π → Quick start → Try once**.

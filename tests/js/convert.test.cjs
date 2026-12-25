@@ -602,3 +602,29 @@ test("Quick start converts plain examples but skips a formatted code selection",
     assert.equal(selected(sample, "<pre><code>" + sample + "</code></pre>", sample).code, "NoMath");
   }
 });
+
+test("WPS keeps source positions and original alignment cells without changing Word output", () => {
+  const text = read("tests/fixtures/complex.md");
+  const html = read("tests/fixtures/complex-katex.html");
+  const options = {html,begin:0,end:html.length,maxInputBytes:1<<20};
+  const word = convert(text,options);
+  const both = convert(text,{...options,wps:true});
+  assert.equal(both.html,word.html);
+  assert.equal(word.sources,undefined);
+  assert.equal(word.wpsHtml,undefined);
+  assert.deepEqual(Array.from(both.sources,s=>s.number),[1,2,3,4,5,6]);
+  assert.ok(both.sources.every(s=>s.source.length>0));
+  assert.match(both.html,/<maligngroup\/>/);
+  assert.doesNotMatch(both.wpsHtml,/<maligngroup\/>|<annotation|<svg/);
+  assert.match(both.wpsHtml,/<\/mtd><mtd>/);
+});
+
+test("WPS does not invent TeX from visible native text or renumber across literal failures", () => {
+  const html = "<math><mi>x</mi></math> $\\bad$ $x$";
+  const r = convert("x $\\bad$ $x$",{html,begin:0,end:html.length,maxInputBytes:1<<20,wps:true});
+  assert.equal(r.preserved,1);
+  assert.equal(r.literal,1);
+  assert.deepEqual(Array.from(r.sources,s=>[s.number,s.source]),[[1,""],[3,"$x$"]]);
+  assert.equal(convert("x $\\bad$ $y$",{html,begin:0,end:html.length,maxInputBytes:1<<20,wps:true}).code,
+               "SourceMismatch");
+});

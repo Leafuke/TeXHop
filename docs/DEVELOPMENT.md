@@ -10,10 +10,15 @@
 | 读写失败、覆盖了新复制、无法恢复 | [工作线程](../src/app/worker.cpp)、[剪贴板协议](../src/core/clipboard.cpp)、[Win32 适配](../src/win32/clipboard.cpp) | [剪贴板](../tests/unit/clipboard.cpp)、[工作线程](../tests/unit/worker.cpp) |
 | 中文选区错位、加粗丢失、重复公式 | [CF_HTML 解码](../src/core/cf_html.cpp)、[选区重建](../scripts/rich-input.js) | [富文本](../tests/unit/rich.cpp) |
 | 定界符误判、表格丢列、公式渲染失败 | [数学边界](../scripts/math-rules.js)、[渲染](../scripts/convert.js)、[输出校验](../src/core/validate.cpp) | [脚本](../tests/js/convert.test.cjs)、[原生转换](../tests/unit/converter.cpp) |
+| WPS 公式、编号或表格导入不正确 | [公式映射](../src/core/omml/equation.cpp)、[正文与 DOCX](../src/core/omml/document.cpp)、[技术选型](MATH-CONVERSION.md) | [原生结构与来源](../tests/unit/wps.cpp)、[WPS 实测和复验](WPS.md) |
 | Word 中对齐、括号或矩阵位置不对 | [Office 适配](../scripts/office-math.js)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
 | 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/quickjs_engine.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
 | 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp) |
 | 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc.in) | [偏好及快捷键](../tests/unit/preferences.cpp) |
+
+## v0.11.0 的 WPS 入口
+
+开关从设置进入 `Request::wps`，读取子进程只做预检和快照，工作线程把该值传给 `Limits::wps`。先用 `texhop_office_probe --wps laplace` 导出独立文档，再用 `--packet complex-rich` 核对三个格式及标记的实际字节。两种命令均只处理内置样例，操作见[测试指南](TESTING.md)。用户偏好 `wps.v1` 与旧版主设置分开读写。
 
 ## v0.10.0 的调试入口
 

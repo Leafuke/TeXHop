@@ -3,6 +3,8 @@
 #include "core/converter.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
+#include "core/zip.hpp"
+#include "fake_port.hpp"
 #include "win32/clipboard.hpp"
 #include "ids.h"
 #include <wil/resource.h>
@@ -21,7 +23,7 @@ struct Sample {
     std::string_view rich{};
 };
 
-int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=false) {
+int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=false, bool packet=false) {
     const DecodedHtml source{sample.rich, sample.rich, sample.rich};
     Limits limits;
     limits.wps=wps;
@@ -34,8 +36,33 @@ int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=f
     const auto decoded = decode_cf_html(*payload);
     if (!decoded || decoded->fragment != converted->html() ||
         selected_math(*decoded) != MathPresence::Present) return 1;
+    if (packet) {
+        // Exercise the normal commit path with a simulated port. Only synthetic
+        // fixtures leave this process. Never open the desktop clipboard here.
+        namespace sim=texhop::testing;
+        auto backend=std::make_unique<sim::Fake>();
+        auto& port=*backend;
+        port.replace(*original);
+        if (!sample.rich.empty()) port.at(sim::F::Html)=encode_cf_html(sample.rich).value();
+        Request request{1,Mode::Manual,port.seq};
+        request.wps=true;
+        Clipboard cb(std::move(backend),SessionId{});
+        auto snapshot=cb.read(request);
+        if (!snapshot) return 1;
+        auto result=cb.commit(request,*snapshot,converted->html(),[]{return true;},{},false,converted->wps());
+        if (!result.has_wps || !result.has_marker || result.state!=CommitState::Published) return 1;
+        std::vector<ZipPart> parts;
+        for (const auto* name:{"html.bin","unicode.bin","wps.docx","marker.bin"}) {
+            const auto format=port.order[parts.size()];
+            parts.push_back({name,std::string(sim::raw(port.at(format)))});
+        }
+        port.audit();
+        auto bytes=stored_zip(parts,{});
+        return _setmode(_fileno(stdout),_O_BINARY)!=-1 &&
+            std::fwrite(bytes.data(),1,bytes.size(),stdout)==bytes.size()?0:1;
+    }
     if (wps) {
-        if (converted->report().wps_count!=sample.count || _setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
+        if (converted->report().wps_count+converted->report().wps_literal!=sample.count || _setmode(_fileno(stdout),_O_BINARY)==-1) return 1;
         const auto docx=converted->wps();
         return !docx.empty() && std::fwrite(docx.data(),1,docx.size(),stdout)==docx.size()?0:1;
     }
@@ -77,6 +104,8 @@ int main(int argc, char** argv) try {
         {"complex-rich", texhop::resource(IDR_COMPLEX), 6, texhop::resource(IDR_COMPLEX_KATEX)},
         {"mixed", "x 与 y，错误 \\(\\bad\\)。", 2,
             R"(<p><math><mi>x</mi></math> 与 <span data-math-source="y">y</span>，错误 \(\bad\)。</p>)"},
+        {"fallback", R"(甲 $x$ 乙 $\phantom{x}+a$ 丙 $y$)", 3},
+        {"native", "已有 x 与 yz", 2, "<p>已有 <math><mi>x</mi></math> 与 <math><mfrac><mi>y</mi><mi>z</mi></mfrac></math></p>"},
         {"single", R"(\[\frac{1}{2d}\])", 1},
         {"laplace", R"(**变换与矩阵**
 
@@ -103,7 +132,7 @@ int main(int argc, char** argv) try {
 \[\begin{cases}1&x>0\\0&x\le 0\end{cases}\])", 3}
     };
     if (argc == 2 && std::string_view(argv[1]) == "--check") {
-        for (const auto& s : samples) if (probe(s, false)) return 1;
+        for (const auto& s : samples) if (s.name!="native" && probe(s, false)) return 1;
         return 0;
     }
     if (argc == 3 && std::string_view(argv[1]) == "--publish") {
@@ -112,10 +141,13 @@ int main(int argc, char** argv) try {
     if (argc == 3 && std::string_view(argv[1]) == "--html") {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, true);
     }
+    if (argc == 3 && std::string_view(argv[1]) == "--packet") {
+        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true, true);
+    }
     if (argc == 3 && std::string_view(argv[1]) == "--wps") {
         for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true);
     }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--wps|--publish base|lecture|lecture-text|layout|complex|complex-rich|mixed|single|laplace|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--wps|--packet|--publish base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|laplace|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

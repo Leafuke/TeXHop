@@ -117,3 +117,30 @@ T108 起覆盖记事本附加格式与多段公式、格式名称大小写、微
 4. 连续复制公式 A、公式 B、普通文字 C。最后只保留 C。已有自写不循环，不消耗单次机会。重复复制相同公式仍可处理。
 5. 在独立测试环境中模拟延迟呈现、来源无响应和读取进程异常。确认托盘可操作、过期任务不能清空、系统剪贴板可以重新打开、其他应用可复制、后续转换恢复、退出不留读取进程。首次启动无响应与已完成的取消记录分别调查。
 6. 真实六式写回 P95 目标低于 50 毫秒。分别记录冷启动、预热、稳定运行和异常恢复，报告实际系统等待时间。真实写入工具仍要求专用标记和单独授权。
+
+## v0.11.0 的 WPS 复验
+
+- T136–T155 检查数学结构、XML 与 ZIP、对齐点、矩阵空位、符号和单式源码保留。T156–T175 覆盖讲义、原生编号、链接、合并表格、纯 MathML、来源冲突和读取协议。T176–T200 覆盖偏好损坏、三种入口开关两态、写入顺序、资源归属、失效任务、授权、恢复、诊断及退出。
+- Node 对比开关两态下的 Word HTML，检查 WPS 的原分列和逐式源码映射。只有经核对的原式可提供源码。不能从裸 MathML 的可见文字推测源码。
+- `texhop_settings_test.exe --hidden` 检查常规页开关默认值、未应用草稿、应用与语言切换。核对离屏截图中三个复选框与说明、分隔线和语言下拉框，另查深色主题。
+
+### 先生成离线样例
+
+以下使用 PowerShell 7.4 以上的原生二进制重定向。两个命令均不访问系统剪贴板，不依赖 Word 或 WPS。请在新的验收目录保存输出。
+
+```powershell
+cmake --preset interactive
+cmake --build --preset interactive --target texhop_office_probe --parallel
+$probe = (Resolve-Path out/interactive/Release/texhop_office_probe.exe).Path
+$folder = New-Item -ItemType Directory -Path ("out/verify/wps-" + (Get-Date -Format yyyyMMdd-HHmmss))
+& $probe --wps laplace > (Join-Path $folder.FullName 'laplace.docx')
+& $probe --packet complex-rich > (Join-Path $folder.FullName 'complex-rich.zip')
+```
+
+`--wps` 只写出 WPS 格式的数据，适合打开 DOCX 检查结构与排版。`--packet` 通过内存端口提交并按写入顺序导出 HTML、带终止符的 UTF-16LE 原文、WPS 文档和测试标记。外层 ZIP 仅供验收。只把其中的 `wps.docx` 字节用作 WPS 格式，不能把整个验收包当作文档。检查各 ZIP 的 CRC，解析所有 XML，对照数学节点与段落数量。`--check` 仍验证默认的 HTML 输出。
+
+### 客户端检查
+
+遵守[真实剪贴板规则](#再验证真实粘贴)。在仅安装 WPS 的 Windows 测试环境，从空白配置启动单文件版，验证默认关闭，再开启并应用。用临时文档在手动、单次、自动三种模式分别转换同一组正文，在普通正文只粘贴一次。对照 [WPS 验收样例](WPS.md)，逐式检查分母、上下限、指数、空位、向量与对齐点。保存重开后继续编辑，检查零图片。对照开关两态，并在已授权的独立 Word 文档、可丢弃 OneNote 测试页中复核同一份剪贴板。
+
+`texhop_isolated_test.exe --private` 还会在新窗口站检查 WPS 二进制、HTML、原文和恢复结果。窗口站创建失败时该项未验，不可将模拟测试计作系统端口实测。性能参数见[性能验证](PERFORMANCE.md)。
