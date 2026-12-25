@@ -6,6 +6,18 @@
 #include <array>
 
 namespace texhop {
+enum class Theme { System, Light, Dark };
+enum class Notice { Smart, Each, Issues };
+struct Appearance {
+    Theme theme{};
+    Notice notice{};
+    bool introduced{};
+    bool operator==(const Appearance&) const = default;
+};
+Appearance load_appearance(const std::filesystem::path& config) noexcept;
+bool save_appearance(const std::filesystem::path& config,Appearance value) noexcept;
+bool should_introduce(const std::filesystem::path& config,bool quiet) noexcept;
+
 using Keys = std::array<WORD, 4>;
 inline constexpr WORD chord(BYTE key, BYTE mods = HOTKEYF_ALT | HOTKEYF_CONTROL | HOTKEYF_SHIFT) {
     return MAKEWORD(key, mods);

@@ -2,6 +2,7 @@
 #include "app/result.hpp"
 #include "fake_port.hpp"
 #include <fstream>
+#include <wil/resource.h>
 #include <set>
 #include <map>
 #include <utility>
@@ -171,4 +172,33 @@ TEST(T77) {
     select_language(Language::System);
 }
 
+TEST(T103) {
+    namespace fs=std::filesystem;
+    const auto dir=fs::temp_directory_path()/std::format(L"TeXHop-theme-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    CHECK(fs::create_directory(dir));
+    const auto path=dir/L"settings.v1",appearance=dir/L"appearance.v1";
+    const auto cleanup=wil::scope_exit([&]{
+        std::error_code ec;
+        for (auto file:{path,appearance,dir/L"language.v1",dir}) fs::remove(file,ec);
+    });
+    CHECK(load_appearance(path)==Appearance{} && should_introduce(path,false));
+    CHECK(!should_introduce(path,true) && !should_introduce({},false));
+    CHECK(save_language(path,Language::System) && !should_introduce(path,false));
+    Preferences p;
+    p.automatic=true;
+    p.keys=recommended;
+    CHECK(save_config(path,p));
+    const auto stamp=fs::last_write_time(path);
+    for (auto t:{Theme::System,Theme::Light,Theme::Dark})
+        for (auto n:{Notice::Smart,Notice::Each,Notice::Issues}) {
+            const Appearance value{t,n,true};
+            CHECK(save_appearance(path,value) && load_appearance(path)==value);
+        }
+    CHECK(!save_appearance(path,{Theme(42)}) && !save_appearance({},{}));
+    for (auto s:{"","TH1230","TH1202","TH11110","TH121","abc010"}) {
+        std::ofstream(appearance,std::ios::binary)<<s;
+        CHECK(load_appearance(path)==Appearance{} && !should_introduce(path,false));
+        CHECK(load_config(path)==p && fs::last_write_time(path)==stamp);
+    }
+}
 } // namespace

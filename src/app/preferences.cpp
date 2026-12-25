@@ -158,6 +158,36 @@ bool save_config(const std::filesystem::path& path, const Preferences& prefs) no
     return data && replace_file(path,*data);
 } catch (...) { return false; }
 
+// Separate from settings.v1, which legacy versions round-trip byte for byte.
+Appearance load_appearance(const std::filesystem::path& config) noexcept try {
+    if (config.empty()) return {};
+    const auto path=config.parent_path()/L"appearance.v1";
+    wil::unique_hfile file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+        nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+    char data[7]{};
+    DWORD n{};
+    if (!file || !ReadFile(file.get(),data,sizeof(data),&n,nullptr) || n!=6 ||
+        std::string_view(data,3)!="TH1" || data[3]<'0' || data[3]>'2' || data[4]<'0' ||
+        data[4]>'2' || (data[5]!='0' && data[5]!='1')) return {};
+    return {Theme(data[3]-'0'),Notice(data[4]-'0'),data[5]=='1'};
+} catch (...) { return {}; }
+
+bool save_appearance(const std::filesystem::path& config,Appearance value) noexcept try {
+    if (config.empty() || unsigned(value.theme)>2 || unsigned(value.notice)>2) return false;
+    std::string data="TH1";
+    data+=char('0'+int(value.theme));
+    data+=char('0'+int(value.notice));
+    data+=value.introduced?'1':'0';
+    return replace_file(config.parent_path()/L"appearance.v1",data);
+} catch (...) { return false; }
+
+bool should_introduce(const std::filesystem::path& config,bool quiet) noexcept try {
+    if (quiet || config.empty()) return false;
+    const auto folder=config.parent_path();
+    return !std::filesystem::exists(config) && !std::filesystem::exists(folder/L"language.v1") &&
+        !std::filesystem::exists(folder/L"appearance.v1");
+} catch (...) { return false; }
+
 Language load_language(const std::filesystem::path& config) noexcept try {
     if (config.empty()) return Language::System;
     const auto file=config.parent_path()/L"language.v1";

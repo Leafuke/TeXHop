@@ -56,9 +56,9 @@ texhop_target(texhop_windows)
 target_compile_definitions(texhop_windows PRIVATE TEXHOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
 
-add_executable(TeXHop WIN32 src/app/tray.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp src/app/feedback.cpp src/app/settings.cpp resources/app.rc resources/app.manifest)
+add_executable(TeXHop WIN32 src/app/tray.cpp src/app/theme.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp src/app/feedback.cpp src/app/settings.cpp resources/app.rc resources/app.manifest)
 texhop_target(TeXHop)
-target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl32 comdlg32)
+target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl32 comdlg32 dwmapi)
 target_include_directories(TeXHop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(BUILD_TESTING)
@@ -69,7 +69,7 @@ if(BUILD_TESTING)
     foreach(id B01 B02 B03 T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15
                T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36 T37 T38 T39 T40 T41 T42 T43 T44
                T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T57 T58 T59 T60 T61 T62 T63 T64 T65
-               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78 T79 T80 T81 T82 T83 T84 T85 T86 T87 T88 T89 T90 T91 T92 T93 T94 T95 T96 T97 T98 T99 T100 T101 T102)
+               T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78 T79 T80 T81 T82 T83 T84 T85 T86 T87 T88 T89 T90 T91 T92 T93 T94 T95 T96 T97 T98 T99 T100 T101 T102 T103)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()
@@ -79,11 +79,11 @@ if(BUILD_TESTING)
 endif()
 
 if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
-    add_executable(texhop_settings_test tests/integration/settings_test.cpp src/app/settings.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp
+    add_executable(texhop_settings_test tests/integration/settings_test.cpp src/app/theme.cpp src/app/settings.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp
         resources/app.rc resources/app.manifest)
     texhop_target(texhop_settings_test)
     target_include_directories(texhop_settings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(texhop_settings_test PRIVATE texhop_windows comctl32 comdlg32 gdi32)
+    target_link_libraries(texhop_settings_test PRIVATE texhop_windows comctl32 comdlg32 gdi32 dwmapi)
     foreach(tool IN ITEMS office_probe isolated_test selection_test live_test)
         add_executable(texhop_${tool} "tests/integration/${tool}.cpp" tests/fixtures.rc)
         texhop_target(texhop_${tool})
