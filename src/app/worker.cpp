@@ -84,7 +84,7 @@ std::uint64_t Worker::submit(Mode mode, std::uint32_t seq, std::optional<Clock::
     return id;
 }
 void Worker::prewarm() noexcept {
-    warm_.store(true);
+    scheduler_.request_warmup();
     SetEvent(wake_.get());
 }
 void Worker::cancel() noexcept {
@@ -112,17 +112,16 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
     if (!window) throw std::runtime_error("Unable to create clipboard window");
     if (!clipboard) clipboard = std::make_unique<WinClipboard>(window.get());
     owner_.store(window.get());
-    bool warmed{};
     while (!stop.stop_requested()) {
         pump();
         if (!recovery_seq_.load()) backup_.reset();
         const auto request = scheduler_.take();
         if (!request) {
-            if (warm_.exchange(false) && !warmed) {
+            if (const auto warm = scheduler_.take_warmup()) {
                 // Only the embedded scripts are cached, never a user's document.
                 constexpr std::string_view page = "<p>$x$</p>";
                 const DecodedHtml sample{page, page, page};
-                warmed = Converter{}.convert("$x$", {}, stop, {}, &sample).has_value();
+                scheduler_.finish_warmup(Converter{}.convert("$x$", {}, *warm, {}, &sample).has_value());
                 continue;
             }
             wait_for_work(wake_.get(), INFINITE);

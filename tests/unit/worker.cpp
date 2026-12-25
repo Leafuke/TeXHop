@@ -75,3 +75,20 @@ TEST(T30_Worker) {
     CHECK(results.front().worker_stopped && !results.front().worker_failed);
 }
 } // namespace
+
+TEST(T97_Warm) {
+    using namespace texhop;
+    auto adapter=std::make_unique<testing::Fake>();
+    auto& fake=*adapter;
+    std::atomic_int reports{};
+    Worker worker([&](const Report& r){ if (!r.worker_stopped) ++reports; },
+        nullptr,std::make_unique<Clipboard>(std::move(adapter)));
+    worker.prewarm();
+    const auto until=Clock::now()+std::chrono::seconds(5);
+    while (!worker.warmed() && Clock::now()<until) Sleep(1);
+    CHECK(worker.warmed() && !reports && !fake.opens);
+    CHECK(worker.submit(Mode::Once,fake.seq)==1);
+    while (!reports && Clock::now()<until) Sleep(1);
+    CHECK(reports==1 && fake.empties==1);
+    fake.audit();
+}

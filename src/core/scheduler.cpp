@@ -19,6 +19,8 @@ OnceGate::Decision OnceGate::observe(std::uint32_t seq, bool own, Clock::time_po
 
 void Scheduler::invalidate_locked() noexcept {
     queued_.reset();
+    warm_pending_ = false;
+    if (warming_) warming_->request_stop();
     if (active_ && !active_->committing) active_->source.request_stop();
 }
 
@@ -38,6 +40,31 @@ std::uint64_t Scheduler::submit(Mode mode, std::uint32_t sequence,
 void Scheduler::cancel() noexcept {
     std::scoped_lock guard(lock_);
     invalidate_locked();
+}
+
+// Claim only when idle, under the same lock as real requests. The warmup
+// never consumes an ID or takes the place of an actual copy.
+void Scheduler::request_warmup() noexcept {
+    std::scoped_lock guard(lock_);
+    if (!warmed_ && !queued_) warm_pending_ = true;
+}
+std::optional<std::stop_token> Scheduler::take_warmup() {
+    std::scoped_lock guard(lock_);
+    if (!warm_pending_ || warmed_ || warming_ || queued_ || active_) return {};
+    warm_pending_ = false;
+    return warming_.emplace().get_token();
+}
+void Scheduler::finish_warmup(bool completed) noexcept {
+    std::scoped_lock guard(lock_);
+    warming_.reset();
+    if (completed) {
+        warmed_ = true;
+        warm_pending_ = false;
+    }
+}
+bool Scheduler::warmed() noexcept {
+    std::scoped_lock guard(lock_);
+    return warmed_;
 }
 
 std::optional<Request> Scheduler::take() noexcept {

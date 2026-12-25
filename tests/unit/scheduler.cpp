@@ -63,3 +63,26 @@ TEST(T30) {
     q.finish(last->job_id);
     CHECK(!q.take());
 }
+
+TEST(T97) {
+    Scheduler q;
+    CHECK(!q.warmed() && !q.take_warmup());
+    q.request_warmup();
+    const auto first=q.take_warmup();
+    CHECK(first && !first->stop_requested() && !q.take_warmup());
+    const auto job=q.submit(Mode::Once,21);
+    CHECK(job==1 && first->stop_requested());
+    q.finish_warmup(false);
+    CHECK(!q.take_warmup() && q.take()->job_id==job);
+    q.finish(job);
+    q.request_warmup();
+    const auto second=q.take_warmup();
+    q.cancel();
+    CHECK(second && second->stop_requested());
+    q.finish_warmup(false);
+    q.request_warmup();
+    CHECK(q.take_warmup());
+    q.finish_warmup(true);
+    q.request_warmup();
+    CHECK(!q.take_warmup() && q.warmed());
+}

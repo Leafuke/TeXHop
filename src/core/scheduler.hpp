@@ -44,6 +44,10 @@ public:
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
         std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {});
     void cancel() noexcept;
+    void request_warmup() noexcept;
+    [[nodiscard]] std::optional<std::stop_token> take_warmup();
+    void finish_warmup(bool completed) noexcept;
+    [[nodiscard]] bool warmed() noexcept;
     [[nodiscard]] std::optional<Request> take() noexcept;
     [[nodiscard]] bool begin_commit(std::uint64_t id, Clock::time_point now) noexcept;
     void finish(std::uint64_t id) noexcept;
@@ -56,6 +60,8 @@ private:
     void invalidate_locked() noexcept;
     std::mutex lock_;
     std::uint64_t counter_{};
+    bool warm_pending_{}, warmed_{};
+    std::optional<std::stop_source> warming_;
     std::optional<Job> active_;
     std::optional<Job> queued_;
 };

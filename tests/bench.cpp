@@ -69,7 +69,7 @@ bool run(const std::string& input, std::size_t count, int repeats, const Decoded
 
 // Isolate the cost of the entire production pipeline except OS clipboard I/O.
 // Only the test adapter sees the original and resulting formats.
-bool pipeline(const std::string& input, int repeats, bool rich = false, bool recording = false) {
+bool pipeline(const std::string& input, int repeats, bool rich = false, bool recording = false, bool warm = false) {
     namespace sim = texhop::testing;
     auto adapter = std::make_unique<sim::Fake>();
     auto& port = *adapter;
@@ -82,6 +82,14 @@ bool pipeline(const std::string& input, int repeats, bool rich = false, bool rec
         ready.notify_one();
     }, nullptr, std::make_unique<Clipboard>(std::move(adapter), SessionId{}));
     std::vector<double> times;
+    if (warm) {
+        const auto start=Clock::now();
+        worker.prewarm();
+        while (!worker.warmed() && Clock::now()-start<std::chrono::seconds(5)) Sleep(1);
+        if (!worker.warmed() || port.opens) return false;
+        std::printf("warmup_ms=%.3f", ms(Clock::now()-start));
+        usage();
+    }
     diagnostics::History history;
     if (recording) history.start(Clock::now());
     std::array<double,9> sums{};
@@ -144,9 +152,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--pipeline") return pipeline(base, 100) ? 0 : 1;
-    if (option=="--rich" || option=="--record" || option=="--cold") {
+    if (option=="--rich" || option=="--record" || option=="--cold" || option=="--warm") {
         const auto text = std::string(texhop::resource(IDR_LECTURE_TEXT));
-        return pipeline(text + "\n" + text, option=="--cold"?1:100, true,option=="--record") ? 0 : 1;
+        return pipeline(text + "\n" + text, (option=="--cold" || option=="--warm")?1:100, true,option=="--record",option=="--warm") ? 0 : 1;
     }
     std::string ten, many;
     for (int i = 0; i < 83; ++i) {

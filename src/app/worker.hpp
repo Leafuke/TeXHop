@@ -42,6 +42,7 @@ public:
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
         std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {});
     void prewarm() noexcept;
+    bool warmed() noexcept { return scheduler_.warmed(); }
     [[nodiscard]] std::uint32_t recovery_sequence() const noexcept { return recovery_seq_.load(); }
     void cancel() noexcept;
     void shutdown() noexcept;
@@ -52,7 +53,6 @@ private:
     Scheduler scheduler_;
     Observer observer_;
     Progress progress_;
-    std::atomic_bool warm_{};
     // Only the worker touches the actual snapshot, including during restore.
     std::atomic<std::uint32_t> recovery_seq_{};
     std::optional<Snapshot> backup_;

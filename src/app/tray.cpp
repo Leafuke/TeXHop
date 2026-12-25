@@ -337,6 +337,7 @@ private:
             set_status(Msg::ListenFailed);
             return;
         }
+        worker_->prewarm();
         set_status(Msg::OnceReady);
     }
     void submit(Mode mode, DWORD seq, std::optional<Clock::time_point> until = {}) {
