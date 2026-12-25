@@ -48,11 +48,9 @@ pwsh -NoProfile -File tools/Package.ps1 -Output out/package-check
 
 [打包脚本](../tools/Package.ps1)检查版本、x64、栈、导入 DLL、体积及 ZIP 内容，输出便携目录、ZIP 和 SHA-256。省略 `-Output` 时写入 `out/release/`。打包不会自动发布。
 
-更新版本时同步以下位置。
+版本取自 CMake 的 project，生成 app.rc 和 app.manifest。修改资源请编辑 .in 模板。更新版本时同步中英文更新记录、首页、隐私说明和发行说明。生成的资源与嵌入文档一起构建。打包时传入 -Tag vX.Y.Z 可额外校验标签。
 
-1. [CMake 项目版本](../CMakeLists.txt)、[文件与界面版本](../resources/app.rc.in)、[应用清单](../resources/app.manifest.in)和[打包脚本](../tools/Package.ps1)中的版本检查与文件名。
-2. [使用指南](user/README.md)和[更新记录](user/CHANGELOG.md)只描述用户能感知的行为。程序内嵌的[第三方许可](user/THIRD_PARTY_NOTICES.md)与随包文件共用一份源文件。
-3. 对照 `cmake --install out/build --config Release --prefix out/install-check` 与便携包。两者都应包含程序和 [user/](user/) 下的中英文指南、两份更新记录和第三方声明，共五份文档。包内链接须在没有源码的情况下可用。
+用 `cmake --install out/build --config Release --prefix out/install-check` 对照 ZIP。安装目录和完整包应包含同一程序、双语指南、双语更新记录、双语隐私声明、LICENSE 和第三方声明，共九项。公开附件及复核步骤见[发行指南](RELEASING.md)。
 
 ## 外观与快捷键
 
