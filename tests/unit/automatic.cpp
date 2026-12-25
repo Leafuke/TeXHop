@@ -27,12 +27,15 @@ struct Pipeline {
 
     Report run(Mode mode = Mode::Auto, std::shared_ptr<const SourcePolicy> policy = {}) {
         auto job = worker.submit(mode, port.seq, {}, std::move(policy));
+        return wait(job);
+    }
+    Report wait(std::uint64_t job,bool idle=true) {
         std::unique_lock lock(mutex);
         CHECK(job && changed.wait_for(lock, 8s, [this]{ return !results.empty(); }));
         auto r = results.front();
         results.pop_front();
         CHECK(!r.worker_stopped && r.commit.job_id == job);
-        port.audit();
+        if (idle) port.audit();
         return r;
     }
 };
@@ -546,4 +549,153 @@ TEST(T104) {
         changed.commit.state=CommitState::Unconfirmed;
         CHECK(automatic_cue(changed,n,false,8)==Cue::Critical);
     }
+}
+
+TEST(T108) {
+    Pipeline p;
+    p.port.source=L"Notepad.exe";
+    p.port.replace(LR"(利用 \[ \int_0^{2\pi}\cos^2\theta\,\mathrm d\theta =\int_0^{2\pi}\sin^2\theta\,\mathrm d\theta =\pi, \] 得到)");
+    auto original=p.port.at(F::Text);
+    const auto r=p.run();
+    CHECK(r.commit.state==State::Published && r.formulas==1);
+    const auto html=decode_cf_html(p.port.at(F::Html)).value().fragment;
+    CHECK(html.contains("∫") && html.find("∫")!=html.rfind("∫") && html.contains("π"));
+    CHECK(original==p.port.at(F::Text));
+}
+
+TEST(T109) {
+    for (const auto* exe:{L"QQ.exe",L"Weixin.exe",L"WeChat.exe",L"ONENOTE.EXE",L"WINWORD.EXE"}) {
+        Pipeline p;
+        p.port.source=exe;
+        p.port.extra.unsupported=true;
+        CHECK(p.run().commit.error==Error::Unsupported && !p.port.body_reads);
+        p.port.extra={};
+        CHECK(p.run().commit.state==State::Published);
+    }
+}
+
+TEST(T119) {
+    Pipeline p;
+    p.port.extra.rtf=true;
+    for (auto mode:{Mode::Auto,Mode::Once}) {
+        auto r=p.run(mode);
+        CHECK(!r.awaiting_confirmation && r.commit.error==Error::NeedsConfirmation && !p.port.empties);
+    }
+    auto request=p.run(Mode::Manual);
+    const auto id=request.commit.job_id;
+    CHECK(request.awaiting_confirmation && !p.port.opened && !p.port.empties);
+    CHECK(!p.worker.decide(id+1,true) && p.worker.decide(id,true) && !p.worker.decide(id,true));
+    auto r=p.wait(id);
+    CHECK(r.limited_restore && r.commit.state==State::Published && p.port.empties==1);
+    CHECK(p.worker.limited_restore() && p.run(Mode::Restore).commit.state==State::Restored);
+}
+TEST(T120) {
+    Pipeline p;
+    p.port.extra.embedded=true;
+    auto request=p.run(Mode::Manual);
+    auto id=request.commit.job_id;
+    CHECK(request.awaiting_confirmation && p.worker.decide(id,false));
+    CHECK(p.wait(id).commit.error==Error::Declined && p.port.empties==0);
+    id=p.run(Mode::Manual).commit.job_id;
+    p.port.replace(L"new plain text");
+    auto next=p.worker.submit(Mode::Auto,p.port.seq);
+    CHECK(p.wait(id,false).commit.error==Error::ConfirmationExpired);
+    CHECK(!p.worker.decide(id,true));
+    CHECK(p.wait(next).commit.error==Error::NoMath && p.port.empties==0);
+}
+TEST(T121) {
+    Pipeline p;
+    p.port.extra.office=true;
+    auto id=p.run(Mode::Manual).commit.job_id;
+    p.worker.cancel();
+    CHECK(p.wait(id).commit.error==Error::ConfirmationExpired && !p.port.empties);
+    id=p.run(Mode::Manual).commit.job_id;
+    ++p.port.identity;
+    CHECK(p.worker.decide(id,true));
+    CHECK(p.wait(id).commit.error==Error::Stale && !p.port.empties);
+}
+TEST(T122) {
+    Pipeline p;
+    p.port.extra.chat_object=true;
+    p.port.replace(L"$x$");
+    p.port.at(F::Html)=encode_cf_html("<p>$y$</p>").value();
+    auto r=p.run(Mode::Manual);
+    CHECK(r.conversion_error && r.conversion_error->code==ConvertCode::SourceMismatch);
+    CHECK(!r.awaiting_confirmation && !p.port.empties);
+}
+
+TEST(T124) {
+    Report r;
+    r.mode=Mode::Auto;
+    r.sequence=45;
+    for (auto why:{Error::Superseded,Error::Protected,Error::NoMath,Error::SourceDenied,Error::MissingText,
+                   Error::Unsupported,Error::NeedsConfirmation}) {
+        r.commit.error=why;
+        CHECK(automatic_cue(r,Notice::Smart,true,45)==Cue::Silent);
+    }
+    r.formulas=1;
+    for (auto why:{Error::NeedsConfirmation,Error::ConversionTimeout,Error::ReadTimeout,Error::ReaderFailed,
+                   Error::ServicePaused,Error::Busy,Error::TaskTimeout}) {
+        r.commit.error=why;
+        CHECK(automatic_cue(r,Notice::Smart,false,45)==Cue::Failed);
+        CHECK(automatic_cue(r,Notice::Smart,true,46)==Cue::Silent);
+    }
+}
+TEST(T125) {
+    Report r;
+    r.source_exe=L"private-name.exe";
+    r.startup=StartupTimes{1,2,34};
+    r.commit.error=Error::ConfirmationExpired;
+    r.decision_time=8s;
+    r.reader_restarted=true;
+    r.limited_restore=true;
+    auto e=diagnostics::summarize(r);
+    const auto json=diagnostics::details(e);
+    CHECK(json.contains("confirmation-expired") && json.contains("8000") &&
+        json.contains("reader_restarted") && json.contains("\"ready_ms\":34") && !json.contains("private-name"));
+    CHECK(std::string_view(diagnostics::stage(e))=="confirmation");
+    r.commit.state=State::Restored;
+    r.commit.error=Error::None;
+    CHECK(describe(r)==tr(Msg::BackupRestored));
+}
+
+TEST(T126) {
+    for (int fault:{0,1,2,3}) {
+        Pipeline p;
+        p.port.extra.chat_object=true;
+        auto candidate=p.run(Mode::Manual);
+        CHECK(candidate.awaiting_confirmation);
+        const auto reads=p.port.body_reads;
+        if (fault==0) p.port.extra.excluded=true;
+        if (fault==1) p.port.at(F::Text)=unicode(L"$other$");
+        if (fault==2) p.port.extra.chat_object=false;
+        if (fault==3) p.port.at(F::Cloud)=Bytes(4);
+        CHECK(p.worker.decide(candidate.commit.job_id,true));
+        auto report=p.wait(candidate.commit.job_id);
+        CHECK(!p.port.empties && !report.publish_attempted);
+        if (!fault || fault==3) CHECK(report.commit.error==Error::Protected && p.port.body_reads==reads);
+        else CHECK(report.commit.error==Error::Stale);
+    }
+}
+TEST(T127) {
+    Pipeline p;
+    p.port.extra.rtf=true;
+    p.port.replace(L"note $x$");
+    p.port.at(F::Html)=encode_cf_html("<p>note <strong>$x$</strong></p>").value();
+    const auto backed=p.port.at(F::Html);
+    auto first=p.run(Mode::Manual);
+    CHECK(first.awaiting_confirmation);
+    CHECK(p.worker.decide(first.commit.job_id,true));
+    auto r=p.wait(first.commit.job_id);
+    CHECK(r.commit.state==State::Published && r.limited_restore && r.formulas==1);
+    CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.at(F::Html)==backed);
+}
+TEST(T128) {
+    Pipeline p;
+    p.port.extra.embedded=true;
+    p.port.replace(L"note $x$");
+    p.port.at(F::Html)=encode_cf_html("<pre>note $x$</pre>").value();
+    auto r=p.run(Mode::Manual);
+    CHECK(!r.awaiting_confirmation && !p.port.empties);
+    CHECK(r.conversion_error && r.conversion_error->code==ConvertCode::NoMath);
 }

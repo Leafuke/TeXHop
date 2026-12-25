@@ -14,6 +14,10 @@ struct Event {
     long long total_ms{}, queue_ms{};
     std::optional<long long> read_ms, convert_ms, write_ms;
     unsigned read_retries{}, write_retries{};
+    long long confirmation_ms{};
+    std::optional<StartupTimes> startup;
+    FormatRisk risk{};
+    bool limited_restore{}, reader_restarted{};
 };
 static_assert(std::is_trivially_copyable_v<Event>);
 Event summarize(const Report& report) noexcept;

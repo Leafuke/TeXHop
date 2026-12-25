@@ -30,6 +30,9 @@ std::wstring explanation(const Event& e) {
     Report view;
     view.commit.state=e.state;
     view.commit.error=e.clipboard;
+    view.mode=e.mode;
+    view.risk=e.risk;
+    view.limited_restore=e.limited_restore;
     if (const auto& p=e.profile) {
         view.formulas=p->inlines+p->displays-p->preserved;
         view.conversion={p->preserved,p->literal,p->route,{}};
@@ -38,7 +41,7 @@ std::wstring explanation(const Event& e) {
             if (p->first) issue.formula_number=p->first;
             if (e.state==CommitState::Published)
                 return conversion_line(view,true)+L" · "+problem_text(issue);
-            if (!e.write_ms) view.conversion_error=issue;
+            if (!e.write_ms && e.clipboard==ClipboardError::None) view.conversion_error=issue;
         }
     }
     return describe(view);
@@ -46,6 +49,8 @@ std::wstring explanation(const Event& e) {
 }
 
 std::wstring advice(const Event& e) {
+    if (e.clipboard==ClipboardError::NeedsConfirmation) return tr(Msg::ManualHint);
+    if (e.limited_restore) return tr(Msg::BackupLimits);
     if (e.clipboard==ClipboardError::TooLarge) return tr(Msg::AdviseLimit);
     if (e.clipboard==ClipboardError::SourceDenied) return tr(Msg::AdviseScope);
     if (e.clipboard!=ClipboardError::None || e.mode==Mode::Restore) return {};
@@ -73,6 +78,10 @@ std::wstring technical(const Event& e) {
     auto line=message_text(Msg::TechCodes,to_utf16(diagnostics::stage(e)).value(),
         to_utf16(diagnostics::reason(e.clipboard)).value(),
         issue ? to_utf16(inspection::label(*issue)).value() : L"—");
+    if (e.startup)
+        line+=L"\r\n"+message_text(Msg::StartupTimesLabel,e.startup->config_ms,e.startup->shell_ms,e.startup->ready_ms);
+    if (e.reader_restarted) line+=std::wstring(L"\r\n")+tr(Msg::ReaderRestarted);
+    if (e.confirmation_ms) line+=L"\r\n"+message_text(Msg::DecisionTime,e.confirmation_ms);
     if (e.queue_ms>0) line+=L"\r\n"+message_text(Msg::QueueTime,e.queue_ms);
     if (const auto& p=e.profile) {
         constexpr const wchar_t* structures[]{L"TeX",L"HTML + TeX",L"MathML",L"KaTeX",L"MathML + TeX"};
@@ -82,11 +91,6 @@ std::wstring technical(const Event& e) {
             structures[std::size_t(p->structure)],route);
     }
     return line;
-}
-
-bool DiagnosticsDialog::show(HWND owner) {
-    return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CENTER),owner,
-        dispatch,reinterpret_cast<LPARAM>(this))==IDOK;
 }
 
 std::vector<Event> DiagnosticsDialog::selected() const {
@@ -115,6 +119,29 @@ void DiagnosticsDialog::selection() {
         if (!tip.empty()) line+=L"\r\n"+tip;
     }
     SetDlgItemTextW(window_,IDC_RECORD_INFO,line.c_str());
+}
+void DiagnosticsDialog::translate() {
+    auto hwnd=window_;
+    if (!hwnd) return;
+    SetWindowTextW(hwnd,tr(Msg::Center));
+    SetDlgItemTextW(hwnd,IDC_RECORD_HELP,tr(Msg::RecordPrivacy));
+    SetDlgItemTextW(hwnd,IDC_RECORD_CLEAR,tr(Msg::RecordClear));
+    SetDlgItemTextW(hwnd,IDC_RECORD_EXPORT,tr(Msg::Export));
+    SetDlgItemTextW(hwnd,IDOK,tr(Msg::Close));
+    for (auto [id,key] : {std::pair{IDC_RECORD_TIME,Msg::RecordTime},{IDC_RECORD_MODE,Msg::RecordMode},
+        {IDC_RECORD_STATE,Msg::RecordState},{IDC_RECORD_COUNT,Msg::RecordCount},{IDC_RECORD_TOTAL,Msg::RecordTotal}})
+        SetDlgItemTextW(hwnd,id,tr(key));
+    auto list=GetDlgItem(hwnd,IDC_RECORD_LIST);
+    std::vector<LRESULT> selected_ids;
+    for (int i=0;i<SendMessageW(list,LB_GETCOUNT,0,0);++i)
+        if (SendMessageW(list,LB_GETSEL,i,0)>0)
+            selected_ids.push_back(SendMessageW(list,LB_GETITEMDATA,i,0));
+    SendMessageW(list,LB_RESETCONTENT,0,0);
+    refresh();
+    for (int i=0;i<SendMessageW(list,LB_GETCOUNT,0,0);++i)
+        if (std::ranges::find(selected_ids,SendMessageW(list,LB_GETITEMDATA,i,0))!=selected_ids.end())
+            SendMessageW(list,LB_SETSEL,TRUE,i);
+    selection();
 }
 void DiagnosticsDialog::refresh() {
     if (!window_) return;
@@ -157,17 +184,10 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
         self=reinterpret_cast<DiagnosticsDialog*>(l);
         self->window_=hwnd;
         SetWindowLongPtrW(hwnd,DWLP_USER,l);
-        SetWindowTextW(hwnd,tr(Msg::Center));
-        SetDlgItemTextW(hwnd,IDC_RECORD_HELP,tr(Msg::RecordPrivacy));
-        SetDlgItemTextW(hwnd,IDC_RECORD_CLEAR,tr(Msg::RecordClear));
-        SetDlgItemTextW(hwnd,IDC_RECORD_EXPORT,tr(Msg::Export));
-        SetDlgItemTextW(hwnd,IDOK,tr(Msg::Close));
-        for (auto [id,key] : {std::pair{IDC_RECORD_TIME,Msg::RecordTime},{IDC_RECORD_MODE,Msg::RecordMode},
-            {IDC_RECORD_STATE,Msg::RecordState},{IDC_RECORD_COUNT,Msg::RecordCount},{IDC_RECORD_TOTAL,Msg::RecordTotal}})
-            SetDlgItemTextW(hwnd,id,tr(key));
+        self->translate();
         const int tabs[]{60,117,237,297};
         SendDlgItemMessageW(hwnd,IDC_RECORD_LIST,LB_SETTABSTOPS,4,reinterpret_cast<LPARAM>(tabs));
-        if (!SetTimer(hwnd,1,1000,nullptr)) { EndDialog(hwnd,0); return TRUE; }
+        if (!SetTimer(hwnd,1,1000,nullptr)) { DestroyWindow(hwnd); return TRUE; }
         ui::attach(hwnd,IDD_CENTER);
         self->refresh();
         self->selection();
@@ -177,7 +197,7 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
     if (message==WM_NCDESTROY) self->window_=nullptr;
     if (message==WM_TIMER) { self->refresh(); return TRUE; }
     if (message==WM_CLOSE || (message==WM_COMMAND && (LOWORD(w)==IDOK || LOWORD(w)==IDCANCEL))) {
-        EndDialog(hwnd,IDOK);
+        DestroyWindow(hwnd);
         return TRUE;
     }
     if (message!=WM_COMMAND) return FALSE;
@@ -197,5 +217,5 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
     }
     self->refresh();
     return TRUE;
-} catch (...) { EndDialog(hwnd,0); return TRUE; }
+} catch (...) { DestroyWindow(hwnd); return TRUE; }
 } // namespace texhop

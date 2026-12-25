@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <ole2.h>
 #include "app/worker.hpp"
+#include "app/reader_client.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "win32/clipboard.hpp"
@@ -83,7 +84,7 @@ void copy(HWND owner, std::wstring_view text) {
 struct Delay {
     Worker* worker{};
     wil::unique_hglobal block;
-    bool rendered{};
+    bool rendered{}, timeout{};
 };
 LRESULT CALLBACK source_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept {
     if (msg == WM_NCCREATE) {
@@ -93,6 +94,12 @@ LRESULT CALLBACK source_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept {
     if (msg == WM_RENDERFORMAT && w == CF_UNICODETEXT) {
         auto& delay = *reinterpret_cast<Delay*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         // Simulate pressing pause in the controller while GetClipboardData is blocked.
+        if (delay.timeout) {
+            // Deliberately exceed the reader budget. The producer must not
+            // publish after the read-only helper has been retired.
+            Sleep(2600);
+            return 0;
+        }
         delay.worker->cancel();
         Sleep(80);
         if (SetClipboardData(CF_UNICODETEXT, delay.block.get())) {
@@ -215,6 +222,21 @@ int run(HDESK desktop, bool benchmark) {
     CHECK(delay.rendered && late.commit.error == ClipboardError::Cancelled);
     check_copy(owner.get(), source, {});
     std::puts("Own write, plain text, malformed input, stale version, delayed render + cancel: OK");
+    delay.timeout=true;
+    {
+        auto open=wil::open_clipboard(owner.get());
+        CHECK(open && EmptyClipboard());
+        SetClipboardData(CF_UNICODETEXT,nullptr);
+    }
+    const auto slow=complete(worker.submit(Mode::Manual,GetClipboardSequenceNumber()));
+    CHECK(slow.commit.error==ClipboardError::ReadTimeout && !slow.publish_attempted);
+    // A timeout report alone is insufficient. Reopen and populate this same
+    // private station, restart the child, then verify both published formats.
+    copy(owner.get(),source);
+    const auto recovered=complete(worker.submit(Mode::Auto,GetClipboardSequenceNumber()));
+    CHECK(recovered.reader_restarted && recovered.commit.state==CommitState::Published);
+    check_copy(owner.get(),source,reference->html());
+    std::puts("Timeout released private clipboard and the next request succeeded.");
     worker.shutdown();
     wait_ui([&] { return stopped.load(); });
     CHECK(!failed);
@@ -223,6 +245,7 @@ int run(HDESK desktop, bool benchmark) {
 }
 
 int main(int argc, char** argv) try {
+    if (argc>1 && std::string_view(argv[1])=="--texhop-reader") return texhop::reader::run(true);
     if (argc != 2 || (std::string_view(argv[1]) != "--private" && std::string_view(argv[1]) != "--bench")) {
         std::puts("Run explicitly with --private or --bench. Requires a new private window station.");
         return 2;

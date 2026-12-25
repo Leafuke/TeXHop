@@ -2,7 +2,7 @@
 #include <windows.h>
 
 namespace texhop::ui {
-// The tray and all modal windows share one message thread. Keep registrations
+// The tray and all dialogs share one message thread. Keep registrations
 // alive to avoid races with other programs while an accelerator is inhibited.
 enum class Access { Normal, Settings, Blocked };
 inline thread_local HWND shortcut_owner{};
@@ -10,8 +10,7 @@ inline thread_local Access access=Access::Normal;
 inline thread_local HWND editing_key{};
 
 inline bool allowed(int action) noexcept {
-    return action>=0 && action<4 && !editing_key && access!=Access::Blocked &&
-           (access!=Access::Settings || action!=3);
+    return action>=0 && action<4 && !editing_key && access!=Access::Blocked;
 }
 inline void discard_shortcuts() noexcept {
     if (!shortcut_owner) return;

@@ -2,6 +2,7 @@
 // Never prints either clipboard representation. Only a byte-exact match for the
 // public three-equation fixture may be submitted by --convert-fixture.
 #include "app/worker.hpp"
+#include "app/reader_client.hpp"
 #include "core/inspection.hpp"
 #include <filesystem>
 #include <fstream>
@@ -69,6 +70,7 @@ int replay(const fs::path& dir) {
 }
 
 int wmain(int argc, wchar_t** argv) try {
+    if (argc>1 && std::wstring_view(argv[1])==texhop::reader::option) return texhop::reader::run();
     using namespace texhop;
     if (argc==3 && std::wstring_view(argv[1])==L"--replay") return replay(argv[2]);
     const std::wstring_view action = argc == 2 ? argv[1] : L"";

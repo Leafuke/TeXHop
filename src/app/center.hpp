@@ -10,7 +10,8 @@ std::wstring timing_text(const diagnostics::Event& e);
 class DiagnosticsDialog {
 public:
     explicit DiagnosticsDialog(diagnostics::History& history) : history_(history) {}
-    bool show(HWND owner);
+
+    void translate();
     void refresh();
     static INT_PTR CALLBACK dispatch(HWND,UINT,WPARAM,LPARAM) noexcept;
 private:

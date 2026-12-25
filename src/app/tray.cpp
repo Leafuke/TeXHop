@@ -1,4 +1,5 @@
 #include "app/worker.hpp"
+#include "app/reader_client.hpp"
 #include "app/details.hpp"
 #include "app/center.hpp"
 #include "app/feedback.hpp"
@@ -7,6 +8,8 @@
 #include "app/guide.hpp"
 #include "app/about.hpp"
 #include "app/interaction.hpp"
+#include "app/window_manager.hpp"
+#include "app/confirmation.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -23,18 +26,21 @@ namespace {
 constexpr UINT tray_message = WM_APP + 1;
 constexpr UINT results_message = WM_APP + 2;
 constexpr UINT parsed_message = WM_APP + 3;
+constexpr UINT startup_message = WM_APP + 4;
 constexpr UINT_PTR show_timer = 3;
 constexpr UINT_PTR hide_timer = 4;
 constexpr UINT_PTR arm_timer = 1;
 constexpr UINT_PTR shell_timer = 2;
 constexpr UINT_PTR diagnostic_timer = 5;
+constexpr UINT_PTR stage_timer = 6;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
 enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide };
 
 class Tray final {
 public:
-    int run(HINSTANCE instance, bool quiet, bool idle_test) {
+    int run(HINSTANCE instance, bool quiet, bool idle_test,Clock::time_point launched) {
+        launched_=launched;
         INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
         if (!InitCommonControlsEx(&controls)) return 1;
         WNDCLASSW wc{};
@@ -56,6 +62,7 @@ public:
         });
         ui::shortcut_owner=hwnd_;
         hotkeys_ = std::make_unique<Hotkeys>(hwnd_);
+        const auto config_start=Clock::now();
         if (!idle_test) {
             config_ = user_config();
             ui::appearance=load_appearance(config_);
@@ -65,8 +72,12 @@ public:
         sources_ = std::make_shared<SourcePolicy>(prefs_.policy());
         automatic_ = prefs_.automatic;
         status_ = tr(status_key_);
+        const auto before_icon=Clock::now();
+        startup_.config_ms=elapsed_ms(config_start,before_icon);
         add_icon();
+        startup_.shell_ms=elapsed_ms(before_icon,Clock::now());
         const bool ready = !automatic_ || start_auto();
+        if (!ready) prefs_.automatic=false;
         if (config_invalid_) {
             set_status(Msg::Unreadable, true, true);
         } else if (!hotkeys_->apply(prefs_.keys)) {
@@ -82,6 +93,7 @@ public:
                 notify(automatic_ ? tr(Msg::AutoIntro) : tr(Msg::ManualIntro),false);
         }
 
+        PostMessageW(hwnd_,startup_message,0,0);
         MSG msg{};
         // Modal loops consume the ordinary posted message. If Windows refuses
         // it (for example a full queue), the main loop still wakes on the event.
@@ -92,12 +104,16 @@ public:
             if (wait==WAIT_OBJECT_0) SendMessageW(hwnd_,results_message,0,0);
             if (!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) continue;
             if (msg.message==WM_QUIT) return failed_ ? 1 : 0;
+            if (windows_.translate(msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
 
 private:
+    static long long elapsed_ms(Clock::time_point from,Clock::time_point to) {
+        return std::chrono::round<std::chrono::milliseconds>(to-from).count();
+    }
     static LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) noexcept {
         auto* self = reinterpret_cast<Tray*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (msg == WM_NCCREATE) {
@@ -136,7 +152,7 @@ private:
         if (has_icon_) {
             KillTimer(hwnd_, shell_timer);
             icon.uVersion = NOTIFYICON_VERSION_4;
-            Shell_NotifyIconW(NIM_SETVERSION, &icon);
+            modern_=Shell_NotifyIconW(NIM_SETVERSION, &icon)!=FALSE;
         } else {
             SetTimer(hwnd_, shell_timer, 2000, nullptr);
         }
@@ -193,6 +209,10 @@ private:
         KillTimer(hwnd_, arm_timer);
     }
     void dismiss() noexcept {
+        KillTimer(hwnd_,stage_timer);
+        if (auto h=windows_.find(IDD_CONFIRM_TEXT)) DestroyWindow(h);
+        confirm_seq_=0;
+        waiting_=false;
         KillTimer(hwnd_, show_timer);
         KillTimer(hwnd_, hide_timer);
         feedback_.reset();
@@ -227,8 +247,9 @@ private:
         if (automatic_) start_auto();
         else set_status(Msg::NowManual, false);
         prefs_.automatic = automatic_;
-        if (!save_config(config_, prefs_))
-            set_status(Msg::ModeNotSaved, true, true);
+        const bool saved=save_config(config_,prefs_);
+        if (settings_) settings_->sync_automatic(automatic_,saved);
+        if (!saved) set_status(Msg::ModeNotSaved, true, true);
     }
     std::wstring apply_preferences(const Preferences& next, std::optional<bool> login) {
         auto policy = std::make_shared<SourcePolicy>(next.policy());
@@ -251,28 +272,40 @@ private:
             else if (automatic_) {
                 if (!start_auto()) {
                     prefs_.automatic = false;
-                    save_config(config_, prefs_);
+                    const bool saved=save_config(config_,prefs_);
+                    if (settings_) settings_->sync_automatic(false,saved);
                     return tr(Msg::ListenReset);
                 }
             } else set_status(Msg::ManualReady, false);
         }
+        update_guide();
         if (login && !change_login(*login))
             return tr(Msg::LoginSave);
         return {};
     }
     void settings() {
-        if (config_.empty() || dialog_open_) return;
-        dialog_open_ = true;
-        SettingsDialog dialog(prefs_, login_state(), [this](const Preferences& value, std::optional<bool> login) {
+        if (config_.empty() || windows_.activate(windows_.find(IDD_SETTINGS))) return;
+        settings_=std::make_unique<SettingsDialog>(prefs_, login_state(), [this](const Preferences& value, std::optional<bool> login) {
             return apply_preferences(value, login);
         }, [this](Language choice) {
             if (!save_language(config_,choice)) return false;
             select_language(choice);
+            details_.refresh();
+            center_.translate();
+            if (auto h=windows_.find(IDD_ABOUT)) {
+                int page=IDC_ABOUT_INFO;
+                for (int item=IDC_ABOUT_INFO;item<=IDC_ABOUT_THIRD;++item)
+                    if (IsDlgButtonChecked(h,item)==BST_CHECKED) page=item;
+                about_labels(h);
+                about_page(h,page);
+            }
+            if (auto h=windows_.find(IDD_GUIDE)) Guide::labels(h,paused_);
+            if (auto h=windows_.find(IDD_CONFIRM_TEXT)) Confirmation::labels(h);
             SetWindowTextW(hwnd_,tr(Msg::AppTitle));
             const auto* report=recent_.get();
             display(result_status_ && report ? describe(*report) : std::wstring(tr(status_key_)),false,error_);
             if (toast_.visible()) {
-                if (working_) toast_.show(tr(Msg::Progress),false);
+                if (working_) toast_.show(tr(status_key_),false);
                 else if (report) show_result(*report,true);
                 else toast_.hide();
             }
@@ -280,18 +313,23 @@ private:
         }, [this](Appearance appearance) {
             if (!save_appearance(config_,appearance)) return false;
             toast_.hide();
+            ui::appearance=appearance;
+            windows_.visit([](int,HWND h){ui::refresh(h);});
             return true;
         });
-        ui::ShortcutScope editing(ui::Access::Settings);
-        const bool opened = dialog.show(hwnd_);
-        dialog_open_ = false;
-        if (!opened) set_status(Msg::SettingsFailed, true, true);
+        if (!windows_.open(hwnd_,IDD_SETTINGS,SettingsDialog::dispatch,settings_.get()))
+            set_status(Msg::SettingsFailed,true,true);
     }
     void pause() {
         invalidate();
         paused_ = !paused_;
         if (paused_) set_status(Msg::PauseStatus, false);
-        else if (automatic_) start_auto();
+        else if (automatic_) {
+            if (!start_auto()) {
+                prefs_.automatic=false;
+                if (settings_) settings_->sync_automatic(false,false);
+            }
+        }
         else set_status(Msg::ResumeManual, false);
     }
     bool can_restore() const noexcept {
@@ -354,6 +392,7 @@ private:
         if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
         current_ = worker_->submit(mode, seq, until, sources_);
         mode_ = mode;
+        if (current_ && mode!=Mode::Restore) SetTimer(hwnd_,stage_timer,500,nullptr);
         sync_watcher();
         if (!current_) { worker_->cancel(); set_status(Msg::VersionLost, false); return; }
         if (mode == Mode::Auto) {
@@ -368,6 +407,10 @@ private:
         if (quitting_) return;
         const DWORD seq = GetClipboardSequenceNumber();
         expire_summary(seq);
+        if (confirm_seq_ && seq!=confirm_seq_) {
+            worker_->cancel_stale(current_,seq);
+            dismiss();
+        }
         if (!listening_ && current_ && (mode_==Mode::Manual || mode_==Mode::Once))
             worker_->cancel_stale(current_,seq);
         if (paused_ || !listening_) return;
@@ -379,7 +422,11 @@ private:
                 worker_->cancel();
                 dismiss();
                 set_status(Msg::VersionLost, false);
-            } else if (auto_gate_.take(seq, own)) submit(Mode::Auto, seq);
+            } else if (auto_gate_.take(seq,own) && !worker_->captured_version(current_,seq)) {
+                // A delayed render can legitimately notify for the version
+                // already captured by this job, including a pending approval.
+                submit(Mode::Auto,seq);
+            }
             return;
         }
         const auto deadline = gate_.deadline();
@@ -391,14 +438,53 @@ private:
             stop_listening(); set_status(Msg::VersionLost); return;
         }
     }
+    void update_stage() {
+        if (!current_ || quitting_) return;
+        const auto phase=worker_->phase(current_);
+        if (phase==Phase::Confirming || phase==Phase::Idle) return;
+        const Msg key=phase==Phase::Queued?Msg::WaitingJob:phase==Phase::Recovering?Msg::Recovering:
+            phase==Phase::Reading?Msg::WaitingSource:
+            phase==Phase::Publishing?Msg::Publishing:Msg::Progress;
+        if (key!=status_key_ || !working_) {
+            working_=true;
+            set_status(key,false);
+        }
+        if (!waiting_ && (phase==Phase::Reading || phase==Phase::Recovering) && ui::appearance.notice!=Notice::Issues) {
+            waiting_=true;
+            toast_.show(tr(key),false);
+        }
+    }
+    void confirmation(const Report& r) {
+        if (quitting_ || current_!=r.commit.job_id || !r.sequence ||
+            r.sequence!=GetClipboardSequenceNumber() || restricted()) {
+            worker_->decide(r.commit.job_id,false);
+            return;
+        }
+        confirm_seq_=r.sequence;
+        KillTimer(hwnd_,stage_timer);
+        toast_.hide();
+        set_status(Msg::Confirming,false);
+        if (!windows_.open(hwnd_,IDD_CONFIRM_TEXT,Confirmation::dispatch,
+                           reinterpret_cast<void*>(r.commit.job_id))) {
+            worker_->decide(r.commit.job_id,false);
+            confirm_seq_=0;
+        }
+    }
+    void update_guide() {
+        if (const auto guide=windows_.find(IDD_GUIDE)) {
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_ONCE),!automatic_ && !paused_ && !gate_.armed());
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_AUTO),!paused_ && !automatic_);
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_MANUAL),!paused_);
+            SetDlgItemTextW(guide,IDC_GUIDE_PRIVACY,tr(paused_?Msg::GuidePaused:Msg::GuidePrivacy));
+        }
+    }
     void quick_start() {
-        if (quitting_ || dialog_open_) return;
-        dialog_open_=true;
-        ui::ShortcutScope blocked;
-        const Guide state{!automatic_ && !paused_ && !gate_.armed(),automatic_,paused_};
-        const auto chosen=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_GUIDE),hwnd_,
-            Guide::dispatch,reinterpret_cast<LPARAM>(&state));
-        dialog_open_=false;
+        if (quitting_) return;
+        Guide state{!automatic_ && !paused_ && !gate_.armed(),automatic_,paused_};
+        windows_.open(hwnd_,IDD_GUIDE,Guide::dispatch,&state);
+        update_guide();
+    }
+    void choose_guide(WPARAM chosen) {
         if (quitting_ || paused_) return;
         if (chosen==IDC_GUIDE_ONCE && !automatic_ && !gate_.armed()) arm();
         if (chosen==IDC_GUIDE_AUTO && !automatic_) toggle();
@@ -406,9 +492,13 @@ private:
             if (automatic_) toggle();
             else if (gate_.armed()) arm();
         }
+        update_guide();
+    }
+    bool restricted() const {
+        return ui::access==ui::Access::Blocked || windows_.modal() || !IsWindowEnabled(hwnd_);
     }
     void menu(POINT at) {
-        if (quitting_ || !worker_ || dialog_open_) return;
+        if (quitting_ || !worker_ || menu_open_) return;
         expire_summary(GetClipboardSequenceNumber());
         if (at.x == -1 && at.y == -1) GetCursorPos(&at);
         wil::unique_hmenu popup(CreatePopupMenu());
@@ -428,7 +518,9 @@ private:
                     gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Details, tr(Msg::MenuDetails));
-        item(can_restore()?MF_STRING:MF_GRAYED,Restore,Msg::MenuRestore,1);
+        const bool restore_available=can_restore();
+        item(restore_available?MF_STRING:MF_GRAYED,Restore,
+             restore_available && worker_->limited_restore()?Msg::RestoreBackup:Msg::MenuRestore,1);
         item(MF_STRING,Pause,paused_?Msg::MenuResume:Msg::MenuPause,2);
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (history_.active(Clock::now()) ? MF_CHECKED : 0),
@@ -439,53 +531,57 @@ private:
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Exit, tr(Msg::MenuExit));
         SetMenuDefaultItem(m, Convert, FALSE);
-        SetForegroundWindow(hwnd_);
+        if (restricted()) {
+            for (auto id:{Settings,Details,Diagnostics,About,StartGuide,Exit,Toggle,Arm,Restore,Convert})
+                EnableMenuItem(m,id,MF_BYCOMMAND|MF_GRAYED);
+        }
+        auto target=windows_.front();
+        if (!target) target=ui::WindowManager::popup(hwnd_);
+        menu_open_=true;
+        SetForegroundWindow(target);
         const int cmd = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
-                                          at.x, at.y, hwnd_, nullptr);
-        PostMessageW(hwnd_, WM_NULL, 0, 0);
+                                          at.x, at.y, target, nullptr);
+        menu_open_=false;
+        PostMessageW(target, WM_NULL, 0, 0);
         if (quitting_) return;
         command(cmd);
     }
     void command(int cmd) {
+        if (quitting_ || !cmd || (restricted() && cmd!=Pause)) return;
         switch (cmd) {
         case StartGuide: quick_start(); break;
         case Settings: settings(); break;
-        case Diagnostics: {
-            dialog_open_=true;
-            bool shown=center_.show(hwnd_);
-            dialog_open_=false;
-            if ((history_.active(Clock::now()) || !history_.entries().empty()) &&
-                    !SetTimer(hwnd_,diagnostic_timer,1000,nullptr)) {
-                history_.stop();
-                history_.clear(Clock::now());
-                shown=false;
-            }
-            if (!shown && !quitting_) set_status(Msg::DiagnosticsFailed,true,true);
+        case Diagnostics:
+            if (!windows_.open(hwnd_,IDD_CENTER,DiagnosticsDialog::dispatch,&center_) ||
+                !SetTimer(hwnd_,diagnostic_timer,1000,nullptr))
+                set_status(Msg::DiagnosticsFailed,true,true);
             break;
-        }
-        case Details: {
+        case Details:
             expire_summary(GetClipboardSequenceNumber());
-            dialog_open_=true;
-            const bool requested=details_.show(hwnd_);
-            dialog_open_=false;
-            if (requested && !quitting_) restore();
+            windows_.open(hwnd_,IDD_DETAILS,DetailsDialog::dispatch,&details_);
             break;
-        }
         case Convert: if (!paused_) submit(Mode::Manual, GetClipboardSequenceNumber()); break;
         case Arm: if (!paused_ && !automatic_) arm(); break;
         case Toggle: if (!paused_) toggle(); break;
         case Restore: restore(); break;
         case Pause: pause(); break;
-        case About:
-            dialog_open_=true;
-            DialogBoxW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_ABOUT), hwnd_, about_proc);
-            dialog_open_=false;
+        case About: windows_.open(hwnd_,IDD_ABOUT,about_proc); break;
+        case Exit:
+            if (settings_ && settings_->dirty()) {
+                ui::ShortcutScope blocked;
+                const auto parent=windows_.find(IDD_SETTINGS);
+                windows_.activate(parent);
+                if (MessageBoxW(parent,tr(Msg::DiscardExit),tr(Msg::AppTitle),
+                                MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES) return;
+            }
+            quit();
             break;
-        case Exit: quit(); break;
         }
+        update_guide();
     }
     void results() {
         while (auto next=inbox_.pop()) {
+            next->startup=startup_;
             const auto& report=*next;
             if (report.worker_stopped) {
                 if (report.worker_failed) {
@@ -497,14 +593,16 @@ private:
                 hotkeys_.reset();
                 auto icon = data();
                 Shell_NotifyIconW(NIM_DELETE, &icon);
+                windows_.close_all();
                 DestroyWindow(hwnd_);
                 return;
             }
+            if (report.awaiting_confirmation) { confirmation(report); continue; }
             if (!quitting_ && history_.record(report,Clock::now())) center_.refresh();
             const bool warning = report.commit.state == CommitState::TextOnly ||
                                  report.commit.state == CommitState::Unconfirmed;
             if (!quitting_ && current_ == report.commit.job_id) {
-                const bool slow = feedback_.slow(current_, Clock::now());
+                const bool slow = waiting_ || feedback_.slow(current_, Clock::now());
                 const bool automatic = mode_ == Mode::Auto;
                 const bool success = report.commit.state == CommitState::Published;
                 const auto seq=GetClipboardSequenceNumber();
@@ -522,9 +620,7 @@ private:
                     (report.conversion_error->code == ConvertCode::NoMath ||
                      report.conversion_error->code == ConvertCode::AlreadyStructured)) ||
                     report.commit.error == ClipboardError::NoMath ||
-                    report.commit.error == ClipboardError::Unsupported ||
-                    report.commit.error == ClipboardError::SourceDenied ||
-                    report.commit.error == ClipboardError::Protected)) {
+                    report.commit.error == ClipboardError::OwnWrite)) {
                     set_status(Msg::AutoReady, false);
                 } else {
                     const bool formula_error = automatic && report.conversion_error.has_value() &&
@@ -552,6 +648,19 @@ private:
     LRESULT message(UINT msg, WPARAM w, LPARAM l) {
         if (msg == taskbar_created_ && msg != 0 && !quitting_) { add_icon(); return 0; }
         switch (msg) {
+        case startup_message: startup_.ready_ms=elapsed_ms(launched_,Clock::now()); return 0;
+        case Confirmation::decided:
+            if (current_==w && confirm_seq_) {
+                const bool accept=l && confirm_seq_==GetClipboardSequenceNumber() && !paused_;
+                worker_->decide(w,accept);
+                confirm_seq_=0;
+                if (accept) {
+                    set_status(Msg::Working,false);
+                    SetTimer(hwnd_,stage_timer,500,nullptr);
+                }
+            }
+            return 0;
+        case Guide::chosen: choose_guide(w); return 0;
         case tray_message:
             if (LOWORD(l)==NIN_BALLOONUSERCLICK && guide_tip_) {
                 guide_tip_=false;
@@ -559,8 +668,12 @@ private:
                 return 0;
             }
             if (LOWORD(l)==NIN_BALLOONHIDE || LOWORD(l)==NIN_BALLOONTIMEOUT) guide_tip_=false;
-            if (LOWORD(l) == WM_CONTEXTMENU || LOWORD(l) == NIN_SELECT || LOWORD(l) == NIN_KEYSELECT) {
-                menu(POINT{GET_X_LPARAM(w), GET_Y_LPARAM(w)});
+            switch (ui::tray_action(LOWORD(l),modern_,windows_.front()!=nullptr)) {
+            case ui::TrayAction::Activate: windows_.activate(windows_.front()); break;
+            case ui::TrayAction::Menu:
+                menu(modern_ ? POINT{GET_X_LPARAM(w),GET_Y_LPARAM(w)} : POINT{-1,-1});
+                break;
+            case ui::TrayAction::Ignore: break;
             }
             return 0;
         case WM_HOTKEY:
@@ -571,35 +684,42 @@ private:
             }
             return 0;
         case parsed_message: math_found(w); return 0;
-        case WM_CLIPBOARDUPDATE: clipboard_event(); return 0;
+        case WM_CLIPBOARDUPDATE: clipboard_event(); update_guide(); return 0;
         case WM_TIMER:
             if (w == diagnostic_timer) {
                 const auto now=Clock::now();
                 history_.expire(now);
-                if (!history_.active(now) && history_.entries().empty()) KillTimer(hwnd_,diagnostic_timer);
-            } else if (w == show_timer) show_progress();
+                if (!windows_.find(IDD_CENTER) && !history_.active(now) && history_.entries().empty()) KillTimer(hwnd_,diagnostic_timer);
+            } else if (w==stage_timer) update_stage();
+            else if (w == show_timer) show_progress();
             else if (w == hide_timer) { KillTimer(hwnd_, hide_timer); toast_.hide(); }
             else if (w == arm_timer && gate_.armed() && Clock::now() >= gate_.deadline()) {
                 stop_listening(); set_status(Msg::OnceExpired);
             } else if (w == shell_timer && !quitting_) add_icon();
             return 0;
         case results_message: results(); return 0;
-        case WM_CLOSE: quit(); return 0;
+        case WM_CLOSE: command(Exit); return 0;
         case WM_DESTROY: ui::shortcut_owner=nullptr; PostQuitMessage(0); return 0;
         default: return DefWindowProcW(hwnd_, msg, w, l);
         }
     }
 
+    Clock::time_point launched_{};
+    StartupTimes startup_{};
     HWND hwnd_{};
     UINT taskbar_created_{};
     std::uint64_t current_{};
+    DWORD confirm_seq_{};
+    bool waiting_{};
     OnceGate gate_;
     AutoGate auto_gate_;
     Feedback feedback_;
     Toast toast_;
     Mode mode_{Mode::Manual};
     std::shared_ptr<const SourcePolicy> sources_{std::make_shared<SourcePolicy>()};
-    bool automatic_{}, working_{}, error_{}, config_invalid_{}, dialog_open_{};
+    bool automatic_{}, working_{}, error_{}, config_invalid_{}, menu_open_{}, modern_{};
+    ui::WindowManager windows_;
+    std::unique_ptr<SettingsDialog> settings_;
     Preferences prefs_;
     std::filesystem::path config_;
     std::unique_ptr<Hotkeys> hotkeys_;
@@ -610,7 +730,7 @@ private:
     diagnostics::History history_;
     DiagnosticsDialog center_{history_};
     RecentConversion recent_;
-    DetailsDialog details_{recent_,[this]{ return can_restore(); }};
+    DetailsDialog details_{recent_,[this]{ return can_restore(); },[this]{ command(Restore); },[this]{ command(Convert); }};
     ResultInbox inbox_;
     wil::unique_handle fallback_;
     std::unique_ptr<Worker> worker_;
@@ -620,7 +740,9 @@ private:
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) try {
     using namespace texhop;
+    const auto launched=Clock::now();
     const std::wstring_view options = args ? args : L"";
+    if (options.starts_with(texhop::reader::option)) return texhop::reader::run();
     const bool idle_test = options == L"--idle-test";
     const bool quiet = idle_test || options == L"--quiet";
     if (!idle_test) select_language(load_language(user_config()));
@@ -632,7 +754,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) try {
                     L"TeXHop", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
-    return texhop::Tray{}.run(instance, quiet, idle_test);
+    return texhop::Tray{}.run(instance,quiet,idle_test,launched);
 } catch (...) {
     using namespace texhop;
     MessageBoxW(nullptr, tr(Msg::StartupFailed), L"TeXHop", MB_OK | MB_ICONERROR);

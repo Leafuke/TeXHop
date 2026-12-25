@@ -11,12 +11,20 @@ inline Cue automatic_cue(const Report& r,Notice policy,bool slow,std::uint32_t s
     if (r.commit.state==CommitState::TextOnly || r.commit.state==CommitState::Unconfirmed)
         return Cue::Critical;
     if (r.mode!=Mode::Auto || !sequence || r.sequence!=sequence ||
-        r.commit.error==ClipboardError::Cancelled || r.commit.error==ClipboardError::Stale)
+        r.commit.error==ClipboardError::Cancelled || r.commit.error==ClipboardError::Stale ||
+        r.commit.error==ClipboardError::Superseded)
         return Cue::Silent;
     if (r.commit.state==CommitState::Published) {
         if (r.commit.written_seq!=sequence) return Cue::Silent;
         if (r.conversion.literal || r.conversion.path==InputPath::Reflow) return Cue::Changed;
         return policy==Notice::Each || (policy==Notice::Smart && slow) ? Cue::Ready : Cue::Silent;
+    }
+    switch (r.commit.error) {
+    case ClipboardError::NeedsConfirmation: return r.formulas ? Cue::Failed : Cue::Silent;
+    case ClipboardError::Busy: case ClipboardError::ReadTimeout: case ClipboardError::ReaderFailed:
+    case ClipboardError::ConversionTimeout: case ClipboardError::ServicePaused: case ClipboardError::TaskTimeout:
+    case ClipboardError::CloseFailed: case ClipboardError::ReadFailed: return Cue::Failed;
+    default: break;
     }
     if (r.conversion_error) {
         switch (r.conversion_error->code) {

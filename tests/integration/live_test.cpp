@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <ole2.h>
 #include "app/worker.hpp"
+#include "app/reader_client.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -256,6 +257,7 @@ struct Probe {
 }
 
 int main(int argc, char** argv) try {
+    if (argc>1 && std::string_view(argv[1])=="--texhop-reader") return texhop::reader::run();
     if ((argc != 2 && argc != 3) || std::string_view(argv[1]) != "--qa-marker") return 2;
     const std::string_view action = argc == 3 ? argv[2] : "";
     if (action != "" && action != "--paced" && action != "--rich" && action != "--rich-paced" &&

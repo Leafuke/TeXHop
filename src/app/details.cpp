@@ -28,10 +28,6 @@ std::wstring notes(const Report& r) {
     return line.empty() ? tr(Msg::CanPaste) : line;
 }
 }
-bool DetailsDialog::show(HWND owner) {
-    return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_DETAILS),owner,
-        dispatch,reinterpret_cast<LPARAM>(this))==IDC_DETAIL_RESTORE;
-}
 INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l) noexcept {
     auto* self=reinterpret_cast<DetailsDialog*>(GetWindowLongPtrW(dialog,DWLP_USER));
     try {
@@ -46,7 +42,7 @@ INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l)
         }
         if (msg==WM_NCDESTROY && self) self->window_=nullptr;
         if (msg==WM_CLOSE || (msg==WM_COMMAND && (LOWORD(w)==IDOK || LOWORD(w)==IDCANCEL))) {
-            EndDialog(dialog,IDCANCEL);
+            DestroyWindow(dialog);
             return TRUE;
         }
         if (msg==WM_COMMAND && LOWORD(w)==IDC_RECORD_EXPORT && self) {
@@ -59,11 +55,13 @@ INT_PTR CALLBACK DetailsDialog::dispatch(HWND dialog,UINT msg,WPARAM w,LPARAM l)
             return TRUE;
         }
         if (msg==WM_COMMAND && LOWORD(w)==IDC_DETAIL_RESTORE && self) {
-            if (self->recent_.get() && self->can_restore_()) EndDialog(dialog,IDC_DETAIL_RESTORE);
+            const auto* r=self->recent_.get();
+            if (r && r->commit.error==ClipboardError::NeedsConfirmation && self->retry_) self->retry_();
+            else if (r && self->can_restore_() && self->restore_) self->restore_();
             else self->refresh();
             return TRUE;
         }
-    } catch (...) { EndDialog(dialog,IDCANCEL); }
+    } catch (...) { DestroyWindow(dialog); }
     return FALSE;
 }
 void DetailsDialog::refresh() {
@@ -85,9 +83,10 @@ void DetailsDialog::refresh() {
     SetDlgItemTextW(window_,IDC_RECORD_EXPORT,tr(Msg::Export));
     ShowWindow(GetDlgItem(window_,IDC_RECORD_EXPORT),r ? SW_SHOWNA : SW_HIDE);
     const auto restore=GetDlgItem(window_,IDC_DETAIL_RESTORE);
-    SetWindowTextW(restore,tr(Msg::DetailRestore));
-    ShowWindow(restore,written ? SW_SHOWNA : SW_HIDE);
-    EnableWindow(restore,written && can_restore_());
+    const bool retry=r && r->commit.error==ClipboardError::NeedsConfirmation && retry_;
+    SetWindowTextW(restore,tr(retry?Msg::RetryConvert:r && r->limited_restore?Msg::RestoreBackup:Msg::DetailRestore));
+    ShowWindow(restore,written || retry ? SW_SHOWNA : SW_HIDE);
+    EnableWindow(restore,retry || (written && can_restore_()));
     auto field=[&](int index, Msg key, const std::wstring& value) {
         const int visible=value.empty() ? SW_HIDE : SW_SHOWNA;
         SetDlgItemTextW(window_,IDC_DETAIL_FIRST_LABEL+index,tr(key));

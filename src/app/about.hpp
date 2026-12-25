@@ -28,21 +28,25 @@ inline void about_page(HWND dlg, int page) {
     SetDlgItemTextW(dlg, IDC_NOTICES, display.c_str());
 }
 
+inline void about_labels(HWND dlg) {
+    SetWindowTextW(dlg, tr(Msg::AboutTitle));
+    for (auto [id,key] : {std::pair{IDC_ABOUT_INFO, Msg::AboutOverview},
+                  {IDC_ABOUT_PRIVACY, Msg::AboutPolicy}, {IDC_ABOUT_THIRD, Msg::Notices},
+                  {IDC_ABOUT_GUIDE, Msg::AboutGuide}, {IDC_ABOUT_ISSUE, Msg::AboutIssue},
+                  {IDOK, Msg::Close}})
+        SetDlgItemTextW(dlg, id, tr(key));
+    SetDlgItemTextW(dlg, IDC_ABOUT_LICENSE, L"Apache-2.0");
+}
+
 inline INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcept try {
     if (msg == WM_INITDIALOG) {
         ui::attach(dlg, IDD_ABOUT);
-        SetWindowTextW(dlg, tr(Msg::AboutTitle));
-        for (auto [id,key] : {std::pair{IDC_ABOUT_INFO, Msg::AboutOverview},
-                              {IDC_ABOUT_PRIVACY, Msg::AboutPolicy}, {IDC_ABOUT_THIRD, Msg::Notices},
-                              {IDC_ABOUT_GUIDE, Msg::AboutGuide}, {IDC_ABOUT_ISSUE, Msg::AboutIssue},
-                              {IDOK, Msg::Close}})
-            SetDlgItemTextW(dlg, id, tr(key));
-        SetDlgItemTextW(dlg, IDC_ABOUT_LICENSE, L"Apache-2.0");
+        about_labels(dlg);
         about_page(dlg, IDC_ABOUT_INFO);
         return TRUE;
     }
     if (msg == WM_CLOSE || (msg == WM_COMMAND && (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL))) {
-        EndDialog(dlg, 0);
+        DestroyWindow(dlg);
         return TRUE;
     }
     if (msg != WM_COMMAND || HIWORD(w) != BN_CLICKED) return FALSE;
@@ -66,7 +70,7 @@ inline INT_PTR CALLBACK about_proc(HWND dlg, UINT msg, WPARAM w, LPARAM) noexcep
         MessageBoxW(dlg,tr(Msg::AboutFailed),L"TeXHop",MB_OK | MB_ICONWARNING);
     return TRUE;
 } catch (...) {
-    EndDialog(dlg,0);
+    DestroyWindow(dlg);
     return TRUE;
 }
 } // namespace texhop

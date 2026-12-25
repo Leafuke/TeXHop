@@ -1,4 +1,5 @@
 #include "app/worker.hpp"
+#include "app/reader_client.hpp"
 #include "core/selection.hpp"
 #include "win32/clipboard.hpp"
 
@@ -58,19 +59,21 @@ void wait_for_work(HANDLE event, DWORD duration) {
 }
 }
 
-Worker::Worker(Observer observer, HDESK desktop, std::unique_ptr<Clipboard> injected, Progress progress)
+Worker::Worker(Observer observer, HDESK desktop, std::unique_ptr<Clipboard> injected, Progress progress,
+               bool use_reader_process)
     : observer_(std::move(observer)), progress_(std::move(progress)), wake_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
     if (!wake_) throw std::runtime_error("Unable to initialize worker");
-    thread_ = std::jthread([this, desktop, backend = std::move(injected)](std::stop_token stop) mutable {
+    thread_ = std::jthread([this, desktop,use_reader_process, backend = std::move(injected)](std::stop_token stop) mutable {
         Report done;
         done.worker_stopped = true;
         try {
-            run(stop, desktop, std::move(backend));
+            run(stop,desktop,std::move(backend),use_reader_process);
         } catch (...) {
             done.worker_failed = true;
         }
         recovery_seq_.store(0);
         backup_.reset();
+        reader_pid_=0;
         owner_.store(nullptr);
         observer_(std::move(done));
     });
@@ -83,6 +86,13 @@ std::uint64_t Worker::submit(Mode mode, std::uint32_t seq, std::optional<Clock::
     if (id) SetEvent(wake_.get());
     return id;
 }
+bool Worker::decide(std::uint64_t job,bool accept) noexcept {
+    auto key=job<<2;
+    if (!job || !decision_.compare_exchange_strong(key,key|(accept ? 1u : 2u))) return false;
+    SetEvent(wake_.get());
+    return true;
+}
+
 void Worker::prewarm() noexcept {
     scheduler_.request_warmup();
     SetEvent(wake_.get());
@@ -99,7 +109,7 @@ void Worker::shutdown() noexcept {
     cancel();
 }
 
-void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard> clipboard) {
+void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard> clipboard,bool use_reader_process) {
     if (desktop && !SetThreadDesktop(desktop)) throw std::runtime_error("Private desktop unavailable");
     static const auto registered = [] {
         WNDCLASSW wc{};
@@ -113,49 +123,106 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
     wil::unique_hwnd window(CreateWindowExW(0, MAKEINTATOM(registered), L"TeXHop.Clipboard", 0,
         0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), &state));
     if (!window) throw std::runtime_error("Unable to create clipboard window");
+    reader::Client client;
+    const bool isolated_read=!clipboard || use_reader_process;
     if (!clipboard) clipboard = std::make_unique<WinClipboard>(window.get());
     owner_.store(window.get());
     while (!stop.stop_requested()) {
         pump();
         if (!recovery_seq_.load()) backup_.reset();
+        if (pending_) {
+            resume(*clipboard,isolated_read?&client:nullptr);
+            continue;
+        }
         const auto request = scheduler_.take();
         if (!request) {
             if (const auto warm = scheduler_.take_warmup()) {
+                if (isolated_read) { client.warm(); reader_pid_=client.pid(); }
                 // Only the embedded scripts are cached, never a user's document.
                 constexpr std::string_view page = "<p>$x$</p>";
                 const DecodedHtml sample{page, page, page};
                 scheduler_.finish_warmup(Converter{}.convert("$x$", {}, *warm, {}, &sample).has_value());
                 continue;
             }
-            wait_for_work(wake_.get(), INFINITE);
+            if (client.running()) {
+                const auto idle=GetTickCount64();
+                wait_for_work(wake_.get(),60000);
+                if (GetTickCount64()-idle>=60000) { client.close(); reader_pid_=0; }
+            } else wait_for_work(wake_.get(),INFINITE);
             continue;
         }
         Report report;
+        phase_=request->mode==Mode::Restore ? Phase::Publishing : Phase::Reading;
+        current_id_.store(request->job_id);
         const auto began=Clock::now();
+        const auto launches=client.restarts();
+        const auto recovering=client.recovering();
         try {
-            report = process(*clipboard, *request);
+            report = process(*clipboard,*request,isolated_read?&client:nullptr);
         } catch (...) {
             report.commit.job_id = request->job_id;
             report.commit.error = ClipboardError::PrepareFailed;
         }
+        reader_pid_=client.pid();
+        report.reader_restarted=recovering && client.restarts()!=launches && !client.recovering();
         report.started=request->submitted;
         report.queued=began-report.started;
         report.elapsed=Clock::now()-report.started;
         report.mode=request->mode;
         if (report.commit.written_seq) report.sequence=report.commit.written_seq;
         if (!report.sequence) report.sequence=request->request_seq;
-        scheduler_.finish(request->job_id);
+        if (pending_) {
+            pending_->report=report;
+            report.awaiting_confirmation=true;
+            decision_=request->job_id<<2;
+            phase_=Phase::Confirming;
+        } else {
+            if (report.commit.error==ClipboardError::Expired && request->mode==Mode::Auto)
+                report.commit.error=ClipboardError::TaskTimeout;
+            if (request->mode==Mode::Auto && request->stop.stop_requested() &&
+                report.commit.state==CommitState::Unchanged && scheduler_.superseded(request->job_id))
+                report.commit.error=ClipboardError::Superseded;
+            phase_=Phase::Idle;
+            scheduler_.finish(request->job_id);
+        }
         observer_(std::move(report));
     }
 }
 
-Report Worker::process(Clipboard& clipboard, const Request& request) {
+std::expected<Snapshot,ClipboardError> Worker::read(Clipboard& clipboard,reader::Client* client,
+                                                     const Request& request,Report& report) {
+    phase_=Phase::Reading;
+    const auto start = Clock::now();
+    report.read_attempted=true;
+    const auto until=std::min(start+std::chrono::seconds(2),request.deadline.value_or(Clock::time_point::max()));
+    auto attempt=[&]() -> std::expected<Snapshot,ClipboardError> {
+        if (!client) return clipboard.read(request);
+        if (request.stop.stop_requested()) return std::unexpected(ClipboardError::Cancelled);
+        if (request.deadline && Clock::now()>=*request.deadline) return std::unexpected(ClipboardError::Expired);
+        if (clipboard.self_write(request)) return std::unexpected(ClipboardError::OwnWrite);
+        if (client->recovering()) phase_=Phase::Recovering;
+        return client->read(request,until);
+    };
+    auto snapshot = attempt();
+    for (auto delay : delays) {
+        if (snapshot || snapshot.error() != ClipboardError::Busy) break;
+        wait_for_work(wake_.get(), delay);
+        ++report.read_retries;
+        snapshot = attempt();
+    }
+    const auto captured = Clock::now();
+    report.read_time += captured - start;
+    return snapshot;
+}
+
+Report Worker::process(Clipboard& clipboard, const Request& request,reader::Client* client) {
     Report report;
     report.commit.job_id = request.job_id;
     const auto enter = [&] { return scheduler_.begin_commit(request.job_id, Clock::now()); };
     if (request.mode == Mode::Restore) {
         const auto restore_start=Clock::now();
         report.publish_attempted=true;
+        report.limited_restore=limited_.load();
         const auto attempt = [&]() -> CommitResult {
             if (!backup_ || recovery_seq_.load() != request.request_seq)
                 return {request.job_id, ClipboardError::Stale};
@@ -176,21 +243,13 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
         }
         return report;
     }
-    const auto start = Clock::now();
-    report.read_attempted=true;
-    auto snapshot = clipboard.read(request);
-    for (auto delay : delays) {
-        if (snapshot || snapshot.error() != ClipboardError::Busy) break;
-        wait_for_work(wake_.get(), delay);
-        ++report.read_retries;
-        snapshot = clipboard.read(request);
-    }
-    const auto captured = Clock::now();
-    report.read_time = captured - start;
+    auto snapshot=read(clipboard,client,request,report);
+    const auto captured=Clock::now();
     if (!snapshot) {
         report.commit.error = snapshot.error();
         return report;
     }
+    phase_=Phase::Converting;
     report.sequence=snapshot->snapshot_seq;
     scheduler_.captured(request.job_id,report.sequence);
     if (request.stop.stop_requested()) {
@@ -199,6 +258,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     }
     report.source_exe=std::move(snapshot->source_exe);
     report.rich_input=snapshot->has_html();
+    report.risk=snapshot->risk;
     const auto input = prepare_selection(*snapshot);
     report.selection = Clock::now() - captured;
     if (!input) { report.commit.error = input.error(); return report; }
@@ -216,31 +276,114 @@ Report Worker::process(Clipboard& clipboard, const Request& request) {
     if (request.mode == Mode::Auto && progress_)
         signal = [&] { if (!request.stop.stop_requested()) progress_(request.job_id); };
     report.render_attempted=true;
+    const auto render_limit=Clock::now()+limits.conversion_timeout;
     auto fragment = input->convert(limits, request.stop, signal, &report.times);
     if (!request.stop.stop_requested()) report.profile=inspection::profile(*input,fragment);
     report.render_time = Clock::now() - captured;
     if (!fragment) {
         if (request.deadline && Clock::now() >= *request.deadline)
             report.commit.error = ClipboardError::Expired;
+        else if (fragment.error().code==ConvertCode::LimitExceeded && Clock::now()>=render_limit)
+            report.commit.error=ClipboardError::ConversionTimeout;
         else report.conversion_error = fragment.error();
         return report;
     }
-    const auto converted = Clock::now();
+    if (snapshot->needs_confirmation() && snapshot->has_html()) {
+        // Validate the rich representation first. Never treat parse failures,
+        // conflicts or existing math as permission to discard the rich view.
+        if (fragment->report().preserved || !fragment->converted()) {
+            report.commit.error=ClipboardError::Embedded;
+            return report;
+        }
+        limits.conversion_timeout=std::chrono::duration_cast<std::chrono::milliseconds>(render_limit-Clock::now());
+        if (limits.conversion_timeout.count()<=0) {
+            report.commit.error=ClipboardError::ConversionTimeout;
+            return report;
+        }
+        auto plain=Converter{}.convert(input->text,limits,request.stop);
+        if (!plain || plain->converted()!=fragment->converted() ||
+            plain->report().literal!=fragment->report().literal) {
+            report.commit.error=ClipboardError::Embedded;
+            return report;
+        }
+        fragment=std::move(plain);
+        if (report.profile) report.profile->route=InputPath::Reflow;
+        report.render_time=Clock::now()-captured;
+    }
     report.rendered=true;
     report.formulas = fragment->converted();
     report.conversion = fragment->report();
+    if (snapshot->needs_confirmation() && snapshot->has_html()) report.conversion.path=InputPath::Reflow;
+    if (snapshot->needs_confirmation()) {
+        report.commit.error=ClipboardError::NeedsConfirmation;
+        if (request.mode==Mode::Manual && !request.stop.stop_requested() && report.formulas) {
+            pending_.emplace(Pending{request,std::move(*snapshot),std::string(fragment->html()),{},Clock::now()});
+        }
+        return report;
+    }
+    publish(clipboard,request,*snapshot,fragment->html(),report,false);
+    return report;
+}
+
+// Pending approval is an idle state. There is no open clipboard, IPC wait,
+// nested modal loop or retained handle. A new job cancels and wakes us.
+void Worker::resume(Clipboard& clipboard,reader::Client* client) {
+    using namespace std::chrono_literals;
+    auto& p=*pending_;
+    auto& report=p.report;
+    const auto now=Clock::now();
+    const auto action=decision_.load()&3u;
+    const auto left=std::chrono::ceil<std::chrono::milliseconds>(p.since+60s-now);
+    if (!action && left>0ms && !p.request.stop.stop_requested()) {
+        wait_for_work(wake_.get(),static_cast<DWORD>(left.count()));
+        return;
+    }
+    decision_=0;
+    report.decision_time=now-p.since;
+    if (p.request.stop.stop_requested() || left<=0ms) report.commit.error=ClipboardError::ConfirmationExpired;
+    else if (action!=1) report.commit.error=ClipboardError::Declined;
+    else {
+        p.request.deadline=std::min(p.request.deadline.value_or(Clock::time_point::max()),now+4s);
+        // Re-run privacy and format checks in the reader. Consent refers to
+        // the captured version, not the original delayed-render request.
+        auto check=p.request;
+        check.request_seq=p.snapshot.snapshot_seq;
+        auto fresh=read(clipboard,client,check,report);
+        if (!fresh) report.commit.error=fresh.error();
+        else if (fresh->snapshot_seq!=p.snapshot.snapshot_seq || fresh->owner!=p.snapshot.owner ||
+                 fresh->format_mask!=p.snapshot.format_mask || fresh->risk!=p.snapshot.risk ||
+                 fresh->original!=p.snapshot.original || fresh->html_backup!=p.snapshot.html_backup ||
+                 fresh->history_requested!=p.snapshot.history_requested ||
+                 fresh->cloud_requested!=p.snapshot.cloud_requested)
+            report.commit.error=ClipboardError::Stale;
+        else publish(clipboard,p.request,p.snapshot,p.html,report,true);
+    }
+    report.elapsed=Clock::now()-report.started;
+    if (report.commit.written_seq) report.sequence=report.commit.written_seq;
+    scheduler_.finish(p.request.job_id);
+    phase_=Phase::Idle;
+    observer_(std::move(report));
+    pending_.reset();
+}
+
+void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
+                     std::string_view html,Report& report,bool confirmed) {
+    phase_=Phase::Publishing;
+    const auto converted=Clock::now();
+    const auto enter=[&]{return scheduler_.begin_commit(request.job_id,Clock::now());};
     report.publish_attempted=true;
+    report.limited_restore=confirmed;
     const auto retry = [&] {
         if (report.publish_retries == delays.size()) return false;
         wait_for_work(wake_.get(),delays[report.publish_retries++]);
         return true;
     };
-    report.commit = clipboard.commit(request,*snapshot,fragment->html(),enter,retry);
+    report.commit = clipboard.commit(request,snapshot,html,enter,retry,confirmed);
     report.publish_time = Clock::now() - converted;
     if (report.commit.state == CommitState::Published) {
-        backup_.emplace(std::move(*snapshot));
+        limited_.store(confirmed);
+        backup_.emplace(std::move(snapshot));
         recovery_seq_.store(report.commit.written_seq);
     }
-    return report;
 }
 } // namespace texhop

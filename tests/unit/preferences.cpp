@@ -1,5 +1,6 @@
 #include "app/preferences.hpp"
 #include "app/interaction.hpp"
+#include "app/window_manager.hpp"
 #include "app/result.hpp"
 #include "fake_port.hpp"
 #include <fstream>
@@ -241,7 +242,7 @@ TEST(T105) {
     for(int i=0;i<4;++i) CHECK(ui::allowed(i));
     {
         ui::ShortcutScope settings(ui::Access::Settings);
-        CHECK(!ui::allowed(3) && ui::allowed(2) && ui::allowed(1) && ui::allowed(0));
+        CHECK(ui::allowed(3) && ui::allowed(2) && ui::allowed(1) && ui::allowed(0));
         ui::editing_key=window.get();
         for(int i=0;i<4;++i) CHECK(!ui::allowed(i));
         ui::editing_key=nullptr;
@@ -254,8 +255,23 @@ TEST(T105) {
         MSG message{};
         CHECK(!PeekMessageW(&message,window.get(),WM_HOTKEY,WM_HOTKEY,PM_REMOVE));
         CHECK(PeekMessageW(&message,window.get(),WM_APP,WM_APP,PM_REMOVE));
-        CHECK(!ui::allowed(3) && ui::allowed(0));
+        CHECK(ui::allowed(3) && ui::allowed(0));
     }
     CHECK(ui::allowed(3));
 }
 } // namespace
+
+TEST(T123) {
+    using namespace texhop::ui;
+    for (bool open:{false,true}) {
+        const auto normal=open?TrayAction::Activate:TrayAction::Menu;
+        CHECK(tray_action(NIN_SELECT,true,open)==normal);
+        CHECK(tray_action(NIN_KEYSELECT,true,open)==normal);
+        CHECK(tray_action(WM_CONTEXTMENU,true,open)==TrayAction::Menu);
+        CHECK(tray_action(WM_LBUTTONUP,false,open)==normal);
+        CHECK(tray_action(WM_RBUTTONUP,false,open)==TrayAction::Menu);
+        CHECK(tray_action(WM_LBUTTONUP,true,open)==TrayAction::Ignore);
+        CHECK(tray_action(WM_RBUTTONUP,true,open)==TrayAction::Ignore);
+        CHECK(tray_action(WM_MOUSEMOVE,true,open)==TrayAction::Ignore);
+    }
+}

@@ -42,6 +42,17 @@ Msg commit_message(const CommitResult& commit) noexcept {
     case ClipboardError::Protected: return Msg::Protected;
     case ClipboardError::SourceDenied: return Msg::Denied;
     case ClipboardError::Unsupported: return Msg::Unsupported;
+    case ClipboardError::MissingText: return Msg::MissingText;
+    case ClipboardError::Embedded: return Msg::Embedded;
+    case ClipboardError::NeedsConfirmation: return Msg::NeedConsent;
+    case ClipboardError::ConfirmationExpired: return Msg::ConfirmExpired;
+    case ClipboardError::Declined: return Msg::Cancelled;
+    case ClipboardError::ReadTimeout: return Msg::ReadTimeout;
+    case ClipboardError::ReaderFailed: return Msg::ReaderFailed;
+    case ClipboardError::ServicePaused: return Msg::ServicePaused;
+    case ClipboardError::TaskTimeout: return Msg::TaskTimeout;
+    case ClipboardError::ConversionTimeout: return Msg::ConversionTimeout;
+    case ClipboardError::Superseded: return Msg::Superseded;
     case ClipboardError::NoMath: return Msg::NoDelimiter;
     case ClipboardError::TooLarge: return Msg::TooLarge;
     case ClipboardError::InvalidHtml: case ClipboardError::InvalidText: return Msg::UnsafeFormat;
@@ -95,6 +106,17 @@ std::wstring conversion_line(const Report& result,bool compact) {
     return line;
 }
 std::wstring describe(const Report& result) {
+    if (result.commit.error==ClipboardError::NeedsConfirmation) {
+        constexpr Msg risks[]{Msg::NeedConsent,Msg::KeepStyles,Msg::KeepChat,Msg::KeepOffice,Msg::KeepObject};
+        const auto why=tr(risks[std::size_t(result.risk)]);
+        return result.mode==Mode::Once ? message_text(Msg::OnceConsumed,why) : std::wstring(why);
+    }
+    if (result.limited_restore && result.commit.state==CommitState::Restored)
+        return tr(result.commit.error==ClipboardError::None ? Msg::BackupRestored : Msg::BackupWriteFailed);
+    if (result.mode==Mode::Once && result.commit.state==CommitState::Unchanged &&
+        result.commit.error!=ClipboardError::Expired)
+        return message_text(Msg::OnceConsumed,result.conversion_error ?
+            problem_text(*result.conversion_error) : std::wstring(tr(commit_message(result.commit))));
     if (result.conversion_error) return problem_text(*result.conversion_error);
     if (result.commit.state==CommitState::Published) return conversion_line(result,false);
     return tr(commit_message(result.commit));

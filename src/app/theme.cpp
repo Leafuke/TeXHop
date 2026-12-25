@@ -78,7 +78,8 @@ void draw_control(HWND h,HDC dc,const Style& style,bool combo) noexcept {
     const bool check=!combo && (flags&BS_TYPEMASK)==BS_AUTOCHECKBOX;
     const bool nav=navigation(id), tile=option(id);
     const bool selected=!combo && SendMessageW(h,BM_GETCHECK,0,0)==BST_CHECKED;
-    const bool strong=enabled && (id==IDOK || id==IDC_GUIDE_ONCE);
+    const bool strong=enabled && (style.resource==IDD_CONFIRM_TEXT ? id==IDCANCEL :
+                                  id==IDOK || id==IDC_GUIDE_ONCE);
     const bool down=!combo && (SendMessageW(h,BM_GETSTATE,0,0)&BST_PUSHED);
     const bool focus=GetFocus()==h;
     RECT r{};

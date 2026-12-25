@@ -52,9 +52,20 @@ SettingsDialog::SettingsDialog(Preferences current, Login login, Apply apply, Ap
     : saved_(current), draft_(std::move(current)), login_(login), apply_(std::move(apply)),
       apply_language_(std::move(choose)), apply_style_(std::move(style)), appearance_(ui::appearance) {}
 
-bool SettingsDialog::show(HWND owner) {
-    return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
-        owner, dispatch, reinterpret_cast<LPARAM>(this)) != -1;
+void SettingsDialog::sync_automatic(bool enabled, bool saved) {
+    draft_.automatic=saved_.automatic=enabled;
+    retry_save_=!saved;
+    if (hwnd_) CheckDlgButton(hwnd_,IDC_AUTO,enabled ? BST_CHECKED : BST_UNCHECKED);
+}
+
+bool SettingsDialog::dirty() const {
+    if (!hwnd_) return false;
+    auto current=draft_;
+    current.automatic=IsDlgButtonChecked(hwnd_,IDC_AUTO)==BST_CHECKED;
+    for (int i=0;i<4;++i)
+        current.keys[i]=static_cast<WORD>(SendDlgItemMessageW(hwnd_,IDC_HOTKEY1+i,HKM_GETHOTKEY,0,0));
+    return login_touched_ || current!=saved_ || appearance_!=ui::appearance ||
+        SendDlgItemMessageW(hwnd_,IDC_LANGUAGE,CB_GETCURSEL,0,0)!=static_cast<int>(language);
 }
 
 INT_PTR CALLBACK SettingsDialog::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept {
@@ -67,10 +78,11 @@ INT_PTR CALLBACK SettingsDialog::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM 
             dialog->init();
             return TRUE;
         }
-        if (msg == WM_CLOSE) { EndDialog(hwnd, IDCANCEL); return TRUE; }
+        if (msg==WM_NCDESTROY && dialog) dialog->hwnd_=nullptr;
+        if (msg == WM_CLOSE) { DestroyWindow(hwnd); return TRUE; }
         if (msg == WM_COMMAND && dialog) return dialog->command(LOWORD(w), HIWORD(w));
     } catch (...) {
-        EndDialog(hwnd, -1);
+        DestroyWindow(hwnd);
         return TRUE;
     }
     return FALSE;
@@ -245,12 +257,13 @@ void SettingsDialog::apply(bool close) {
     const auto index=SendDlgItemMessageW(hwnd_,IDC_LANGUAGE,CB_GETCURSEL,0,0);
     if (index<0 || index>2) { warn(tr(Msg::LangSave)); return; }
     const auto choice=static_cast<Language>(index);
-    const bool changed=login.has_value() || draft_!=saved_;
+    const bool changed=retry_save_ || login.has_value() || draft_!=saved_;
     const bool style_changed=appearance_!=ui::appearance;
     if (changed || (choice==language && !style_changed)) {
         const auto problem=apply_(draft_,login);
         if (!problem.empty()) { warn(problem.c_str()); return; }
         saved_=draft_;
+        retry_save_=false;
     }
     if (login) {
         login_ = *login ? Login::Enabled : Login::Disabled;
@@ -269,7 +282,7 @@ void SettingsDialog::apply(bool close) {
         ui::appearance=appearance_;
         ui::refresh(hwnd_);
     }
-    if (close) EndDialog(hwnd_, IDOK);
+    if (close) DestroyWindow(hwnd_);
 }
 
 bool SettingsDialog::command(int id, int event) {
@@ -325,7 +338,7 @@ bool SettingsDialog::command(int id, int event) {
     case IDC_SUGGEST: put_keys(recommended); break;
     case IDC_APPLY: apply(false); break;
     case IDOK: apply(true); break;
-    case IDCANCEL: EndDialog(hwnd_, IDCANCEL); break;
+    case IDCANCEL: DestroyWindow(hwnd_); break;
     default: return false;
     }
     return true;

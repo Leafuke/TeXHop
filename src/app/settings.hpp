@@ -13,7 +13,9 @@ public:
     using ApplyStyle = std::function<bool(Appearance)>;
     SettingsDialog(Preferences current, Login login, Apply on_apply, ApplyLanguage apply_language = {},
                    ApplyStyle apply_style = {});
-    bool show(HWND owner);
+    void sync_automatic(bool enabled, bool saved);
+    bool dirty() const;
+    bool open() const noexcept { return hwnd_!=nullptr; }
     static INT_PTR CALLBACK dispatch(HWND, UINT, WPARAM, LPARAM) noexcept;
 private:
     void init();
@@ -37,6 +39,6 @@ private:
     ApplyStyle apply_style_;
     Appearance appearance_;
     int page_{IDC_GENERAL};
-    bool login_touched_{};
+    bool login_touched_{}, retry_save_{};
 };
 } // namespace texhop
