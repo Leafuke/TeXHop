@@ -547,3 +547,14 @@ test("T96. Recognize marked TeX fields and dual output inside a source wrapper",
     assert.equal(selected(text,wrapped.replace('><span','>extra<span')).html,undefined);
   }
 });
+
+test("T100. Fast prose retains punctuation boundaries, Unicode and exact output budget", () => {
+  const plain = "中文与 123 🧲，".repeat(60);
+  const source = plain + "\n\n" + plain + " **x** &amp; $y$\n\n" + plain;
+  const output = success(source,1,0);
+  assert.ok(output.startsWith("<p>" + plain + "</p>"));
+  assert.ok(output.includes("<strong>x</strong> &amp; <math"));
+  const maxOutputBytes = Buffer.byteLength(output);
+  assert.equal(success(source,1,0,{maxOutputBytes}),output);
+  failure(source,"LimitExceeded",{maxOutputBytes:maxOutputBytes-1});
+});

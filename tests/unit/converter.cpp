@@ -240,3 +240,17 @@ TEST(T23) {
     reject(sample, ConvertCode::LimitExceeded, l);
     good(sample, 3, 3);
 }
+
+TEST(T100) {
+    std::string plain;
+    for (int i=0;i<512;++i) plain+="🧲中文与 123，";
+    const auto source=plain+"\n\n$x$\n\n"+plain;
+    const auto html=good(source,1,0);
+    CHECK(html.starts_with("<p>"+plain+"</p>"));
+    Limits limits;
+    limits.max_output_bytes=html.size();
+    CHECK(good(source,1,0,limits)==html);
+    --limits.max_output_bytes;
+    auto rejected=Converter{}.convert(source,limits);
+    CHECK(!rejected && rejected.error().code==ConvertCode::LimitExceeded);
+}

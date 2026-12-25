@@ -31,6 +31,16 @@ JSValue math_found(JSContext* ctx, JSValueConst, int, JSValueConst*) noexcept {
     } catch (...) {} // Nonessential feedback must never interrupt conversion.
     return JS_UNDEFINED;
 }
+// Count the same UTF-8 encoding returned to the host without interpreting a
+// JS loop for every output character. Inputs come only from our own writer.
+JSValue output_bytes(JSContext* ctx, JSValueConst, int argc, JSValueConst* args) noexcept {
+    if (argc!=1 || !JS_IsString(args[0])) return JS_ThrowTypeError(ctx,"Expected string");
+    std::size_t n{};
+    const auto text=JS_ToCStringLen(ctx,&n,args[0]);
+    if (!text) return JS_EXCEPTION;
+    JS_FreeCString(ctx,text);
+    return JS_NewInt64(ctx,static_cast<std::int64_t>(n));
+}
 int deny_eval(JSContext* ctx, const JSCompileInfo*, void*) noexcept {
     JS_ThrowTypeError(ctx, "Dynamic code disabled");
     return -1;
@@ -196,6 +206,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     const auto entry = js.function("convert");
     const Value input(ctx, JS_NewStringLen(ctx, markdown.data(), markdown.size()));
     const Value options(ctx, JS_NewObjectProto(ctx, JS_NULL));
+    options.set("outputBytes",JS_NewCFunction(ctx,output_bytes,"outputBytes",1));
     if (control.on_math) {
         JS_SetContextOpaque(ctx, &control);
         options.set("onMath", JS_NewCFunction(ctx, math_found, "onMath", 0));

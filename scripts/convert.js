@@ -128,6 +128,7 @@
       // maps live only as long as this document. Count and budget every use.
       this.rendered = [new Map(), new Map()];
       this.remaining = doc.options.maxOutputBytes;
+      this.outputBytes = doc.options.outputBytes || bytes;
       this.inlineCount = 0;
       this.displayCount = 0;
       this.seen = 0;
@@ -136,7 +137,7 @@
     }
 
     append(text, location) {
-      this.remaining -= bytes(text);
+      this.remaining -= this.outputBytes(text);
       if (this.remaining < 0) this.doc.fail("LimitExceeded", location);
       this.parts.push(text);
     }

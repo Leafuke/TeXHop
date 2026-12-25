@@ -406,14 +406,20 @@
 
     // Block parsing runs before inline parsing. Record both kinds in document
     // order here so numbering, budgets and ownership agree with final output.
-    md.core.ruler.at("inline", ({ tokens, env, src }) => {
+    md.core.ruler.at("inline", ({ tokens, env, src, Token }) => {
       if (env.references) env.referenceBudget = Math.max(100000, src.length);
       for (const token of tokens) {
         if (token.type === "math_block") {
           env.record(token, token.meta.column, token, true);
         } else if (token.type === "inline") {
           env.owner = token;
-          md.inline.parse(token.content, md, env, token.children);
+          // Only single-line prose without any ASCII punctuation can skip
+          // inline tokenization. Escape it normally in Writer.inline.
+          if (token.content.length >= 64 && !/[\x00-\x1f!-/:-@\x5b-\x60{-~]/.test(token.content)) {
+            const plain = new Token("text", "", 0);
+            plain.content = token.content;
+            token.children.push(plain);
+          } else md.inline.parse(token.content, md, env, token.children);
         }
       }
     });
@@ -423,6 +429,10 @@
   // Delimited text inside an HTML text run is NOT Markdown. Reuse only the
   // formula tokenizer (including dollar/price rules), never list or link rules.
   function scanText(md, src, emitText, emitFormula) {
+    if (!/[$\\]/.test(src)) {
+      if (src) emitText(src);
+      return;
+    }
     const owner = { children: [], rich: true };
     const env = { owner, record(_owner, _pos, token) {
       if (!token) throw new Rejection("UnclosedDelimiter");
