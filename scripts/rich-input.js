@@ -503,8 +503,18 @@
         const left = this.offset(start);
         const match = this.original.slice(left, this.offset(start+key.length)).trimStart();
         const raw = unpack(match);
-        if (raw.wrapped && t.literal && (raw.tex !== normalize(t.content) || raw.display !== t.display))
-          mismatch();
+        if (raw.wrapped && t.literal) {
+          if (raw.display !== t.display) mismatch();
+          // An HTML producer can wrap a line or use a nonbreaking space
+          // where Unicode has a space. Keep every TeX token boundary and
+          // use Unicode only for literal runs, never for a math attribute.
+          const htmlTex = normalize(t.content);
+          if (raw.tex !== htmlTex) {
+            if (t.visible !== undefined || htmlTex.includes("%") ||
+                raw.tex !== htmlTex.replace(/[\n\u00a0]/g," ")) mismatch();
+            t.content = raw.tex;
+          }
+        }
         if (raw.wrapped) {
           t.confirmedLiteral=true;
           if (!t.native) t.literal = match;
@@ -545,6 +555,13 @@
       for (const c of n.childNodes || []) todo.push([c,depth+1]);
       const loc = n.sourceCodeLocation;
       if (!loc) continue;
+      // Metafile previews alone say nothing about the selection. Report
+      // images even when hidden or fully represented by their alt text.
+      if (loc.startOffset < end && loc.endOffset > begin) {
+        if (n.tagName?.includes(":") && n.tagName !== "o:p") fail();
+        if (n.tagName === "img" || n.tagName === "object" || n.tagName === "embed" ||
+            /url\s*\(/i.test(attr(n,"style") || "")) doc.hasObjects = true;
+      }
       if ((n.tagName === "math" || markedSource(n) || classes(n,"katex") ||
            classes(n,"katex-display")) && loc.startOffset < end && loc.endOffset > begin &&
           (loc.startOffset < begin || loc.endOffset > end)) fail();
@@ -695,6 +712,18 @@
       const css = declarations(n);
       if (has(n,"hidden") || css.display === "none" || css.visibility === "hidden" ||
           attr(n,"aria-hidden") === "true") { flush(); return; }
+      // Word appends an empty paragraph marker to ordinary selections.
+      // Do not unwrap Office math, drawings or arbitrary XML.
+      if (tag === "o:p" && loc?.endTag &&
+          n.childNodes.every(c => c.nodeName === "#text" && !c.value.trim())) return;
+      if (tag === "embed" || (tag === "object" && loc?.endTag && !n.childNodes.length)) {
+        // A complete, empty object can only be dropped after confirmation.
+        if (!loc || loc.startOffset < begin || loc.endOffset > end) fail();
+        flush();
+        if (seen.input[seen.pos] === "\ufffc") seen.match("\ufffc");
+        seen.canReflow = false;
+        return;
+      }
       if (blocked.has(tag) || tag.includes(":")) fail();
       if (!s.code && (tag === "math" || markedSource(n) ||
           classes(n,"katex") || classes(n,"katex-display"))) {
@@ -717,11 +746,11 @@
       }
       if (n.namespaceURI !== htmlNS || tag === "annotation") fail();
       if (tag === "img") {
-        // Images are never fetched. Require an equivalent text alternative.
-        const alt = attr(n,"alt");
-        if (!alt?.trim()) fail();
+        // Only a text-only candidate for explicit confirmation. Never
+        // fetch the image. Check any alternative against the same position.
         flush();
-        seen.match(alt); addText(alt,s);
+        const alt = seen.input[seen.pos] === "\ufffc" ? "\ufffc" : attr(n,"alt");
+        if (alt?.trim()) { seen.match(alt); addText(alt,s); }
         seen.canReflow = false;
         return;
       }

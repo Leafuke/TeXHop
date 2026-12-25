@@ -71,8 +71,8 @@ TEST(T33) {
     Pipeline p;
     p.port.extra.excluded = true;
     CHECK(p.run().commit.error == Error::Protected);
-    p.port.extra = {.unsupported = true};
-    CHECK(p.run().commit.error == Error::Unsupported);
+    p.port.extra = {.unknown = true, .files = true};
+    CHECK(p.run().commit.error == Error::Embedded);
     p.port.extra = {};
     p.port.source.clear();
     CHECK(p.run().commit.error == Error::SourceDenied);
@@ -614,14 +614,187 @@ TEST(T108_Multiline) {
 }
 
 TEST(T109) {
-    for (const auto* exe:{L"QQ.exe",L"Weixin.exe",L"WeChat.exe",L"ONENOTE.EXE",L"WINWORD.EXE"}) {
+    for (const auto* exe:{L"QQ.exe",L"Weixin.exe",L"WeChat.exe",L"ONENOTE.EXE",L"WINWORD.EXE",
+                          L"Code.exe",L"firefox.exe",L"chrome.exe",L"Codex.exe",L"other.exe"}) {
         Pipeline p;
         p.port.source=exe;
-        p.port.extra.unsupported=true;
-        CHECK(p.run().commit.error==Error::Unsupported && !p.port.body_reads);
+        classify_registered(p.port.extra,L"Unknown private format");
+        p.port.replace(L"测试 $x$");
+        p.port.at(F::Html)=encode_cf_html("<p>测试 $x$</p>").value();
+        CHECK(p.run().commit.state==State::Published && p.port.reads==2);
         p.port.extra={};
+        p.port.replace(L"测试 $x$");
         CHECK(p.run().commit.state==State::Published);
     }
+}
+
+TEST(T109_Chat) {
+    for (auto kind:{F::QQ,F::WeChat}) {
+        Pipeline p;
+        const bool qq=kind==F::QQ;
+        p.port.source=qq ? L"QQ.exe" : L"Weixin.exe";
+        classify_registered(p.port.extra,qq ? L"QQ_Unicode_RichEdit_Format" : L"WeChat_RichEdit_Format");
+        classify_registered(p.port.extra,L"Editor internal metadata");
+        p.port.replace(L"文字 $a$");
+        p.port.at(kind)=bytes(qq ?
+            R"(<QQRichEditFormat><EditElement type="0"><![CDATA[文字 $a$]]></EditElement></QQRichEditFormat>)" :
+            R"(<WeChatRichEditFormat><EditElement type="0"><![CDATA[文字 $a$]]></EditElement></WeChatRichEditFormat>)");
+        const auto r=p.run();
+        CHECK(r.commit.state==State::Published && r.formulas==1 && r.limited_restore);
+        p.port.replace(L"文字 $a$");
+        p.port.at(kind)=bytes("<unexpected/>");
+        p.port.at(F::Html)=encode_cf_html("<p>文字 $a$</p>").value();
+        CHECK(p.run().commit.error==Error::NeedsConfirmation && p.port.empties==1);
+    }
+}
+
+TEST(T109_OneNote) {
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        Pipeline p;
+        p.port.source=L"ONENOTE.EXE";
+        // Observed OneNote format set. The text and HTML are synthetic.
+        auto& f=p.port.extra;
+        classify_registered(f,L"DataObject");
+        classify_registered(f,L"OneNote 2016 Internal");
+        for (auto id:{CF_UNICODETEXT,CF_TEXT,CF_ENHMETAFILE,CF_LOCALE,CF_OEMTEXT,CF_METAFILEPICT})
+            CHECK(classify_standard(f,id));
+        classify_registered(f,L"Ole Private Data");
+        p.port.replace(L"利用\r\n\\[ \\int_0^1 x\\,dx=1/2 \\]\r\n得到 \\(x=2\\)\r\n");
+        const auto original=p.port.at(F::Text);
+        const auto html=encode_cf_html(R"(<div><p><b>利用</b></p><p><span lang="zh-CN">\[ \int_0^1 x\,dx=1/2 \]</span></p><p>得到 \(x=2\)</p></div>)").value();
+        p.port.at(F::Html)=html;
+        const auto r=p.run(mode);
+        CHECK(r.commit.state==State::Published && r.formulas==2 && r.conversion.path==InputPath::Rich);
+        CHECK(r.limited_restore && p.worker.limited_restore() && p.port.reads==2);
+        auto out=decode_cf_html(p.port.at(F::Html)).value().fragment;
+        CHECK(out.contains("<strong>利用</strong>") && out.contains("∫") && p.port.at(F::Text)==original);
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.at(F::Html)==html);
+    }
+}
+
+TEST(T109_Word) {
+    Pipeline p;
+    p.port.source=L"WINWORD.EXE";
+    for (auto name:{L"Object Descriptor",L"Link Source Descriptor",L"Embed Source",L"Rich Text Format",
+                    L"Rich Text Format Without Objects",L"Word custom data"})
+        classify_registered(p.port.extra,name);
+    p.port.replace(L"结果 \\(x^2\\)\r\n");
+    p.port.at(F::Html)=encode_cf_html(R"(<p class=MsoNormal><b>结果</b> <span lang=EN-US>\(x^2\)</span><o:p>&nbsp;</o:p></p>)").value();
+    p.port.at(F::Rtf)=bytes(R"({\rtf1\ansi\ansicpg936{\fonttbl{\f0 Arial;}}\b \u32467?\u26524?\b0 \\(x^2\\)\par})");
+    auto r=p.run();
+    CHECK(r.commit.state==State::Published && r.conversion.path==InputPath::Rich && r.formulas==1);
+    auto out=decode_cf_html(p.port.at(F::Html)).value().fragment;
+    CHECK(out.contains("<strong>结果</strong>") && out.contains("<msup>") && !out.contains("o:p"));
+    CHECK(r.limited_restore && p.port.reads==3);
+}
+
+TEST(T109_Extra) {
+    Pipeline p;
+    classify_registered(p.port.extra,L"Private editor metadata");
+    p.port.replace(L"文字 $a$");
+    for (auto mode:{Mode::Auto,Mode::Once})
+        CHECK(p.run(mode).commit.error==Error::NeedsConfirmation && !p.port.empties);
+    auto r=p.run(Mode::Manual);
+    CHECK(r.awaiting_confirmation && !p.port.empties);
+    CHECK(p.worker.decide(r.commit.job_id,true));
+    CHECK(p.wait(r.commit.job_id).commit.state==State::Published);
+}
+
+TEST(T109_Content) {
+    for (auto html:{"<p>图 $x$<img alt='示意'></p>","<p>图 $x$<img></p>",
+                    "<p>图 $x$<object data='example'></object></p>","<p>图 $x$<embed src='example'></p>",
+                    "<p style='background-image:url(example)'>图 $x$</p>"}) {
+        Pipeline p;
+        p.port.replace(std::string_view(html).contains("alt") ? L"图 $x$示意" : L"图 $x$");
+        p.port.at(F::Html)=encode_cf_html(html).value();
+        CHECK(p.run().commit.error==Error::NeedsConfirmation && !p.port.empties);
+        auto r=p.run(Mode::Manual);
+        CHECK(r.awaiting_confirmation && p.worker.decide(r.commit.job_id,true));
+        CHECK(p.wait(r.commit.job_id).commit.state==State::Published && p.port.empties==1);
+    }
+}
+
+TEST(T109_Special) {
+    for (auto name:{L"PNG",L"Image/Jpeg",L"audio/wav",L"video/mp4",L"Embedded Object",L"QQ_MultiMsg_RichEdit_Format"}) {
+        Pipeline p;
+        classify_registered(p.port.extra,L"Extra");
+        classify_registered(p.port.extra,name);
+        p.port.replace(L"$x$");
+        p.port.at(F::Html)=encode_cf_html("<p>$x$</p>").value();
+        CHECK(p.run().commit.error==Error::NeedsConfirmation && !p.port.empties);
+    }
+    for (auto copy:{R"({\rtf1\ansi $y$})",R"({\rtf1{\b $x$})",R"({\rtf1\ansi{\pict\pngblip 01}$x$})",
+                    R"({\rtf1\ansi{\object\objemb}$x$})",
+                    R"({\rtf1\ansi{\*\objdata 01}$x$})",R"({\rtf1\ansi\bin3 xyz$x$})","broken"}) {
+        Pipeline p;
+        classify_registered(p.port.extra,L"Rich Text Format");
+        p.port.replace(L"$x$");
+        p.port.at(F::Html)=encode_cf_html("<p>$x$</p>").value();
+        p.port.at(F::Rtf)=bytes(copy);
+        CHECK(p.run().commit.error==Error::NeedsConfirmation && !p.port.empties);
+    }
+}
+
+TEST(T109_Conflict) {
+    Pipeline p;
+    classify_registered(p.port.extra,L"OneNote 2016 Internal");
+    CHECK(classify_standard(p.port.extra,CF_ENHMETAFILE));
+    p.port.replace(L"值 $x$");
+    CHECK(p.run().commit.error==Error::NeedsConfirmation && !p.port.empties);
+    for (auto html:{"<p>值 $y$</p>","<p>值 $x$<object>missing</object></p>","<p>值 $x$<m:oMath></m:oMath></p>"}) {
+        p.port.at(F::Html)=encode_cf_html(html).value();
+        for (auto mode:{Mode::Manual,Mode::Auto}) {
+            const auto r=p.run(mode);
+            CHECK(!r.awaiting_confirmation && r.conversion_error && !p.port.empties);
+        }
+    }
+}
+
+TEST(T109_Preview) {
+    Pipeline p;
+    classify_registered(p.port.extra,L"Third party rich text");
+    CHECK(classify_standard(p.port.extra,CF_METAFILEPICT));
+    p.port.replace(L"求 \\[ \\mathrm d x \\]");
+    p.port.at(F::Html)=encode_cf_html("<p>求 \\[ \\mathrm\r\nd x \\]</p>").value();
+    p.port.after_open=[&] { if (p.port.opens==2) p.port.extra.embedded=true; };
+    CHECK(p.run().commit.error==Error::Stale && !p.port.empties);
+    p.port.after_open={};
+    CHECK(p.run().commit.error==Error::NeedsConfirmation && !p.port.empties);
+    p.port.extra.embedded=false;
+    CHECK(p.run().commit.state==State::Published);
+}
+
+TEST(T109_Protection) {
+    Pipeline p;
+    classify_registered(p.port.extra,L"Extra");
+    p.port.replace(L"文本 $x$");
+    p.port.at(F::Html)=encode_cf_html("<p>文本 $x$</p>").value();
+    for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+        p.port.extra.excluded=true;
+        CHECK(p.run(mode).commit.error==Error::Protected);
+        p.port.extra.excluded=false;
+        for (auto flag:{F::History,F::Cloud}) {
+            p.port.at(flag)=Bytes(4);
+            CHECK(p.run(mode).commit.error==Error::Protected);
+            p.port.at(flag).clear();
+        }
+        classify_registered(p.port.extra,L"application/mathml+xml");
+        CHECK(p.run(mode).commit.error==Error::AlreadyStructured);
+        p.port.extra.dedicated_math=false;
+        p.port.extra.files=true;
+        CHECK(p.run(mode).commit.error==Error::Embedded);
+        p.port.extra.files=false;
+    }
+    CHECK(!p.port.body_reads && !p.port.empties);
+    p.port.at(F::Html)=bytes("truncated");
+    CHECK(p.run().commit.error==Error::InvalidHtml && !p.port.empties);
+    p.port.at(F::Html)=encode_cf_html("<p>文本 $x$</p>").value();
+    p.port.extra.chat_object=true;
+    auto r=p.run(Mode::Manual);
+    CHECK(r.awaiting_confirmation);
+    p.port.extra.unknown=false;
+    CHECK(p.worker.decide(r.commit.job_id,true));
+    CHECK(p.wait(r.commit.job_id).commit.error==Error::Stale && !p.port.empties);
 }
 
 TEST(T119) {
@@ -655,7 +828,7 @@ TEST(T120) {
 }
 TEST(T121) {
     Pipeline p;
-    p.port.extra.office=true;
+    p.port.extra.unknown=true;
     auto id=p.run(Mode::Manual).commit.job_id;
     p.worker.cancel();
     CHECK(p.wait(id).commit.error==Error::ConfirmationExpired && !p.port.empties);

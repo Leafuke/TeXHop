@@ -96,7 +96,7 @@ std::string details(const Event& e) {
         e.total_ms,e.queue_ms,duration(e.read_ms),duration(e.convert_ms),duration(e.write_ms),e.read_retries,e.write_retries);
     value+=std::format(R"("confirmation_ms":{},"limited_restore":{},"reader_restarted":{},)",
                        e.confirmation_ms,e.limited_restore,e.reader_restarted);
-    constexpr const char* risks[]{"none","formatting","chat","office","object"};
+    constexpr const char* risks[]{"none","formatting","chat","additional","object"};
     value+=std::format(R"("format_risk":"{}",)",risks[std::size_t(e.risk)]);
     if (e.startup)
         value+=std::format(R"("startup":{{"config_ms":{},"shell_ms":{},"ready_ms":{}}},)",

@@ -47,8 +47,8 @@ TEST(T07) {
     }
     Rig rig;
     auto& port = rig.port;
-    port.extra.unsupported = true; // Files, bitmaps, rich text or an unknown private format.
-    rig.rejected(Error::Unsupported);
+    port.extra = {.unknown=true, .files=true};
+    rig.rejected(Error::Embedded);
     port.extra = {.dedicated_math = true};
     rig.rejected(Error::AlreadyStructured);
     port.extra = {};
@@ -298,8 +298,8 @@ TEST(T26) {
     port.extra.excluded = true;
     rig.rejected(Error::Protected);
     CHECK(!port.flags);
-    port.extra = {.unsupported = true};
-    rig.rejected(Error::Unsupported);
+    port.extra = {.unknown = true, .files = true};
+    rig.rejected(Error::Embedded);
     CHECK(!port.flags);
     port.extra = {};
     port.fail_copy = {2};
@@ -415,9 +415,9 @@ TEST(T31_Safety) {
     CHECK(rig.read() && port.body_reads == 2);
     port.body_reads = 0;
     rig.request.mode = Mode::Manual;
-    port.extra.unsupported = true;
-    rig.rejected(Error::Unsupported);
-    port.extra.unsupported = false;
+    port.extra.unknown = true;
+    CHECK(rig.read().value().needs_confirmation());
+    port.body_reads = 0;
     port.extra.excluded = true;
     rig.rejected(Error::Protected);
     port.extra.excluded = false;
@@ -679,9 +679,12 @@ TEST(T110) {
         r.rejected(Error::Protected);
         r.port.at(flag).clear();
     }
-    classify_registered(f,L"EnterpriseDataProtectionId.Extra");
-    r.rejected(Error::Unsupported);
     CHECK(!r.port.body_reads && !r.port.empties);
+    classify_registered(f,L"EnterpriseDataProtectionId.Extra");
+    CHECK(f.unknown && r.read().value().needs_confirmation());
+    r.port.at(F::Text).clear();
+    r.rejected(Error::Unsupported);
+    CHECK(r.port.body_reads==1 && !r.port.empties);
 }
 TEST(T111) {
     Rig r;
@@ -691,6 +694,7 @@ TEST(T111) {
         classify_registered(p.extra,name);
     p.at(F::WeChat)=bytes(R"(<WeChatRichEditFormat><EditElement type="0"><![CDATA[test $x$]]></EditElement></WeChatRichEditFormat>)");
     p.at(F::QQ)=unicode(LR"(<QQRichEditFormat><EditElement type="0"><![CDATA[test $x$]]></EditElement></QQRichEditFormat>)");
+    classify_registered(p.extra,L"Unknown chat data");
     CHECK(!r.read().value().needs_confirmation());
     p.at(F::WeChat)=bytes(R"(<WeChatRichEditFormat><EditElement type="2"/></WeChatRichEditFormat>)");
     auto snap=r.read().value();

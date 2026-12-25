@@ -42,7 +42,7 @@ enum class ClipboardError {
     ReadTimeout, ReaderFailed, ServicePaused, TaskTimeout, ConversionTimeout, Superseded
 };
 
-enum class FormatRisk { None, Formatting, Chat, Office, Object };
+enum class FormatRisk { None, Formatting, Chat, Additional, Object };
 struct Snapshot {
     std::uint64_t job_id{};
     std::uint32_t request_seq{};
@@ -56,6 +56,7 @@ struct Snapshot {
     std::uintptr_t owner{};
     std::uint32_t format_mask{};
     FormatRisk risk{};
+    [[nodiscard]] bool limited_backup() const noexcept;
     [[nodiscard]] bool needs_confirmation() const noexcept {return risk!=FormatRisk::None;}
     [[nodiscard]] bool has_html() const noexcept { return !html_backup.empty(); }
 };

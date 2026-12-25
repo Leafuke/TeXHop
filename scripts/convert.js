@@ -264,7 +264,7 @@
         throw this.firstFailure || new Rejection("AlreadyStructured");
       return { html: this.parts.join(""), inlineCount: this.inlineCount, displayCount: this.displayCount,
                preserved: this.preserved, literal: this.literal, total, route: this.doc.route || 0,
-               firstIssue: this.firstFailure?.reason };
+               hasObjects: this.doc.hasObjects ? 1 : 0, firstIssue: this.firstFailure?.reason };
     }
   }
 

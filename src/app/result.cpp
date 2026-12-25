@@ -107,7 +107,7 @@ std::wstring conversion_line(const Report& result,bool compact) {
 }
 std::wstring describe(const Report& result) {
     if (result.commit.error==ClipboardError::NeedsConfirmation) {
-        constexpr Msg risks[]{Msg::NeedConsent,Msg::KeepStyles,Msg::KeepChat,Msg::KeepOffice,Msg::KeepObject};
+        constexpr Msg risks[]{Msg::NeedConsent,Msg::KeepStyles,Msg::KeepChat,Msg::KeepAdditional,Msg::KeepObject};
         const auto why=tr(risks[std::size_t(result.risk)]);
         return result.mode==Mode::Once ? message_text(Msg::OnceConsumed,why) : std::wstring(why);
     }

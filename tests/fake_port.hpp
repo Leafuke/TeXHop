@@ -99,7 +99,7 @@ struct Fake final : ClipboardPort {
         result.html = !at(F::Html).empty();
         result.history = !at(F::History).empty();
         result.cloud = !at(F::Cloud).empty();
-        result.unsupported |= !at(F::Marker).empty();
+        result.dedicated_math |= !at(F::Marker).empty();
         return result;
     }
     std::expected<Bytes, ClipboardError> copy(F format, std::size_t max_bytes) override {

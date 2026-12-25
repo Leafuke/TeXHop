@@ -16,7 +16,9 @@ bool classify_standard(ClipboardFormats& f,UINT id) noexcept {
     case CF_TEXT: case CF_OEMTEXT: case CF_LOCALE: break;
     case CF_HDROP: f.files=true; break;
     case CF_DIB: case CF_DIBV5: case CF_BITMAP: case CF_PALETTE:
-    case CF_METAFILEPICT: case CF_ENHMETAFILE: f.embedded=true; break;
+    case CF_DSPBITMAP: case CF_WAVE: case CF_RIFF: f.embedded=true; break;
+    case CF_METAFILEPICT: case CF_ENHMETAFILE:
+    case CF_DSPMETAFILEPICT: case CF_DSPENHMETAFILE: f.metafile=true; break;
     default: return false;
     }
     return true;
@@ -103,13 +105,13 @@ public:
             if (id == exclude_) result.excluded = true;
             else if (id == history_) result.history = true;
             else if (id == cloud_) result.cloud = true;
-            else if (id == math_ || id == presentation_) result.dedicated_math = true;
+            else if (id == math_ || id == presentation_ || id == marker_) result.dedicated_math = true;
             else if (id == html_) result.html = true;
             else if (id == chromium_token_) result.chromium_token = true;
             else if (id == chromium_url_) result.chromium_url = true;
             else if (!classify_standard(result,id)) {
                 wchar_t name[256]{};
-                if (!GetClipboardFormatNameW(id,name,256)) result.unsupported=true;
+                if (!GetClipboardFormatNameW(id,name,256)) result.unknown=true;
                 else classify_registered(result,name);
             }
         }

@@ -8,11 +8,11 @@ enum class ClipboardFormat { Text, Html, History, Cloud, Marker, QQ, WeChat, Rtf
 
 struct ClipboardFormats {
     bool text{}, html{}, history{}, cloud{};
-    bool excluded{}, dedicated_math{}, unsupported{};
+    bool excluded{}, dedicated_math{}, unknown{};
     // Presence only. No provenance value is read, logged or republished.
     bool chromium_token{}, chromium_url{};
     bool rtf{}, qq{}, wechat{}, chat_metadata{};
-    bool embedded{}, office{}, files{}, chat_object{};
+    bool embedded{}, metafile{}, files{}, chat_object{};
     [[nodiscard]] std::uint32_t mask() const noexcept;
     bool operator==(const ClipboardFormats&) const noexcept = default;
 };

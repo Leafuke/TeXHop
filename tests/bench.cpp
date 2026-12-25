@@ -84,7 +84,12 @@ void traffic(testing::Fake& port,unsigned type) {
     auto text=resource(type==1?IDR_LECTURE_TEXT:IDR_COMPLEX);
     port.replace(type==1 || type==2 ? to_utf16(text).value() :
         type==5 ? L"plain" : type==6 ? L"\\(unfinished" : L"\\(x^2\\)");
-    if (type==1) port.at(testing::F::Html)=encode_cf_html(resource(IDR_LECTURE_HTML)).value();
+    // Exercise the same extra-format flags on both sides of the IPC boundary.
+    port.extra={};
+    if (type==1) {
+        port.extra={.unknown=true,.metafile=true};
+        port.at(testing::F::Html)=encode_cf_html(resource(IDR_LECTURE_HTML)).value();
+    }
 }
 std::expected<Snapshot,ClipboardError> sample_read(const Request& r) {
     auto fake=std::make_unique<testing::Fake>();
@@ -237,6 +242,7 @@ bool soak(bool sustained,bool ipc=false) {
         const bool skip=type==5 || type==6;
         const auto expected=skip?CommitState::Unchanged:type==4?CommitState::Restored:CommitState::Published;
         if (report->commit.state!=expected || port.empties!=before+!skip ||
+            (type==1 && !report->limited_restore) ||
             (!history.record(*report,Clock::now()) && history.active(Clock::now()))) return false;
         if (history.entries().size()==diagnostics::History::capacity) ++full;
         report.reset();

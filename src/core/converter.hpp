@@ -38,6 +38,7 @@ struct ConversionReport {
     std::size_t preserved{}, literal{}; // Existing MathML and unrenderable source, respectively.
     InputPath path{InputPath::Markdown};
     std::optional<ConvertReason> first_issue{};
+    bool has_objects{}; // The HTML selection contains non-text content.
 };
 class RenderedFragment {
     friend class Converter;

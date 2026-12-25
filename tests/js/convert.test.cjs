@@ -289,6 +289,37 @@ test("T45–T48. Only the selected UTF-16 range is used, with its ancestor style
   assert.equal(selected("abc", "<script>abc</script>").code,"SourceMismatch");
 });
 
+test("T109. Office paragraph markers and HTML line wrapping retain the Unicode TeX", () => {
+  const text = String.raw`示例 \[ \int_0^1 x\,\mathrm d x=1/2 \]`;
+  const page = gap => '<p class=MsoNormal>示例 <span lang=EN-US>\\[ \\int_0^1 x\\,\\mathrm' +
+    gap + 'd x=1/2 \\]</span><o:p>&nbsp;</o:p></p>';
+  const expected=selected(text,page(" "));
+  assert.equal(expected.displayCount,1);
+  for (const gap of ["\r\n","&nbsp;","<span style='mso-spacerun:yes'>&nbsp;</span>"]) {
+    const result=selected(text,page(gap));
+    assert.equal(result.html,expected.html);
+    assert.equal(result.hasObjects,0);
+  }
+  assert.equal(selected(text,page("")).code,"SourceMismatch");
+  assert.equal(selected(text,page(" ").replace("1/2","1/3")).code,"SourceMismatch");
+  for (const extra of ["<o:p>omitted</o:p>","<m:oMath>x</m:oMath>","<v:shape></v:shape>",
+                       "<span hidden><m:oMath>x</m:oMath></span>"])
+    assert.equal(selected(text,page(" ")+extra).html,undefined);
+});
+
+test("T109. Image evidence is scoped to the selection and never copied into its output", () => {
+  const line="<p>$x$</p>";
+  const image='<img src="https://example.invalid/hidden" hidden>';
+  assert.equal(selected("$x$",image+line,line).hasObjects,0);
+  for (const extra of [image,'<img>','<span style="background:url(hidden)"> </span>']) {
+    const r=selected("$x$",line+extra);
+    assert.equal(r.hasObjects,1);
+    assert.doesNotMatch(r.html,/img|hidden|url\(/);
+  }
+  assert.equal(selected("$x$\ufffc",line+"<img alt='picture'>").hasObjects,1);
+  assert.equal(selected("$x$one",line+"<img alt='two'>").code,"SourceMismatch");
+});
+
 test("T49–T51. Weight reset, local color, HTML links, code, table and ordered heading", () => {
   const p=selected("前中后 $x$",
     '<b style="font-weight:normal"><strong>前<span style="font-weight:400">中</span>后</strong> $x$</b>');

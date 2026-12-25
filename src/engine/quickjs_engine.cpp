@@ -243,8 +243,10 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     const auto preserved = result.property("preserved").number();
     const auto literal = result.property("literal").number();
     const auto route = result.property("route").number();
+    const auto objects = result.property("hasObjects").number();
     const auto total = result.property("total").number();
     if (!inlines || !displays || !preserved || !literal || !route || *route > 2 ||
+        !objects || *objects > 1 ||
         !total || *total != *inlines + *displays + *literal) throw JsFailure{ConvertCode::InvalidStructure};
     std::optional<ConvertReason> issue;
     if (*literal) {
@@ -256,7 +258,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
             throw JsFailure{ConvertCode::InvalidStructure};
     }
     return Output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
-        {*preserved, *literal, static_cast<InputPath>(*route), issue}};
+        {*preserved, *literal, static_cast<InputPath>(*route), issue, *objects!=0}};
 } catch (JsFailure why) {
     return std::unexpected(ConvertReason{control.interruption().value_or(why.code), {}, {}});
 }

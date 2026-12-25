@@ -41,6 +41,10 @@ TEST(T115) {
     CHECK(read(9004).value().needs_confirmation());
     CHECK(read(9005).value().snapshot_seq==18);
     CHECK(read(9006).value().has_html());
+    const auto extra=read(9007);
+    const ClipboardFormats formats{.text=true,.html=true,.unknown=true,.metafile=true};
+    CHECK(extra && extra->has_html() && extra->risk==FormatRisk::Additional &&
+          extra->format_mask==formats.mask());
     CHECK(!client.restarts());
     auto list=std::make_shared<SourcePolicy>();
     list->scope=SourcePolicy::Scope::Include;

@@ -288,5 +288,5 @@ TEXHOP_STRING(Recovering, L"正在恢复读取服务", L"Restarting the clipboar
 TEXHOP_STRING(StartupTimesLabel, L"启动 · 配置 {0}、托盘 {1}、就绪 {2} 毫秒", L"Startup · Settings {0}, tray {1}, ready {2} ms")
 TEXHOP_STRING(KeepStyles, L"已保留原内容 · 转换可能丢失富文本格式", L"Original kept · Rich formatting could be lost")
 TEXHOP_STRING(KeepChat, L"已保留原内容 · 转换可能丢失聊天对象", L"Original kept · Chat objects could be lost")
-TEXHOP_STRING(KeepOffice, L"已保留原内容 · 转换可能丢失 Office 对象", L"Original kept · Office objects could be lost")
+TEXHOP_STRING(KeepAdditional, L"已保留原内容 · 附加格式无法核对，可手动转换", L"Original kept · Extra formats could not be verified. Try manual conversion.")
 TEXHOP_STRING(KeepObject, L"已保留原内容 · 转换可能丢失图片或对象", L"Original kept · Images or objects could be lost")

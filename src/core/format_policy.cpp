@@ -6,19 +6,34 @@
 namespace texhop {
 std::uint32_t ClipboardFormats::mask() const noexcept {
     std::uint32_t result{};
-    for (bool bit:{text,html,history,cloud,excluded,dedicated_math,unsupported,chromium_token,
+    for (bool bit:{text,html,history,cloud,excluded,dedicated_math,unknown,chromium_token,
                    chromium_url,rtf,qq,wechat,chat_metadata,embedded,
-                   office,files,chat_object}) result=result*2+bit;
+                   metafile,files,chat_object}) result=result*2+bit;
     return result;
 }
 
+bool Snapshot::limited_backup() const noexcept {
+    // Matching another representation can allow conversion, but does not
+    // make that representation part of the text/HTML backup.
+    static const auto extra=ClipboardFormats{.unknown=true,.rtf=true,.qq=true,.wechat=true,.metafile=true}.mask();
+    return (format_mask & extra)!=0;
+}
+
 void classify_registered(ClipboardFormats& f,std::wstring_view name) noexcept {
-    // Windows registers names case-insensitively. Match whole names only.
-    const auto is=[name](std::wstring_view key) {
+    // Compare complete registered names or the MIME type before its slash.
+    const auto equal=[](std::wstring_view value,std::wstring_view key) {
         const auto size=static_cast<int>(key.size());
-        return name.size()==key.size() &&
-               CompareStringOrdinal(name.data(),size,key.data(),size,TRUE)==CSTR_EQUAL;
+        return value.size()==key.size() &&
+               CompareStringOrdinal(value.data(),size,key.data(),size,TRUE)==CSTR_EQUAL;
     };
+    const auto is=[&](std::wstring_view key) { return equal(name,key); };
+    if (const auto slash=name.find(L'/');slash!=name.npos) {
+        const auto type=name.substr(0,slash);
+        if (equal(type,L"image") || equal(type,L"audio") || equal(type,L"video")) {
+            f.embedded=true;
+            return;
+        }
+    }
     // These accompanying OLE formats do not require opening or reading any data.
     if (is(L"DataObject") || is(L"Ole Private Data") || is(L"EnterpriseDataProtectionId")) return;
     if (is(L"Rich Text Format")) f.rtf=true;
@@ -26,24 +41,22 @@ void classify_registered(ClipboardFormats& f,std::wstring_view name) noexcept {
     else if (is(L"QQ_Unicode_RichEdit_Format")) f.qq=true;
     else if (is(L"x-application-mimetype-xwechat")) f.chat_metadata=true;
     else if (is(L"QQ_MultiMsg_RichEdit_Format") || is(L"QQ_RichEdit_Format")) f.chat_object=true;
-    else if (is(L"OneNote 2007 Internal") || is(L"OneNote 2010 Internal") ||
-             is(L"Object Descriptor") || is(L"Link Source Descriptor") ||
-             is(L"Rich Text Format Without Objects") || is(L"RichEdit Text and Objects") ||
-             is(L"Embed Source") || is(L"Native") || is(L"OwnerLink") ||
-             is(L"Link Source") || is(L"Art::GVML ClipFormat")) f.office=true;
-    else if (is(L"PNG") || is(L"JFIF") || is(L"image/png")) f.embedded=true;
+    else if (is(L"application/mathml+xml")) f.dedicated_math=true;
+    else if (is(L"PNG") || is(L"JFIF") ||
+             is(L"Embedded Object") || is(L"Native")) f.embedded=true;
     else if (is(L"FileNameW") || is(L"FileName") || is(L"FileContents") ||
-             is(L"FileGroupDescriptorW")) f.files=true;
-    else f.unsupported=true;
+             is(L"FileGroupDescriptorW") || is(L"FileGroupDescriptor")) f.files=true;
+    // Office internal copies, OLE descriptors and future formats are not
+    // evidence of an object on their own. Never fetch their payloads.
+    else f.unknown=true;
 }
 
 ClipboardError preflight(const ClipboardFormats& f,Mode) noexcept {
     using enum ClipboardError;
     if (f.excluded) return Protected;
     if (f.dedicated_math) return AlreadyStructured;
-    if (f.unsupported) return Unsupported;
-    if (f.files || (f.embedded && !f.text)) return Embedded;
-    if (!f.text) return MissingText;
+    if (f.files || ((f.embedded || f.metafile) && !f.text)) return Embedded;
+    if (!f.text) return f.unknown ? Unsupported : MissingText;
     return None;
 }
 
@@ -98,37 +111,65 @@ bool text_copy(ClipboardPort& port,ClipboardFormat kind,std::wstring_view origin
            !content.empty() && normalize(content)==normalize(original);
 }
 
-// Accept the literal ASCII subset only. Styles, fields, objects, unrecognised
-// controls and alternate encodings require explicit user consent.
-bool plain_rtf(ClipboardPort& port,std::wstring_view original) {
-    auto bytes=port.copy(ClipboardFormat::Rtf,1u<<20);
-    if (!bytes || bytes->empty()) return false;
-    std::string_view s(reinterpret_cast<const char*>(bytes->data()),bytes->size());
-    while (s.ends_with('\0')) s.remove_suffix(1);
-    if (!s.starts_with("{\\rtf1\\ansi ") || !s.ends_with('}')) return false;
+// In the absence of a second verifiable representation, accept only an
+// exact unstyled literal. RTF is never a source of text or equations.
+std::optional<bool> plain_rtf(std::string_view s,std::wstring_view original) {
+    if (!s.starts_with("{\\rtf1\\ansi ") || !s.ends_with('}')) return std::nullopt;
     s.remove_prefix(sizeof("{\\rtf1\\ansi ")-1);
-    if (s.empty()) return false;
+    if (s.empty()) return std::nullopt;
     s.remove_suffix(1);
     std::wstring content;
     while (!s.empty()) {
         if (s.front()=='\\') {
             s.remove_prefix(1);
-            if (s.empty() || !std::string_view("\\{}").contains(s.front())) return false;
-        } else if (s.front()<' ' || s.front()>'~' || s.front()=='{' || s.front()=='}') return false;
+            if (s.empty() || !std::string_view("\\{}").contains(s.front())) return std::nullopt;
+        } else if (s.front()<' ' || s.front()>'~' || s.front()=='{' || s.front()=='}') return std::nullopt;
         content+=static_cast<wchar_t>(s.front());
         s.remove_prefix(1);
     }
     return original==content;
+}
+
+// For styled copies rely on the HTML parser for text correspondence. Screen
+// the bounded RTF for object destinations without interpreting or retaining it.
+FormatRisk rtf_risk(ClipboardPort& port,bool html,std::wstring_view original) {
+    using enum FormatRisk;
+    auto bytes=port.copy(ClipboardFormat::Rtf,1u<<20);
+    if (!bytes || bytes->empty()) return Formatting;
+    std::string_view s(reinterpret_cast<const char*>(bytes->data()),bytes->size());
+    while (!s.empty() && (!s.back() || std::string_view(" \r\n\t").contains(s.back()))) s.remove_suffix(1);
+    if (const auto matches=plain_rtf(s,original)) return *matches ? None : Formatting;
+    if (!html || !s.starts_with("{\\rtf1") || !s.ends_with('}') || s.contains('\0')) return Formatting;
+    int depth=0;
+    for (std::size_t i=0;i<s.size();) {
+        const char c=s[i++];
+        if (c=='{') ++depth;
+        if (c=='}' && --depth==0 && i!=s.size()) return Formatting;
+        if (c!='\\') continue;
+        const auto start=i;
+        while (i<s.size() && ((s[i]>='a' && s[i]<='z') || (s[i]>='A' && s[i]<='Z'))) ++i;
+        if (i==start) { ++i; continue; } // Escaped brace or backslash.
+        const auto word=s.substr(start,i-start);
+        if (word=="pict" || word=="object" || word=="objdata" || word=="bin" ||
+            word=="shp" || word=="mmath" || word=="field") return Object;
+    }
+    return depth ? Formatting : Additional;
 }
 }
 
 FormatRisk assess_formats(ClipboardPort& port,const ClipboardFormats& f,std::wstring_view text) {
     using enum FormatRisk;
     if (f.embedded || text.find_first_of(L"\ufffc\ufffd")!=text.npos) return Object;
-    if (f.office) return Office;
     if (f.chat_object || ((f.qq || f.wechat || f.chat_metadata) && text.find_first_of(L"@\u2005\u200b")!=text.npos) ||
         (f.qq && !text_copy(port,ClipboardFormat::QQ,text)) ||
         (f.wechat && !text_copy(port,ClipboardFormat::WeChat,text))) return Chat;
-    return f.rtf && !plain_rtf(port,text) ? Formatting : None;
+    if (f.rtf) {
+        const auto risk=rtf_risk(port,f.html,text);
+        if (risk!=None) return risk;
+    }
+    // A matching chat/RTF text copy also corroborates ordinary text. A
+    // metafile preview still requires a verified, object-free HTML selection.
+    if (f.metafile || (f.unknown && !(f.rtf || f.qq || f.wechat))) return Additional;
+    return None;
 }
 } // namespace texhop

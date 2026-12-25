@@ -288,7 +288,16 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
         else report.conversion_error = fragment.error();
         return report;
     }
-    if (snapshot->needs_confirmation() && snapshot->has_html()) {
+    // A verified rich selection already accounts for the Unicode text and
+    // equations in order. Reuse it without flattening styles or parsing twice.
+    // Keep the original risk on pending snapshots for the confirmation reread.
+    if (fragment->report().has_objects) report.risk=FormatRisk::Object;
+    else if (report.risk==FormatRisk::Additional && fragment->report().path==InputPath::Rich &&
+             fragment->converted()) {
+        report.risk=snapshot->risk=FormatRisk::None;
+    }
+    const bool confirm=report.risk!=FormatRisk::None;
+    if (confirm && snapshot->has_html()) {
         // Validate the rich representation first. Never treat parse failures,
         // conflicts or existing math as permission to discard the rich view.
         if (fragment->report().preserved || !fragment->converted()) {
@@ -313,8 +322,8 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
     report.rendered=true;
     report.formulas = fragment->converted();
     report.conversion = fragment->report();
-    if (snapshot->needs_confirmation() && snapshot->has_html()) report.conversion.path=InputPath::Reflow;
-    if (snapshot->needs_confirmation()) {
+    if (confirm && snapshot->has_html()) report.conversion.path=InputPath::Reflow;
+    if (confirm) {
         report.commit.error=ClipboardError::NeedsConfirmation;
         if (request.mode==Mode::Manual && !request.stop.stop_requested() && report.formulas) {
             pending_.emplace(Pending{request,std::move(*snapshot),std::string(fragment->html()),{},Clock::now()});
@@ -372,7 +381,7 @@ void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snaps
     const auto converted=Clock::now();
     const auto enter=[&]{return scheduler_.begin_commit(request.job_id,Clock::now());};
     report.publish_attempted=true;
-    report.limited_restore=confirmed;
+    report.limited_restore=confirmed || snapshot.limited_backup();
     const auto retry = [&] {
         if (report.publish_retries == delays.size()) return false;
         wait_for_work(wake_.get(),delays[report.publish_retries++]);
@@ -381,7 +390,7 @@ void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snaps
     report.commit = clipboard.commit(request,snapshot,html,enter,retry,confirmed);
     report.publish_time = Clock::now() - converted;
     if (report.commit.state == CommitState::Published) {
-        limited_.store(confirmed);
+        limited_.store(report.limited_restore);
         backup_.emplace(std::move(snapshot));
         recovery_seq_.store(report.commit.written_seq);
     }
