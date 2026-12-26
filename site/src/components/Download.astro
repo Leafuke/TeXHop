@@ -1,0 +1,214 @@
+---
+import { Archive, ArrowRight, ArrowUpRight, Download, FileCheck, FileDown } from '@lucide/astro';
+import { release, rootFor, repository } from '../lib';
+import Product from './Product.astro';
+interface Props {
+  en: boolean;
+}
+const { en } = Astro.props;
+const root = rootFor(en);
+const t = (zh: string, english: string) => (en ? english : zh);
+const title = t('下载随式贴', 'Download TeXHop');
+const description = t(
+  'Windows x64 便携版，下载后即可运行。',
+  'Portable edition for Windows x64. Run it straight from the download.',
+);
+const date = new Intl.DateTimeFormat(en ? 'en-US' : 'zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  dateStyle: 'long',
+}).format(new Date(release.published));
+const packages = [
+  [
+    FileDown,
+    release.exe,
+    t('单文件版', 'Single executable'),
+    t(
+      '打开 TeXHop.exe，从任务栏通知区域的 π 菜单开始使用。',
+      'Run TeXHop.exe and open the π menu in the Windows notification area.',
+    ),
+  ],
+  [
+    Archive,
+    release.zip,
+    t('含离线文档的 ZIP 包', 'ZIP with offline guides'),
+    t(
+      '包含同一份程序、双语使用指南、更新日志、隐私声明和许可文件。请先解压再运行。',
+      'Includes the same app, bilingual guides, release notes, privacy statements and licenses. Extract before running.',
+    ),
+  ],
+] as const;
+---
+
+<Product {en} {title} {description}>
+  <div class="wrap download">
+    <div class="eyebrow">
+      TeXHop {release.tag} &nbsp; / &nbsp; {date}
+    </div>
+    <h1 id="_top">{title}</h1>
+    <p>
+      {description}{' '}
+      <a class="text-link" href={root + 'changelog/'}>
+        {t('查看更新', 'Release notes')} <ArrowRight size={16} />
+      </a>
+    </p>
+    <div class="options">
+      {packages.map(([Icon, file, heading, text], i) => (
+        <section>
+          <div class="kind">
+            <Icon size={34} />
+            {i === 0 && <span>{t('推荐', 'Recommended')}</span>}
+          </div>
+          <h2>{heading}</h2>
+          <p>{text}</p>
+          <a class:list={['btn', { primary: i === 0 }]} href={file.url}>
+            <Download size={18} />
+            {t('下载', 'Download')} {i === 0 ? 'EXE' : 'ZIP'} · {(file.size / 1048576).toFixed(2)} MB
+          </a>
+          <small>{file.name}</small>
+        </section>
+      ))}
+    </div>
+    <div class="checks">
+      <FileCheck size={26} />
+      <div>
+        <h3>{t('核对下载文件', 'Verify your download')}</h3>
+        <p>
+          {release.unsigned && t('此版本未签名。', 'This release is unsigned. ')}
+          {t(
+            '下载同一版本的校验清单，在下载目录用 PowerShell 运行对应命令，对照文件的 SHA-256 值。',
+            'Download the checksum list for this version. In the download folder, use PowerShell to compare the SHA-256 value with the matching entry.',
+          )}
+        </p>
+        <a class="text-link" href={release.checksums.url}>
+          SHA256SUMS.txt <Download size={16} />
+        </a>
+        <details>
+          <summary>{t('查看校验命令', 'Show verification commands')}</summary>
+          {packages.map(([, file]) => <pre>Get-FileHash .\{file.name} -Algorithm SHA256</pre>)}
+        </details>
+      </div>
+    </div>
+    <h3>{t('从旧版升级', 'Updating TeXHop')}</h3>
+    <p>
+      {t(
+        '先在托盘菜单中退出旧版，再替换原目录下的 TeXHop.exe。',
+        'Exit TeXHop from the tray menu before replacing TeXHop.exe in its original folder.',
+      )}
+    </p>
+    <div class="links">
+      <a class="text-link" href={root + 'docs/start/'}>
+        {t('快速上手', 'Quick start')}
+        <ArrowRight size={16} />
+      </a>
+      <a class="text-link" href={root + 'docs/updates/'}>
+        {t('升级与卸载', 'Updates and removal')}
+        <ArrowRight size={16} />
+      </a>
+      <a class="text-link" href={release.url}>
+        {t('本版发行说明', 'Release details')}
+        <ArrowUpRight size={16} />
+      </a>
+      <a class="text-link" href={repository + '/releases'}>
+        {t('历史版本', 'All releases')}
+        <ArrowUpRight size={16} />
+      </a>
+    </div>
+  </div>
+</Product>
+<style>
+  .download {
+    max-width: 960px;
+    padding-block: clamp(48px, 6vw, 92px);
+  }
+  .download h1 {
+    font-size: clamp(2.25rem, 4.3vw, 3.5rem);
+  }
+  p {
+    margin-top: 10px;
+    line-height: 1.8;
+  }
+  .options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    margin: 36px 0 26px;
+  }
+  section {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    border-radius: 20px;
+    padding: clamp(22px, 3.2vw, 38px);
+    border: 1px solid var(--line);
+    background: var(--soft);
+  }
+  section:first-child {
+    background: linear-gradient(140deg, var(--wash), var(--paper) 86%);
+    border-color: color-mix(in srgb, var(--line), var(--teal) 30%);
+  }
+  .kind {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--teal);
+  }
+  .kind span {
+    font-size: 0.86rem;
+    background: var(--panel);
+    border-radius: 6px;
+    padding: 3px 12px;
+    color: var(--teal-ink);
+    font-weight: 600;
+  }
+  .download h2 {
+    font-size: 1.6rem;
+    margin-top: 28px;
+  }
+  section p {
+    flex: 1;
+    margin-bottom: 32px;
+  }
+  section small {
+    color: var(--muted);
+    margin-top: 10px;
+    word-break: break-all;
+  }
+  .checks {
+    display: flex;
+    gap: 18px;
+    margin-block: 40px;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--line);
+  }
+  .checks :global(svg) {
+    color: var(--teal);
+  }
+  details,
+  .checks a {
+    margin-top: 10px;
+  }
+  summary {
+    font-weight: 500;
+    font-size: 0.95rem;
+  }
+  pre {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font-size: 0.92rem;
+    background: var(--soft);
+    padding: 10px;
+    margin-top: 8px;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 28px;
+    margin-top: 20px;
+  }
+  @media (max-width: 720px) {
+    .options {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

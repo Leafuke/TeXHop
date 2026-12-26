@@ -1,0 +1,144 @@
+---
+import { ArrowRight, ChevronDown, Download } from '@lucide/astro';
+import Product from './Product.astro';
+import Demo from './Demo.astro';
+import CopyButton from './CopyButton.astro';
+import Gallery from './Gallery.astro';
+import { rootFor, release, sample, repository } from '../lib';
+import '../styles/home.css';
+
+interface Props {
+  en: boolean;
+}
+const { en } = Astro.props;
+const root = rootFor(en);
+const t = (zh: string, english: string) => (en ? english : zh);
+const title = t(
+  '把 LaTeX 公式粘贴到 Word、OneNote 和 WPS',
+  'Paste editable LaTeX equations into Word, OneNote and WPS',
+);
+const description = t(
+  '从 AI 对话、网页或 Markdown 复制整段推导。粘贴到 Word、OneNote、PowerPoint 或 WPS 后，公式仍可编辑。',
+  'Copy a whole derivation from an AI chat, a web page or Markdown. Paste it into Word, OneNote, PowerPoint or WPS and keep the equations editable.',
+);
+const steps = [
+  t('运行 TeXHop.exe，在任务栏找到 π 图标，选择「快速上手」里的「试用一次」。',
+    'Run TeXHop.exe. Open the π menu in the system tray and select Quick start → Try once.'),
+  t('在 30 秒内点击下方的「复制示例」。',
+    'Click Copy example below within 30 seconds.'),
+  t('等转换完成，在 Word 正文按 Ctrl+V。点进分母，把 d 改成 r。',
+    'When ready, press Ctrl+V in a Word document. Click the denominator and change d to r.'),
+];
+const questions = [
+  [
+    t('需要安装 Microsoft Office 吗？', 'Do I need Microsoft Office?'),
+    t(
+      '随式贴可独立运行。粘贴到 WPS 时，在 π → 设置 → 常规中开启对应的兼容选项，点击应用后重新复制。',
+      'TeXHop runs independently. For WPS, enable the matching compatibility option under π → Settings → General, apply it and copy again.',
+    ),
+  ],
+  [
+    t('为什么粘贴后仍然看到 LaTeX 源码？', 'Why do I still see LaTeX after pasting?'),
+    t(
+      '首次启动默认手动转换。可以从 π 菜单选择「转换当前剪贴板」，等转换完成后重新粘贴。请粘贴到正文，避免选择「只保留文本」。',
+      'TeXHop starts in manual mode. Choose Convert current clipboard from the π menu, wait for conversion and paste into the document body. Avoid Keep Text Only.',
+    ),
+  ],
+  [
+    t('怎样恢复原来复制的内容？', 'Can I restore the original copy?'),
+    t(
+      '在下一次复制前，从 π 菜单选择「恢复原始剪贴板」。可恢复已备份的原文和 HTML，应用专用格式可能丢失。已经粘贴的内容需要自行撤销。',
+      'Before copying again, choose Restore original clipboard in the π menu. This restores backed-up text and HTML. App-specific formats may be lost. Undo any previous paste in the destination app.',
+    ),
+  ],
+  [
+    t('能从截图里识别公式吗？', 'Can I copy equations from screenshots?'),
+    t(
+      '随式贴处理可核对的文字和网页公式。请复制包含公式的原始段落，单独的图片不会被识别。',
+      'Copy the original text or web selection with the equations. TeXHop does not perform image recognition.',
+    ),
+  ],
+  [
+    t('支持 macOS、Linux 或网页版 Office 吗？', 'What about macOS, Linux or Office on the web?'),
+    t(
+      '目前提供 Windows x64 便携版。兼容性说明针对经过验证的 Windows 桌面应用，在线编辑器的粘贴效果可能不同。',
+      'TeXHop is available for Windows x64. The compatibility guide covers tested Windows desktop apps. Web editors can import content differently.',
+    ),
+  ],
+];
+---
+
+<Product {en} {title} {description}>
+  <section class="mast wrap">
+    <div class="pitch">
+      <h1 id="_top">{t('随式贴', 'TeXHop')}</h1>
+      <p>{description}</p>
+      <div class="actions">
+        <a class="btn primary" href={release.exe.url}>
+          <Download size={18} />
+          {t('下载 Windows 版', 'Get for Windows')}
+        </a>
+        <a class="quick" href="#start">
+          {t('快速上手', 'Quick start')} <ArrowRight size={16} />
+        </a>
+      </div>
+      <p class="requirements">{t('Windows x64 · 免安装 · 本机离线转换', 'Windows x64 · Portable · Works offline')}</p>
+    </div>
+    <Demo {en} />
+  </section>
+
+  <section class="getting-started" id="start">
+    <div class="wrap tutorial">
+      <div>
+        <h2>{t('第一次使用', 'Your first conversion')}</h2>
+        <ol>
+          {steps.map((step) => <li>{step}</li>)}
+        </ol>
+        <div class="try-it" data-example>
+          <pre dir="ltr">{sample(en)}</pre>
+          <CopyButton {en} source={sample(en)} />
+        </div>
+        <div class="reading">
+          <a href={root + 'docs/start/'}>{t('使用指南', 'User guide')}</a>
+          <a href={root + 'examples/'}>{t('更多公式示例', 'More examples')}</a>
+        </div>
+      </div>
+      <Gallery {en} />
+    </div>
+  </section>
+
+  <section class="wrap faq">
+    <div>
+      <h2>{t('常见问题', 'Common questions')}</h2>
+      <a href={repository + '/issues/new/choose'}>{t('反馈问题', 'Report an issue')}</a>
+    </div>
+    <div>
+      <details>
+        <summary>{t('可以从哪里复制，粘贴到哪里？', 'Which apps can I use?')}<ChevronDown size={17} /></summary>
+        <p>
+          {t(
+            '可以从 ChatGPT、DeepSeek、Gemini、Codex、网页或 Markdown 编辑器复制。使用 Windows 桌面版 Word、OneNote 和 PowerPoint 时，直接粘贴即可。WPS 文字和 WPS 演示需要先开启相应的兼容选项。',
+            'Copy from ChatGPT, DeepSeek, Gemini, Codex, web pages or Markdown editors. Paste directly into Word, OneNote or PowerPoint for Windows. For WPS Writer or Presentation, first enable the matching compatibility setting.',
+          )}
+          <a href={root + 'docs/compatibility/'}>{t('查看兼容性说明', 'Check compatibility')}</a>
+        </p>
+      </details>
+      <details>
+        <summary>{t('剪贴板内容会上传吗？', 'Does TeXHop upload my clipboard?')}<ChevronDown size={17} /></summary>
+        <p>
+          {t(
+            '随式贴在本机转换，不上传剪贴板内容，也不建立历史记录。默认使用手动模式。开启自动转换后，可以限定来源应用。处理机密材料前请暂停转换。',
+            'Conversion runs locally. TeXHop does not upload clipboard contents or keep a history. It starts in manual mode. In automatic mode you can limit the source apps. Pause before handling confidential material.',
+          )}
+          <a href={root + 'privacy/'}>{t('阅读隐私声明', 'Read the privacy statement')}</a>
+        </p>
+      </details>
+      {questions.map(([q, a]) => (
+        <details>
+          <summary>{q}<ChevronDown size={17} /></summary>
+          <p>{a}</p>
+        </details>
+      ))}
+    </div>
+  </section>
+</Product>

@@ -1,0 +1,201 @@
+---
+import { PencilLine, Undo2 } from '@lucide/astro';
+interface Props {
+  en: boolean;
+}
+const { en } = Astro.props;
+---
+
+<section class="demo" aria-label={en ? 'Interactive example' : '公式转换演示'} data-step="ready">
+  <div class="source">
+    <div class="bar">
+      <span>{en ? 'LaTeX source' : 'LaTeX 原文'}</span>
+      <button class="keys copy replay" title={en ? 'Replay demo' : '重播演示'}
+        aria-label={en ? 'Replay copy and paste' : '重播复制粘贴演示'}>Ctrl + C</button>
+    </div>
+    <p>{en ? 'Field at d for current ' : '电流为 '}<code>{String.raw`\(I\)`}</code>{en ? '' : '，距导线 d 处的磁场为'}</p>
+    <code class="raw">{String.raw`\[ B=\frac{\mu_0 I}{2\pi d} \]`}</code>
+  </div>
+  <div class="target">
+    <div class="bar">
+      <span>{en ? 'Pasted into Word' : '粘贴到 Word'}</span>
+      <button class="keys paste" title={en ? 'Simulate paste' : '模拟粘贴'}
+        aria-label={en ? 'Simulate paste' : '模拟粘贴'}>Ctrl + V</button>
+    </div>
+    <div class="output">
+      <p>{en ? 'Field at d for current ' : '电流为 '}<i>I</i>{en ? '' : '，距导线 d 处的磁场为'}</p>
+      <div class="edit-row">
+        <div class="equation" aria-live="polite" aria-atomic="true">
+          <i>B</i> =
+          <span class="fraction">
+            <span><i>μ</i><sub>0</sub> <i>I</i></span>
+            <span>2<i>π</i><i class="variable">d</i></span>
+          </span>
+        </div>
+        <button class="edit" aria-pressed="false">
+          <span><PencilLine size={14}/>{en ? 'Change d to r' : '把 d 改成 r'}</span>
+          <span><Undo2 size={14}/>{en ? 'Undo edit' : '撤销修改'}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const demo = document.querySelector<HTMLElement>('.demo')!;
+  const edit = demo.querySelector<HTMLButtonElement>('.edit')!;
+  const variable = demo.querySelector<HTMLElement>('.variable')!;
+  function change(edited: boolean) {
+    edit.setAttribute('aria-pressed', String(edited));
+    variable.textContent = edited ? 'r' : 'd';
+  }
+  let timer: number;
+  function play(fromCopy = true) {
+    clearTimeout(timer);
+    change(false);
+    const steps = fromCopy ? ['copy', 'transfer', 'paste'] : ['paste'];
+    function next() {
+      demo.dataset.step = steps.shift() || 'ready';
+      if (demo.dataset.step !== 'ready') timer = window.setTimeout(next, 650);
+    }
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) next();
+    else demo.dataset.step = 'ready';
+  }
+  demo.querySelector('.paste')!.addEventListener('click', () => play(false));
+  demo.querySelector('.replay')!.addEventListener('click', () => play());
+  edit.addEventListener('click', () => {
+    clearTimeout(timer);
+    demo.dataset.step = 'ready';
+    change(edit.getAttribute('aria-pressed') !== 'true');
+  });
+</script>
+
+<style>
+  .demo {
+    container-type: inline-size;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--ink);
+    background: var(--panel);
+    box-shadow: 0 12px 32px rgb(var(--shadow) / 6%);
+  }
+  .source, .target {
+    padding: 4.2cqw 6.4cqw 5.5cqw;
+    font-size: clamp(.9rem, 3.25cqw, 1.13rem);
+  }
+  .source {
+    background: var(--soft);
+    border-bottom: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    position: relative;
+  }
+  .source::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    width: 100%;
+    background: var(--teal);
+    transform-origin: left;
+    transform: scaleX(0);
+  }
+  .bar, .edit-row, .edit span, .equation {
+    display: flex;
+    align-items: center;
+  }
+  .bar {
+    justify-content: space-between;
+    margin-bottom: 2.2cqw;
+    font-size: .83rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .demo button {
+    border: 0;
+    padding: 5px 0;
+    background: none;
+    line-height: 1.5;
+  }
+  .demo .keys {
+    font: 400 .8rem/1.5 var(--sl-font-mono);
+    padding: 6px;
+    margin-right: -6px;
+  }
+  .keys:hover, [data-step='copy'] .copy, [data-step='paste'] .paste {
+    color: var(--teal-ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .raw {
+    display: inline-block;
+    font: clamp(.73rem, 3.65cqw, 1.18rem)/1.6 var(--sl-font-mono);
+    margin-top: 1.5cqw;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .output {
+    transition: opacity .22s ease;
+  }
+  .output p {
+    font-family: Cambria, 'Songti SC', 'SimSun', serif;
+    font-size: 1.08em;
+  }
+  .edit-row {
+    position: relative;
+    justify-content: center;
+    margin-top: 2.8cqw;
+  }
+  .equation {
+    gap: .28em;
+    font: clamp(23px, 6.8cqw, 37px)/1.05 'Cambria Math', 'Times New Roman', serif;
+  }
+  .fraction {
+    display: inline-flex;
+    flex-direction: column;
+    text-align: center;
+    font-size: .92em;
+  }
+  .fraction > span {
+    padding: .12em .23em;
+  }
+  .fraction > :first-child {
+    border-bottom: 1.5px solid;
+  }
+  .fraction sub {
+    font-size: .62em;
+    vertical-align: -.22em;
+  }
+  .variable {
+    display: inline-block;
+    color: var(--teal-ink);
+    background: var(--wash);
+    width: .69em;
+    border-right: 1.5px solid currentColor;
+  }
+  .demo .edit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    color: var(--teal-ink);
+    font-size: .86rem;
+  }
+  .edit span { gap: 6px }
+  .edit:hover { text-decoration: underline; text-underline-offset: 4px }
+  .edit[aria-pressed='false'] span:last-child, .edit[aria-pressed='true'] span:first-child { display: none }
+  [data-step='copy'] .raw { background: var(--wash) }
+  [data-step='copy'] .output, [data-step='transfer'] .output { opacity: .08 }
+  [data-step='transfer'] .source::after {
+    transition: transform .6s;
+    transform: scaleX(1);
+  }
+  @container (max-width: 420px) {
+    .edit-row { justify-content: flex-start; padding-left: 10% }
+    .demo .edit, .bar { font-size: .8rem }
+  }
+  @container (max-width: 320px) {
+    .edit-row { padding-left: 3% }
+    .source, .target { font-size: .8rem }
+  }
+</style>

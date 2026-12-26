@@ -1,0 +1,46 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { rootFor, repository, base, release } from '../lib';
+interface Props {
+  en: boolean;
+  title: string;
+  description: string;
+}
+const { en, title, description } = Astro.props;
+const root = rootFor(en);
+const schema = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'TeXHop',
+  alternateName: '随式贴',
+  operatingSystem: 'Windows x64',
+  applicationCategory: 'UtilitiesApplication',
+  softwareVersion: release.tag.slice(1),
+  downloadUrl: release.exe.url,
+  url: new URL(root, Astro.site).href,
+  license: repository + '/blob/' + release.tag + '/LICENSE',
+  offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+};
+---
+
+<StarlightPage frontmatter={{ title, description, template: 'splash', tableOfContents: false }}>
+  <div class="product">
+    <script type="application/ld+json" is:inline set:html={JSON.stringify(schema)} />
+    <slot />
+    <footer class="basefoot" data-pagefind-ignore>
+      <div class="wrap">
+        <a class="brand" href={root}>
+          <img src={base + 'pi.svg'} width="27" height="27" alt="" />
+          <strong>TeXHop</strong>
+        </a>
+        <span>© {new Date().getFullYear()} Leafuke</span>
+        <nav>
+          <a href={root + 'privacy/'}>{en ? 'Privacy' : '隐私声明'}</a>
+          <a href={repository + '/issues/new/choose'}>{en ? 'Report an issue' : '问题反馈'}</a>
+          <a href={repository + '/blob/' + release.tag + '/LICENSE'}>Apache-2.0</a>
+          <a href={repository}>GitHub ↗</a>
+        </nav>
+      </div>
+    </footer>
+  </div>
+</StarlightPage>

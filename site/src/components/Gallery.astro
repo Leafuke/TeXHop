@@ -1,0 +1,191 @@
+---
+import { Maximize2, X } from '@lucide/astro';
+import { base } from '../lib';
+interface Props {
+  en: boolean;
+}
+const { en } = Astro.props;
+const t = (zh: string, english: string) => (en ? english : zh);
+const suffix = en ? '-en' : '';
+const shots = [
+  [
+    'guide' + suffix,
+    t('快速上手', 'Quick start'),
+    t('在托盘的 π 菜单中打开「快速上手」。', 'Open Quick start from the π menu in the system tray.'),
+  ],
+  [
+    en ? 'word.en' : 'word',
+    t('Word 效果', 'Word result'),
+    t('正文和公式在 Word 中的粘贴效果。', 'The paragraph and equation pasted into Word.'),
+  ],
+  [
+    'center' + suffix,
+    t('诊断中心', 'Diagnostics'),
+    t('在诊断中心查看每次转换的结果。', 'Review the result of each conversion in Diagnostics.'),
+  ],
+];
+---
+
+<div class="gallery">
+  <div class="browser">
+    <div role="tablist" aria-label={t('软件截图', 'Screenshots')}>
+      {shots.map(([, name], i) => (
+        <button
+          role="tab"
+          aria-selected={i === 0}
+          id={'shot-' + i}
+          aria-controls={'screen-' + i}
+          tabindex={i === 0 ? 0 : -1}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+    <div class="stage">
+      {shots.map(([file, name, text], i) => (
+        <div role="tabpanel" id={'screen-' + i} aria-labelledby={'shot-' + i} hidden={i !== 0}>
+          <button class="expand" aria-label={t('放大查看', 'Enlarge') + ' · ' + name}>
+            <img src={base + 'screens/' + file + '.png'} alt={name} loading="lazy" />
+            <Maximize2 size={19} />
+          </button>
+          <p>{text}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+  <dialog aria-label={t('原始截图', 'Original screenshot')}>
+    <button aria-label={t('关闭', 'Close')}>
+      <X size={23} />
+    </button>
+    <img alt="" />
+  </dialog>
+</div>
+<script>
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('.gallery [role=tab]')];
+  const modal = document.querySelector<HTMLDialogElement>('.gallery dialog')!;
+  tabs.forEach((button, i) => {
+    button.addEventListener('click', () => {
+      for (const tab of tabs) {
+        const selected = button === tab;
+        tab.tabIndex = selected ? 0 : -1;
+        tab.setAttribute('aria-selected', String(selected));
+        document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = !selected;
+      }
+    });
+    button.addEventListener('keydown', (e) => {
+      const total = tabs.length;
+      const key = {
+        Home: 0,
+        End: total - 1,
+        ArrowLeft: (i + total - 1) % total,
+        ArrowRight: (i + 1) % total,
+      }[e.key];
+      if (key === undefined) return;
+      e.preventDefault();
+      tabs[key].focus();
+      tabs[key].click();
+    });
+  });
+  document.querySelectorAll<HTMLElement>('.expand').forEach((button) =>
+    button.addEventListener('click', () => {
+      const img = button.querySelector('img')!;
+      Object.assign(modal.querySelector('img')!, { src: img.src, alt: img.alt });
+      modal.showModal();
+    }),
+  );
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.close();
+  });
+  modal.querySelector('button')!.addEventListener('click', () => modal.close());
+</script>
+
+<style>
+  .gallery { min-width: 0 }
+  [role='tablist'] {
+    display: flex;
+    gap: clamp(12px, 2vw, 28px);
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  [role='tab'] {
+    padding: 6px 0;
+    border: none;
+    background: none;
+    border-bottom: 2px solid transparent;
+    font-size: .91rem;
+  }
+  [role='tab']:hover { color: var(--teal-ink) }
+  [role='tab'][aria-selected='true'] {
+    color: var(--ink);
+    border-color: var(--teal);
+    font-weight: 600;
+  }
+  .stage { --height: clamp(222px, 25vw, 320px) }
+  :global(.product) .expand {
+    position: relative;
+    display: grid;
+    width: 100%;
+    height: var(--height);
+    place-items: center;
+    border: none;
+    background: none;
+    padding: 0;
+    cursor: zoom-in;
+  }
+  .expand img {
+    max-width: 100%;
+    max-height: var(--height);
+    box-shadow: 0 5px 22px rgb(var(--shadow) / 9%);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+  }
+  .expand :global(svg) {
+    position: absolute;
+    top: 0;
+    right: 0;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity .18s;
+  }
+  .expand:is(:focus-visible, :hover) :global(svg) { opacity: 1 }
+  p {
+    font-size: .86rem;
+    text-align: center;
+    margin-top: 16px;
+    color: var(--muted);
+  }
+  dialog {
+    margin: auto;
+    background: transparent;
+    border: 0;
+    padding: 48px 0 0;
+    max-width: 94vw;
+    max-height: 95vh;
+  }
+  dialog img {
+    display: block;
+    max-width: 94vw;
+    max-height: 80vh;
+    border-radius: 12px;
+  }
+  dialog::backdrop {
+    background: #071621bb;
+  }
+  dialog button {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: none;
+    background: var(--panel);
+    display: grid;
+    place-items: center;
+  }
+  @media (max-width: 799px) {
+    .stage { --height: min(64vw, 300px) }
+    [role='tab'] { font-size: .83rem }
+  }
+</style>

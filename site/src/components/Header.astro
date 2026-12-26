@@ -1,0 +1,65 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import { Icon } from '@astrojs/starlight/components';
+import { Languages, Menu } from '@lucide/astro';
+import { base, rootFor, repository, nav } from '../lib';
+
+const { lang, hasSidebar } = Astro.locals.starlightRoute;
+const en = lang === 'en';
+const root = rootFor(en);
+const route = Astro.url.pathname.slice(root.length);
+const active = route.startsWith('docs/') ? 'docs/start/' : route;
+const langLink = rootFor(!en) + (route.includes('404') ? '' : route);
+---
+
+<div class="topbar">
+  <a class="brand" href={root}>
+    <img src={base + 'pi.svg'} width="36" height="36" alt="" />
+    <strong>TeXHop</strong>
+    {!en && <span>随式贴</span>}
+  </a>
+  <nav class="toplinks" aria-label={en ? 'Main' : '主导航'}>
+    {nav(en).filter(({ path }) => path).map(({ path, label }) => (
+      <a href={root + path} aria-current={active === path ? 'page' : undefined}>
+        {label}
+      </a>
+    ))}
+  </nav>
+  <div class="tools">
+    <Search />
+    <a class="language" href={langLink} lang={en ? 'zh-CN' : 'en'} hreflang={en ? 'zh-CN' : 'en'}>
+      <Languages size={19} />
+      {en ? '中文' : 'EN'}
+    </a>
+    <div class="theme-picker" title={en ? 'Color theme' : '选择主题'}>
+      <ThemeSelect />
+    </div>
+    <a class="git" href={repository} aria-label="GitHub">
+      <Icon name="github" size="1.3rem" />
+    </a>
+    {!hasSidebar && (
+      <button class="toggle-nav" popovertarget="product-menu" aria-label={en ? 'Menu' : '主菜单'}>
+        <Menu size={22} />
+      </button>
+    )}
+  </div>
+  {!hasSidebar && (
+    <nav id="product-menu" popover="auto" aria-label={en ? 'Explore' : '页面导航'}>
+      {nav(en).map(({ path, label }) => (
+        <a href={root + path}>{label}</a>
+      ))}
+      <a href={repository}>GitHub ↗</a>
+    </nav>
+  )}
+</div>
+<script>
+  const language = document.querySelector<HTMLAnchorElement>('.language');
+  if (language && location.pathname.includes('/examples/')) {
+    const preserveExample = () => {
+      language.hash = location.hash;
+    };
+    preserveExample();
+    window.addEventListener('hashchange', preserveExample);
+  }
+</script>

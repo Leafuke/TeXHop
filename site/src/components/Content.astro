@@ -1,0 +1,21 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import { rootFor } from '../lib';
+const { entry } = Astro.locals.starlightRoute;
+---
+
+{entry.id === '404' ? (
+  <div class="missing" data-pagefind-ignore>
+    <p lang="en">This page could not be found.</p>
+    <a href={rootFor(false)}>返回首页</a> ·{' '}
+    <a href={rootFor(true)} lang="en">
+      Go to English home
+    </a>
+  </div>
+) : entry.data.template === 'splash' ? (
+  <slot />
+) : (
+  <MarkdownContent>
+    <slot />
+  </MarkdownContent>
+)}

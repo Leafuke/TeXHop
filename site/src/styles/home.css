@@ -1,0 +1,158 @@
+/* The worked example and the only download action share the first screen. */
+.mast, .tutorial {
+  display: grid;
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  gap: 9%;
+  align-items: center;
+}
+.mast {
+  padding-block: clamp(68px, 7vw, 110px);
+}
+.product .pitch h1 {
+  font-size: clamp(3.2rem, 5vw, 4.5rem);
+  font-weight: 640;
+  letter-spacing: 0;
+  line-height: 1.18;
+}
+.pitch:lang(en) h1 { letter-spacing: -.035em }
+.pitch > p:first-of-type {
+  text-wrap: balance;
+  font-size: clamp(1rem, 1.35vw, 1.2rem);
+  line-height: 1.85;
+  margin-top: 24px;
+  max-width: 24em;
+}
+.actions, .quick, .reading {
+  display: flex;
+  align-items: center;
+}
+.actions {
+  gap: 30px;
+  margin-top: 34px;
+  flex-wrap: wrap;
+}
+.pitch .actions .btn.primary {
+  height: 48px;
+  font-weight: 550;
+  padding-inline: 21px;
+  border-radius: 7px;
+  box-shadow: none;
+}
+.actions .quick {
+  font-size: .97rem;
+  gap: 7px;
+  color: var(--ink);
+  padding-block: 9px;
+}
+.pitch .requirements {
+  font-size: .88rem;
+  color: var(--muted);
+  margin-top: 15px;
+}
+.getting-started {
+  background: var(--soft);
+  border-block: 1px solid var(--line);
+  scroll-margin-top: -24px;
+}
+.tutorial, .faq {
+  padding-block: clamp(60px, 6.5vw, 96px);
+  font-size: 1rem;
+  line-height: 1.8;
+}
+.product :is(.tutorial, .faq) h2 {
+  font-size: clamp(1.55rem,2.2vw,2rem);
+  font-weight: 600;
+}
+.tutorial ol {
+  margin: 26px 0;
+  padding-left: 1.35em;
+}
+.tutorial li { padding-left: .38em }
+.tutorial li::marker { color: var(--muted); font-variant-numeric: tabular-nums }
+.tutorial li + li { margin-top: 12px }
+.try-it {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.try-it pre {
+  flex: 1 1 270px;
+  white-space: pre-wrap;
+  font: .88rem/1.75 var(--sl-font-mono);
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  min-width: 0;
+}
+.try-it button.copy-example {
+  padding: 4px 0;
+  border: none;
+}
+.try-it button.copy-example:hover {
+  text-decoration: underline;
+  background: transparent;
+}
+.reading {
+  margin-top: 18px;
+  gap: 24px;
+}
+.reading a, .faq a {
+  font-size: .93rem;
+  color: var(--teal-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 4px;
+}
+.faq {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 6%;
+}
+.faq h2 { margin-bottom: 16px }
+.faq details { border-bottom: 1px solid var(--line) }
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 19px 0;
+  font-size: 1.04rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+.faq summary::-webkit-details-marker { display: none }
+.faq summary:hover { color: var(--teal) }
+.faq details[open] svg { transform: rotate(180deg) }
+.faq details p { padding: 0 1.5em 22px 0 }
+.faq details:first-child summary { padding-top: 5px }
+@media (max-width: 1100px) {
+  .mast, .tutorial { gap: 6% }
+  .actions { gap: 22px }
+  .pitch .actions .btn.primary { padding-inline: 16px; font-size: .94rem }
+}
+@media (max-width: 799px) {
+  .mast, .tutorial, .faq {
+    grid-template-columns: minmax(0,1fr);
+    gap: 34px;
+    padding-block: 48px;
+    max-width: 544px;
+  }
+  .product .pitch h1 { font-size: 2.8rem }
+  .pitch > p:first-of-type { margin-top: 15px; max-width: none }
+  .actions { margin-top: 24px }
+  .pitch .requirements { font-size: .81rem; margin-top: 11px }
+  .faq > div:first-child { display:flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px }
+  .faq h2 { margin-bottom: 0 }
+  .faq summary { font-size: 1rem }
+}
+@media (max-width: 360px) {
+  .actions { gap: 14px }
+  .pitch .actions .btn.primary { padding-inline: 13px; font-size:.88rem }
+  .actions .quick { font-size: .88rem }
+  .quick svg { display: none }
+}

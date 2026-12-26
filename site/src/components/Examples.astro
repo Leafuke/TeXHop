@@ -1,0 +1,272 @@
+---
+import { ArrowRight } from '@lucide/astro';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+import Product from './Product.astro';
+import CopyButton from './CopyButton.astro';
+import { rootFor, sample } from '../lib';
+interface Props {
+  en: boolean;
+}
+const { en } = Astro.props;
+const root = rootFor(en);
+const t = (zh: string, english: string) => (en ? english : zh);
+const title = t('公式示例库', 'Equation examples');
+const description = t(
+  '选一个示例，在随式贴中启用「转换下一次复制」，再点击复制示例。等转换完成后，粘贴到办公软件的正文中。',
+  'Choose an example, select Convert next copy in TeXHop, then click Copy example. Wait for conversion before pasting into your document.',
+);
+const tex = String.raw;
+const examples = [
+  [
+    'passage',
+    t('正文与分式', 'Text and fractions'),
+    sample(en),
+    t('在 Word 中把分母的 d 改为 r。', 'In Word, change d to r in the denominator.'),
+  ],
+  [
+    'basic',
+    t('根式与上下标', 'Roots and powers'),
+    tex`\[ x_{1,2}=\frac{-b\pm\sqrt{b^2-4ac}}{2a} \]`,
+    t('点进根号，把指数 2 改为 3。', 'Edit the exponent inside the square root.'),
+  ],
+  [
+    'integral',
+    t('定积分', 'Definite integrals'),
+    tex`\[ \int_0^1 x^2\,dx=\frac{1}{3} \]`,
+    t('把积分下限从 0 换成 1，再撤销。', 'Change the lower limit to 1, then undo.'),
+  ],
+  [
+    'limit',
+    t('极限与求导', 'Limits and derivatives'),
+    tex`\[ f'(x)=\lim_{h\to 0}\frac{f(x+h)-f(x)}{h} \]`,
+    t('修改趋近符号下方的变量。', 'Edit the variable under the limit.'),
+  ],
+  [
+    'matrix',
+    t('矩阵与空位', 'Matrix with empty entries'),
+    tex`\[ A=\begin{pmatrix}1&&3\\&5&6\\7&8&\end{pmatrix} \]`,
+    t('在第一行第二列的空位填入 9。', 'Enter 9 in the empty second cell of the first row.'),
+  ],
+  [
+    'vector',
+    t('向量与内积', 'Vectors and dot products'),
+    tex`\[ \vec{a}\cdot\vec{b}=a_1 b_1+a_2 b_2 \]`,
+    t('点进向量箭头下方修改字母。', 'Edit a letter beneath a vector arrow.'),
+  ],
+  [
+    'aligned',
+    t('多行等号对齐', 'Aligned equations'),
+    tex`\[ \begin{aligned}I&=\int_0^1 x\,dx\\&=\frac{1}{2}\\&=0.5\end{aligned} \]`,
+    t(
+      '在 OneNote 加长首行等号左边的内容，查看各行是否仍然对齐。',
+      'In OneNote, extend the left side of the first row and check that the equals signs stay aligned.',
+    ),
+  ],
+  [
+    'cases',
+    t('分段函数', 'Piecewise functions'),
+    tex`\[ f(x)=\begin{cases}x^2&x>0\\0&x=0\\-x&x<0\end{cases} \]`,
+    t('修改第一段的指数，再检查条件列。', 'Edit the first exponent, then check the conditions.'),
+  ],
+  [
+    'nested',
+    t('嵌套分式', 'Nested fractions'),
+    tex`\[ y=\sqrt{\frac{1}{1+\frac{1}{x^2}}} \]`,
+    t('修改最内层分母中的指数。', 'Edit the exponent in the innermost denominator.'),
+  ],
+  [
+    'mixed',
+    t('列表与行内公式', 'Lists with inline math'),
+    t(
+      tex`**圆的性质**
+1. 半径为 \(r\)
+2. 周长为 \(C=2\pi r\)
+3. 面积为 \(S=\pi r^2\)`,
+      tex`**Properties of a circle**
+1. Radius \(r\)
+2. Circumference \(C=2\pi r\)
+3. Area \(S=\pi r^2\)`,
+    ),
+    t('检查编号能否保留，再编辑行内公式。', 'Check the numbering and edit an inline equation.'),
+  ],
+];
+function preview(source: string) {
+  const render = (s: string, displayMode: boolean) =>
+    katex.renderToString(s, { displayMode, throwOnError: true, trust: false });
+  // Only bundled examples are rendered. Keep Markdown and delimiters in the copied original.
+  return source
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\\\((.*?)\\\)|\\\[(.*?)\\\]/g, (_, inline, display) =>
+          render(display ?? inline, display !== undefined),
+        ),
+    )
+    .join('<br>');
+}
+---
+
+<Product {en} {title} {description}>
+  <div class="wrap library">
+    <div class="eyebrow">{t('动手试一试', 'TRY IT YOURSELF')}</div>
+    <h1 id="_top">{title}</h1>
+    <p>{description}</p>
+    <p>
+      {t(
+        '下方为网页预览。实际编辑效果取决于目标软件。使用 WPS 前请先开启对应的兼容选项。',
+        'These are web previews. Editing depends on your app. For WPS, enable the matching compatibility option before copying.',
+      )}
+    </p>
+    <a href={root + 'docs/compatibility/'} class="text-link">
+      {t('兼容性与粘贴设置', 'Compatibility and paste settings')}
+      <ArrowRight size={16} />
+    </a>
+    <div class="catalog">
+      <nav aria-label={title}>
+        {examples.map(([id, name]) => (
+          <a href={'#' + id}>{name}</a>
+        ))}
+      </nav>
+      <div class="items">
+        {examples.map(([id, name, source, task]) => (
+          <section data-example>
+            <div class="heading">
+              <h2 id={id}>
+                <a href={'#' + id}>{name}</a>
+              </h2>
+              <CopyButton {en} {source} />
+            </div>
+            <div class="math" data-pagefind-ignore set:html={preview(source)} />
+            <pre>{source}</pre>
+            <p>{task}</p>
+          </section>
+        ))}
+      </div>
+    </div>
+  </div>
+</Product>
+<style>
+  :global(.product):has(.library) {
+    overflow: visible;
+  }
+  .library {
+    max-width: 1060px;
+    padding-block: clamp(45px, 5vw, 75px);
+  }
+  .library h1 {
+    font-size: clamp(2.15rem, 4vw, 3.4rem);
+    margin-bottom: 18px;
+  }
+  .library p {
+    margin: 6px 0;
+    max-width: 850px;
+  }
+  .catalog {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 38px;
+    align-items: start;
+    margin-top: 38px;
+  }
+  .catalog nav {
+    display: grid;
+    position: sticky;
+    top: calc(var(--sl-nav-height) + 24px);
+    font-size: 0.94rem;
+    gap: 5px;
+  }
+  nav a {
+    padding: 7px 12px;
+    border-radius: 8px;
+  }
+  nav a:hover,
+  nav a[aria-current] {
+    background: var(--wash);
+    color: var(--teal-ink);
+  }
+  section {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: clamp(16px, 3vw, 28px);
+    margin-bottom: 24px;
+  }
+  .heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .library h2 {
+    font-size: 1.34rem;
+    scroll-margin-top: 32px;
+  }
+  .math {
+    overflow-x: auto;
+    margin: 18px auto;
+    padding: 8px 0;
+    color: var(--ink);
+    font-size: 1.1rem;
+  }
+  .math :global(.katex-display) {
+    font-size: 1.06em;
+    margin: 12px 0;
+  }
+  .math :global(.katex-display > .katex) {
+    min-width: max-content;
+  }
+  pre {
+    padding: 16px;
+    font-size: 0.95rem;
+    line-height: 1.7;
+    background: var(--soft);
+    color: var(--teal-ink);
+    border-radius: 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .library section p {
+    font-size: 0.91rem;
+    color: var(--muted);
+    margin: 16px 0 0;
+  }
+  @media (max-width: 800px) {
+    .catalog {
+      grid-template-columns: 100%;
+      gap: 24px;
+      margin-top: 20px;
+    }
+    .catalog nav {
+      display: flex;
+      position: static;
+      flex-wrap: wrap;
+      font-size: 0.85rem;
+    }
+    nav a {
+      background: var(--soft);
+    }
+    .math {
+      font-size: 0.94rem;
+    }
+    .library h2 {
+      font-size: 1.1rem;
+    }
+  }
+</style>
+<script>
+  const list = document.querySelectorAll<HTMLAnchorElement>('.catalog nav a');
+  function highlight() {
+    const current =
+      [...list]
+        .reverse()
+        .find((a) => document.getElementById(a.hash.slice(1))!.getBoundingClientRect().top < 165) ?? list[0];
+    for (const link of list) {
+      if (link === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  highlight();
+  window.addEventListener('scroll', highlight, { passive: true });
+</script>

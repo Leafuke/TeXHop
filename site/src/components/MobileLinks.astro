@@ -1,0 +1,13 @@
+---
+import { repository, nav, rootFor } from '../lib';
+const en = Astro.locals.starlightRoute.lang === 'en';
+---
+
+<div class="side-links">
+  {nav(en)
+    .filter(({ path }) => !path.startsWith('docs/') && path !== 'changelog/')
+    .map(({ path, label }) => (
+      <a href={rootFor(en) + path}>{label}</a>
+    ))}
+  <a href={repository}>GitHub ↗</a>
+</div>
