@@ -1,7 +1,7 @@
 TEXHOP_STRING(AppTitle, L"TeXHop · 随式贴", L"TeXHop")
 TEXHOP_STRING(Initial, L"手动模式 · 复制后点击图标转换", L"Manual · Copy, then convert from the tray")
 TEXHOP_STRING(Unreadable, L"设置无法读取 · 已回到手动模式，请在设置中检查应用范围", L"Settings could not be read. Manual mode is on. Check your source list.")
-TEXHOP_STRING(HotkeyLost, L"快捷键冲突 · 本次未绑定，请从托盘打开设置", L"Hotkeys are in use. Open Settings from the tray.")
+TEXHOP_STRING(HotkeyLost, L"有快捷键被占用，其他快捷键仍可用。请在设置中修改或重新应用。", L"Some shortcuts are in use. The others remain active. Edit or reapply them in Settings.")
 TEXHOP_STRING(AutoIntro, L"自动转换已就绪，直接复制含公式的文字即可。", L"Automatic conversion is ready. Copy text containing equations to begin.")
 TEXHOP_STRING(ManualIntro, L"当前为手动模式。点击托盘图标可开启自动转换。", L"Manual mode is on. Click the tray icon to enable automatic conversion.")
 TEXHOP_STRING(Paused, L"暂停", L"Paused")

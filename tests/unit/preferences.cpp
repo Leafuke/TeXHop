@@ -120,6 +120,23 @@ TEST(T42) {
     CHECK(!duplicate && held.empty());
 }
 
+TEST(T42_startup_conflicts) {
+    std::map<int,WORD> held;
+    bool conflict=true;
+    Hotkeys keys([&](int id,WORD key) {
+        if (conflict && (key==recommended[1] || key==recommended[skip_shortcut])) return false;
+        return held.emplace(id,key).second;
+    },[&](int id){ held.erase(id); });
+    CHECK(!keys.register_available(recommended));
+    auto available=recommended;
+    available[1]=available[skip_shortcut]=0;
+    CHECK(keys.active_keys()==available && held.size()==3);
+    const auto original=held;
+    CHECK(!keys.apply(recommended) && held==original && keys.active_keys()==available);
+    conflict=false;
+    CHECK(keys.apply(recommended) && keys.active_keys()==recommended && held.size()==shortcut_count);
+}
+
 TEST(T43) {
     const auto target = login_command(LR"(D:\学习 工具\TeXHop.exe)");
     CHECK(target == LR"("D:\学习 工具\TeXHop.exe" --quiet)");
@@ -355,6 +372,13 @@ TEST(T232) {
     CHECK(!save_config(path,bad) && load_config(path)==expected);
     bad.keys[skip_shortcut]=old.keys[0];
     CHECK(!save_config(path,bad) && load_config(path)==expected);
+    {
+        wil::unique_hfile lock(CreateFileW(side.c_str(),GENERIC_READ,0,nullptr,
+                                          OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+        CHECK(lock && load_config(path)==old);
+        CHECK(!save_config(path,old)); // Do not claim that the locked key was cleared.
+    }
+    CHECK(load_config(path)==expected);
     // Denying replacement of the main file must roll back the fifth chord.
     {
         wil::unique_hfile lock(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,

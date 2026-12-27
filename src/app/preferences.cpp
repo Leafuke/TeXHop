@@ -130,16 +130,23 @@ std::filesystem::path user_config() {
     return std::filesystem::path(folder.get()) / L"TeXHop" / L"settings.v1";
 }
 
-static WORD load_skip_key(const std::filesystem::path& config) noexcept try {
+// A missing or invalid value means "unassigned". An I/O failure does not
+// tell us whether a binding exists and must not be mistaken for a clear.
+static std::optional<WORD> load_skip_key(const std::filesystem::path& config) noexcept try {
     const auto path=config.parent_path()/skip_file;
     wil::unique_hfile file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
         nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
     char data[7]{};
     DWORD n{};
-    if (!file || !ReadFile(file.get(),data,sizeof(data),&n,nullptr) || n!=6 ||
-        std::string_view(data,4)!="THK1") return 0;
+    if (!file) {
+        const auto error=GetLastError();
+        if (error==ERROR_FILE_NOT_FOUND || error==ERROR_PATH_NOT_FOUND) return 0;
+        return {};
+    }
+    if (!ReadFile(file.get(),data,sizeof(data),&n,nullptr)) return {};
+    if (n!=6 || std::string_view(data,4)!="THK1") return 0;
     return MAKEWORD(data[4],data[5]);
-} catch (...) { return 0; }
+} catch (...) { return {}; }
 
 std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept try {
     if (path.empty()) return {};
@@ -158,7 +165,7 @@ std::optional<Preferences> load_config(const std::filesystem::path& path) noexce
         n != bytes.size()) return {};
     auto prefs=decode(bytes);
     if (prefs) {
-        prefs->keys[skip_shortcut]=load_skip_key(path);
+        prefs->keys[skip_shortcut]=load_skip_key(path).value_or(0);
         // An older version may have reused this chord for one of its four actions.
         if (!valid_keys(prefs->keys)) prefs->keys[skip_shortcut]=0;
     }
@@ -193,10 +200,12 @@ bool save_config(const std::filesystem::path& path, const Preferences& prefs) no
     if (path.empty()) return false;
     const auto data=encode(prefs);
     if (!data) return false;
-    const WORD before=load_skip_key(path), next=prefs.keys[skip_shortcut];
-    if (before!=next && !save_skip_key(path,next)) return false;
+    const auto before=load_skip_key(path);
+    if (!before) return false;
+    const auto next=prefs.keys[skip_shortcut];
+    if (*before!=next && !save_skip_key(path,next)) return false;
     if (replace_file(path,*data)) return true;
-    if (before!=next) save_skip_key(path,before);
+    if (*before!=next) save_skip_key(path,*before);
     return false;
 } catch (...) { return false; }
 
@@ -297,6 +306,25 @@ Hotkeys::Hotkeys(Acquire acquire, Release release)
     : acquire_(std::move(acquire)), release_(std::move(release)) {}
 Hotkeys::~Hotkeys() {
     for (auto b : active_) if (b.key) release_(b.id);
+}
+
+Keys Hotkeys::active_keys() const noexcept {
+    Keys result{};
+    for (std::size_t i=0;i<active_.size();++i) result[i]=active_[i].key;
+    return result;
+}
+
+// At startup an unavailable chord must not take other shortcuts offline.
+// User-initiated changes still commit the complete set or none of it.
+bool Hotkeys::register_available(const Keys& keys) {
+    if (!valid_keys(keys)) return false;
+    Keys available{};
+    for (std::size_t i=0;i<keys.size();++i) {
+        if (!keys[i]) continue;
+        available[i]=keys[i];
+        if (!apply(available)) available[i]=0;
+    }
+    return available==keys;
 }
 
 bool Hotkeys::apply(const Keys& keys) {

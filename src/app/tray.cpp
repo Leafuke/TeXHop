@@ -80,10 +80,13 @@ public:
         add_icon();
         startup_.shell_ms=elapsed_ms(before_icon,Clock::now());
         const bool ready = !automatic_ || start_auto();
-        if (!ready) prefs_.automatic=false;
+        if (!ready) {
+            prefs_.automatic=false;
+            mode_unsaved_=true;
+        }
         if (config_invalid_) {
             set_status(Msg::Unreadable, true, true);
-        } else if (!hotkeys_->apply(prefs_.keys)) {
+        } else if (!hotkeys_->register_available(prefs_.keys)) {
             set_status(Msg::HotkeyLost, true, true);
         } else if (has_icon_ && !quiet && ready) {
             if (should_introduce(config_,quiet)) {
@@ -273,6 +276,13 @@ private:
         set_status(Msg::AutoReady, false);
         return true;
     }
+    bool settings_current() const noexcept {
+        return !config_invalid_ && !mode_unsaved_ && hotkeys_->active_keys()==prefs_.keys;
+    }
+    void sync_settings(bool saved) {
+        mode_unsaved_=!saved;
+        if (settings_) settings_->sync_automatic(automatic_,settings_current());
+    }
     void toggle() {
         if (config_invalid_) {
             set_status(Msg::ReviewScope, true, true);
@@ -284,18 +294,19 @@ private:
         else set_status(Msg::NowManual, false);
         prefs_.automatic = automatic_;
         const bool saved=save_config(config_,prefs_);
-        if (settings_) settings_->sync_automatic(automatic_,saved);
+        sync_settings(saved);
         if (!saved) set_status(Msg::ModeNotSaved, true, true);
     }
     std::wstring apply_preferences(const Preferences& next, std::optional<bool> login) {
         auto policy = std::make_shared<SourcePolicy>(next.policy());
+        const auto previous=hotkeys_->active_keys();
         if (!hotkeys_->apply(next.keys))
             return tr(Msg::KeyConflict);
         const bool writer_changed=prefs_.wps!=next.wps, slides_changed=prefs_.wpp!=next.wpp;
         const bool writer_ok=!writer_changed || save_wps(config_,next.wps);
         const bool slides_ok=writer_ok && (!slides_changed || save_wpp(config_,next.wpp));
         if (!slides_ok || !save_config(config_, next)) {
-            const bool rolled_back = hotkeys_->apply(prefs_.keys);
+            const bool rolled_back = hotkeys_->apply(previous);
             const bool writer_restored=!writer_changed || !writer_ok || save_wps(config_,prefs_.wps);
             const bool slides_restored=!slides_changed || !slides_ok || save_wpp(config_,prefs_.wpp);
             if (!writer_restored || !slides_restored) return tr(Msg::WpsRollback);
@@ -304,6 +315,7 @@ private:
         }
         const bool changed = writer_changed || slides_changed || automatic_ != next.automatic || *sources_ != *policy;
         config_invalid_ = false;
+        mode_unsaved_=false;
         prefs_ = next;
         if (changed) {
             // Don't let an already queued copy survive a scope change.
@@ -315,7 +327,7 @@ private:
                 if (!start_auto()) {
                     prefs_.automatic = false;
                     const bool saved=save_config(config_,prefs_);
-                    if (settings_) settings_->sync_automatic(false,saved);
+                    sync_settings(saved);
                     return tr(Msg::ListenReset);
                 }
             } else set_status(Msg::ManualReady, false);
@@ -369,7 +381,7 @@ private:
         else if (automatic_) {
             if (!start_auto()) {
                 prefs_.automatic=false;
-                if (settings_) settings_->sync_automatic(false,false);
+                sync_settings(false);
             }
         }
         else set_status(Msg::ResumeManual, false);
@@ -627,9 +639,10 @@ private:
         AppendMenuW(m, MF_GRAYED, 0, tray_status());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         const UINT flag = paused_ ? MF_GRAYED : MF_STRING;
+        const auto active=hotkeys_->active_keys();
         const auto item=[&](UINT flags,Command cmd,Msg key,int shortcut) {
             std::wstring title=tr(key);
-            if (auto chord=prefs_.keys[shortcut]) title+=L"\t"+shortcut_name(chord);
+            if (auto chord=active[shortcut]) title+=L"\t"+shortcut_name(chord);
             AppendMenuW(m,flags,cmd,title.c_str());
         };
         item(flag | (automatic_?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
@@ -858,7 +871,7 @@ private:
     Toast toast_;
     Mode mode_{Mode::Manual};
     std::shared_ptr<const SourcePolicy> sources_{std::make_shared<SourcePolicy>()};
-    bool automatic_{}, working_{}, error_{}, config_invalid_{}, menu_open_{}, modern_{};
+    bool automatic_{}, working_{}, error_{}, config_invalid_{}, mode_unsaved_{}, menu_open_{}, modern_{};
     ui::WindowManager windows_;
     std::unique_ptr<SettingsDialog> settings_;
     Preferences prefs_;

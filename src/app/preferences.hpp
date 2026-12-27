@@ -60,6 +60,8 @@ public:
     ~Hotkeys();
     Hotkeys(const Hotkeys&) = delete;
     Hotkeys& operator=(const Hotkeys&) = delete;
+    bool register_available(const Keys& keys);
+    Keys active_keys() const noexcept;
     bool apply(const Keys& keys);
     int action(int id, LPARAM message) const noexcept;
     static UINT modifiers(WORD key) noexcept;
