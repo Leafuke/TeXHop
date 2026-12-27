@@ -275,6 +275,55 @@ function selected(text, html, selection=html) {
   return convert(text,{html,begin,end:begin+selection.length,maxInputBytes:1<<20});
 }
 
+test("T233. Markdown retries parse each original HTML selection only once", () => {
+  const parser = ctx.TeXHopHTML;
+  const inputs = [];
+  // Formula validation also parses small MathML and SVG fragments. Count
+  // only the source page, for both document and fragment entry points.
+  const track = method => (html, opts) => {
+    if (opts?.sourceCodeLocationInfo) inputs.push(method);
+    return parser[method](html,opts);
+  };
+  ctx.TeXHopHTML = {...parser, parse:track("parse"), parseFragment:track("parseFragment")};
+  try {
+    const clip = "$x$ <b>标题 🧲</b><img hidden> " + ctx.katex.renderToString("y^2");
+    const page = "<html><body>左 " + clip + " 右</body></html>";
+    const marked = "$x$ **标题 🧲** $y^2$";
+    const result = selected(marked,page,clip);
+    assert.deepEqual(inputs,["parse"]);
+    assert.equal(result.total,2);
+    assert.equal(result.preserved,1);
+    assert.equal(result.hasObjects,1);
+    assert.equal(result.html,selected("$x$ 标题 🧲 $y^2$",clip).html);
+    assert.equal(selected(marked,clip.replace("标题","不同")).code,"SourceMismatch");
+    assert.equal(selected(marked,page,clip).html,result.html);
+    assert.deepEqual(inputs,["parse","parseFragment","parseFragment","parse"]);
+  } finally {
+    ctx.TeXHopHTML = parser;
+  }
+});
+
+test("T234. Rechecking Markdown never skips a boundary, budget or occurrence", () => {
+  const html = "<strong>标题</strong> $x$ $y$";
+  const source = "**标题** $x$ $y$";
+  assert.equal(selected(source,html).total,2);
+  for (const conflict of ["**标题** $y$ $x$", "**标题** $x$", "**标题** $x$ $$y$$"])
+    assert.equal(selected(conflict,html).html,undefined);
+  assert.equal(convert(source,{html,begin:0,end:html.length,maxFormulas:1}).code,"LimitExceeded");
+  const a=ctx.katex.renderToString("x^2");
+  const bad=a.replace("<mn>2</mn>","<mn>3</mn>");
+  assert.notEqual(bad,a);
+  const mismatch=selected("**标题** $x^2$ $x^2$","<b>标题</b> "+a+" "+bad);
+  assert.equal(mismatch.code,"SourceMismatch");
+  assert.equal(mismatch.formulaNumber,2);
+  assert.equal(mismatch.conflict,"Exponent");
+  assert.equal(selected("**标题** $x^2$","<b>标题</b> "+a,"<b>标题</b> "+a.slice(0,-1)).code,
+               "UnsupportedRich");
+  // Hidden and out-of-selection descendants are still subject to depth limits.
+  const hidden="<div hidden>".repeat(97)+"</div>".repeat(97);
+  assert.equal(selected(source,hidden+html,html).code,"LimitExceeded");
+});
+
 test("T45–T48. Only the selected UTF-16 range is used, with its ancestor style", () => {
   const r=selected(read("tests/fixtures/lecture.txt"),read("tests/fixtures/lecture.html"));
   assert.equal(r.total,3);

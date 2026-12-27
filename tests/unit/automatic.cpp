@@ -1485,6 +1485,32 @@ TEST(T223) {
     CHECK(data && data->event.decision_attempted && data->files[2]->contains("\\u0022attachment\\u0022"));
     CHECK(p.port.body_reads==2 && p.port.empties==1);
 }
+TEST(T236) {
+    // Keep all three generated formats through a manual confirmation. Even
+    // with an unchanged sequence, different HTML must veto publication.
+    for (const bool changed:{false,true}) {
+        Pipeline p;
+        p.port.replace(L"讲义 $x$");
+        p.port.at(F::Html)=encode_cf_html("<p>讲义 $x$<img hidden></p>").value();
+        const auto original=p.port.contents;
+        CaptureSession session;
+        const auto pending=captured(p,session,true,Mode::Manual);
+        CHECK(pending.awaiting_confirmation && !p.port.empties && pending.plain_fallback);
+        if (changed) p.port.at(F::Html)=encode_cf_html("<p>讲义 $x$<img alt='new'></p>").value();
+        CHECK(p.worker.decide(pending.commit.job_id,true));
+        const auto result=p.wait(pending.commit.job_id);
+        CHECK(p.port.body_reads==4);
+        const auto data=session.original(Clock::now());
+        if (changed) {
+            CHECK(result.commit.error==Error::Stale && !p.port.empties && !data);
+            continue;
+        }
+        CHECK(result.commit.state==State::Published && result.commit.has_wps && result.commit.has_wpp);
+        CHECK(data && data->files[3]==decode_cf_html(p.port.at(F::Html))->fragment);
+        CHECK(data->files[4]==raw(p.port.at(F::Wps)) && data->files[5]==raw(p.port.at(F::Wpp)));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==original);
+    }
+}
 TEST(T224) {
     Pipeline p;
     CaptureSession s;

@@ -169,9 +169,9 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
 ClipboardError validate_text(std::wstring_view text) noexcept {
     if (text.size() > max_input) return TooLarge;
     if (text.contains(L'\0')) return InvalidText;
-    const auto utf8 = to_utf8(text);
-    if (!utf8) return InvalidText;
-    return utf8->size() > max_input ? TooLarge : None;
+    const auto bytes = utf8_length(text);
+    if (!bytes) return InvalidText;
+    return static_cast<std::size_t>(*bytes) > max_input ? TooLarge : None;
 }
 
 struct PreparedWrite {
@@ -183,12 +183,15 @@ ClipboardError prepare(ClipboardPort& port, const Snapshot& snapshot, std::strin
                        const std::optional<SessionId>& session, PreparedWrite& out, std::string_view wps={},
                        std::string_view wpp={}) {
     if (auto reason = validate_text(snapshot.original); reason != None) return reason;
-    auto encoded = encode_cf_html(html);
-    if (!encoded) return encoded.error() == CodecError::TooLarge ? TooLarge : InvalidHtml;
-    auto decoded = decode_cf_html(*encoded);
-    if (!decoded || decoded->fragment != html) return InvalidHtml;
+    // Drop the temporary CF_HTML packet before allocating the other formats.
+    {
+        const auto encoded = encode_cf_html(html);
+        if (!encoded) return encoded.error() == CodecError::TooLarge ? TooLarge : InvalidHtml;
+        const auto decoded = decode_cf_html(*encoded);
+        if (!decoded || decoded->fragment != html) return InvalidHtml;
+        out.html = port.prepare(Format::Html, *encoded);
+    }
     const auto text = std::as_bytes(std::span{snapshot.original.c_str(), snapshot.original.size() + 1});
-    out.html = port.prepare(Format::Html, *encoded);
     out.text = port.prepare(Format::Text, text);
     out.old_text = port.prepare(Format::Text, text);
     if (!out.html || !out.text || !out.old_text) return PrepareFailed;

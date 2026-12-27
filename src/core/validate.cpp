@@ -263,9 +263,12 @@ std::expected<void, ConvertCode> validate_fragment(const engine::Output& output,
     if (output.html.empty() || !(output.inline_count || output.display_count) ||
         output.html.size() > (8u << 20) || output.html.find('\0') != std::string::npos ||
         !valid_utf8(output.html)) return invalid;
-    std::string xml = "<texhop-root>";
+    constexpr std::string_view begin="<texhop-root>", end="</texhop-root>";
+    std::string xml;
+    xml.reserve(begin.size()+output.html.size()+end.size());
+    xml += begin;
     xml += output.html;
-    xml += "</texhop-root>";
+    xml += end;
     using Microsoft::WRL::ComPtr;
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(xml.data()),

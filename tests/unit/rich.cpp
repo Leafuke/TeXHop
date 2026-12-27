@@ -380,4 +380,53 @@ TEST(T94) {
     CHECK(!rich("2. 含 🧲 磁场 $B$，x³",page,body));
 }
 
+TEST(T233) {
+    constexpr auto clip="$a$ <b>讲义 🧲</b><img hidden> $b$";
+    const auto page="<p>前文 $z$</p><p>"s+clip+"</p><p>后文 $z$</p>";
+    constexpr auto marked="$a$ **讲义 🧲** $b$";
+    const auto retried=rich(marked,page,clip);
+    const auto direct=rich("$a$ 讲义 🧲 $b$",page,clip);
+    CHECK(retried && direct && retried->html()==direct->html());
+    CHECK(retried->report().has_objects && retried->report().path==InputPath::Rich);
+    CHECK(retried->converted()==2 && !retried->html().contains("前文") && !retried->html().contains("后文"));
+    const auto wrong=rich("$a$ **讲义 🧲** $c$",page,clip);
+    CHECK(!wrong && wrong.error().code==ConvertCode::SourceMismatch);
+    Limits limits;
+    limits.max_formulas=1;
+    const auto capped=rich(marked,page,clip,limits);
+    CHECK(!capped && capped.error().code==ConvertCode::LimitExceeded);
+}
+
+TEST(T234) {
+    CHECK(utf16_length("")==0 && utf16_length("中🧲\r\n\0x"sv)==7);
+    CHECK(!utf16_length("\xf0\x9f"sv) && !utf16_length("\xc0\x80"sv));
+    CHECK(utf8_length(L"")==0 && utf8_length(L"中🧲\r\n\0x"sv)==11);
+    CHECK(!utf8_length(std::wstring(1,wchar_t(0xd800))));
+    constexpr auto page="<p>前🧲<b>中文 $x$ 𝑩</b>后</p>"sv;
+    constexpr auto clip="中文 $x$ 𝑩"sv;
+    const DecodedHtml selected{page,page,page.substr(page.find(clip),clip.size())};
+    const auto valid=Converter{}.convert(clip,{}, {}, {},&selected);
+    CHECK(valid && valid->html().starts_with("<p><strong>中文 ") && valid->html().ends_with(" 𝑩</strong></p>"));
+    // Valid context, but either byte boundary may split a character.
+    for (auto part:{selected.selection.substr(1),selected.selection.substr(0,clip.size()-1)}) {
+        const DecodedHtml broken{page,page,part};
+        const auto result=Converter{}.convert(clip,{}, {}, {},&broken);
+        CHECK(!result && result.error().code==ConvertCode::InvalidInput);
+    }
+}
+
+TEST(T235) {
+    const auto source=resource(IDR_COMPLEX),page=resource(IDR_COMPLEX_KATEX);
+    const DecodedHtml html{page,page,page};
+    std::stop_source stop;
+    int calls{};
+    const auto interrupted=Converter{}.convert(source,{},stop.get_token(),[&]{
+        ++calls;
+        stop.request_stop();
+    },&html);
+    CHECK(calls==1 && !interrupted && interrupted.error().code==ConvertCode::Cancelled);
+    const auto next=rich("**新** $z$","<b>新</b> $z$");
+    CHECK(next && next->converted()==1 && !next->report().preserved && !next->report().has_objects);
+}
+
 } // namespace

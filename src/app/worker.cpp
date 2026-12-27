@@ -387,13 +387,28 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
     if (confirm) {
         report.commit.error=ClipboardError::NeedsConfirmation;
         if (request.mode==Mode::Manual && !request.stop.stop_requested() && report.formulas) {
-            pending_.emplace(Pending{request,std::move(*snapshot),std::string(fragment->html()),
-                                     std::string(fragment->wps()),std::string(fragment->wpp()),{},Clock::now()});
+            pending_.emplace(Pending{request,std::move(*snapshot),std::move(*fragment),{},Clock::now()});
         }
         return report;
     }
-    publish(clipboard,request,*snapshot,fragment->html(),fragment->wps(),fragment->wpp(),report,false);
+    publish(clipboard,request,*snapshot,*fragment,report,false);
     return report;
+}
+
+// Recheck privacy and the exact captured version, then release the fresh
+// snapshot before allocating the independent publish and recovery blocks.
+ClipboardError Worker::recheck(Clipboard& clipboard,reader::Client* client,Pending& pending) {
+    const auto& original=pending.snapshot;
+    auto check=pending.request;
+    check.request_seq=original.snapshot_seq;
+    const auto fresh=read(clipboard,client,check,pending.report);
+    if (!fresh) return fresh.error();
+    if (fresh->snapshot_seq!=original.snapshot_seq || fresh->owner!=original.owner ||
+        fresh->format_mask!=original.format_mask || fresh->risk!=original.risk ||
+        fresh->original!=original.original || fresh->html_backup!=original.html_backup ||
+        fresh->history_requested!=original.history_requested ||
+        fresh->cloud_requested!=original.cloud_requested) return ClipboardError::Stale;
+    return ClipboardError::None;
 }
 
 // Pending approval is an idle state. There is no open clipboard, IPC wait,
@@ -417,20 +432,10 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
     else if (action!=1) report.commit.error=ClipboardError::Declined;
     else {
         p.request.deadline=std::min(p.request.deadline.value_or(Clock::time_point::max()),now+4s);
-        // Re-run privacy and format checks in the reader. Consent refers to
-        // the captured version, not the original delayed-render request.
-        auto check=p.request;
-        check.request_seq=p.snapshot.snapshot_seq;
         report.failure=FailureStage::Recheck;
-        auto fresh=read(clipboard,client,check,report);
-        if (!fresh) report.commit.error=fresh.error();
-        else if (fresh->snapshot_seq!=p.snapshot.snapshot_seq || fresh->owner!=p.snapshot.owner ||
-                 fresh->format_mask!=p.snapshot.format_mask || fresh->risk!=p.snapshot.risk ||
-                 fresh->original!=p.snapshot.original || fresh->html_backup!=p.snapshot.html_backup ||
-                 fresh->history_requested!=p.snapshot.history_requested ||
-                 fresh->cloud_requested!=p.snapshot.cloud_requested)
-            report.commit.error=ClipboardError::Stale;
-        else publish(clipboard,p.request,p.snapshot,p.html,p.wps,p.wpp,report,true);
+        report.commit.error=recheck(clipboard,client,p);
+        if (report.commit.error==ClipboardError::None)
+            publish(clipboard,p.request,p.snapshot,p.fragment,report,true);
     }
     report.elapsed=Clock::now()-report.started;
     if (report.commit.written_seq) report.sequence=report.commit.written_seq;
@@ -442,7 +447,7 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
 }
 
 void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
-                     std::string_view html,std::string_view wps,std::string_view wpp,Report& report,bool confirmed) {
+                     const RenderedFragment& fragment,Report& report,bool confirmed) {
     phase_=Phase::Publishing;
     const auto converted=Clock::now();
     const auto enter=[&]{return scheduler_.begin_commit(request.job_id,Clock::now());};
@@ -453,7 +458,8 @@ void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snaps
         wait_for_work(wake_.get(),delays[report.publish_retries++]);
         return true;
     };
-    report.commit = clipboard.commit(request,snapshot,html,enter,retry,confirmed,wps,wpp);
+    report.commit = clipboard.commit(request,snapshot,fragment.html(),enter,retry,confirmed,
+                                     fragment.wps(),fragment.wpp());
     report.failure=report.commit.error!=ClipboardError::None || report.commit.state!=CommitState::Published ?
                    FailureStage::Publish : FailureStage::Unset;
     report.publish_time = Clock::now() - converted;

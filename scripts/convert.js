@@ -77,7 +77,7 @@
     const dual = token.native && token.evidence?.dual;
     let blocked = false;
     let strictIssue = false;
-    let raw;
+    let raw, visual;
     try {
       raw = globalThis.katex.renderToString(tex, {
         output: dual ? "htmlAndMathml" : "mathml", displayMode: location.display, throwOnError: true,
@@ -105,7 +105,7 @@
       const at = raw.indexOf(after);
       const close = location.display ? "</span></span>" : "</span>";
       if (at < 0 || !raw.endsWith(close)) doc.fail("InvalidStructure",location);
-      token.expectedVisual = raw.slice(at + after.length, -close.length);
+      visual = raw.slice(at + after.length, -close.length);
       raw = raw.slice(0,at + after.length);
     }
     if (typeof raw !== "string" || !raw.startsWith(before) || !raw.endsWith(after)) {
@@ -113,7 +113,8 @@
     }
     const tree = raw.slice(before.length, -after.length);
     if (!validTree(tree)) doc.fail("InvalidStructure", location);
-    return root + tree + "</math>";
+    // Keep a rendered visual copy only for the duration of its comparison.
+    return { markup:root + tree + "</math>", visual };
   }
 
   const blocks = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ol", "ul", "li",
@@ -156,7 +157,7 @@
       if (token.native) ++this.preserved;
       if (markup === undefined) {
         try {
-          markup = renderFormula(this.doc, token, entry.location);
+          markup = renderFormula(this.doc, token, entry.location).markup;
         } catch (e) {
           // Recover ONLY a local, ordinary TeX error. Never mask a security,
           // budget, incomplete delimiter or output-integrity failure.

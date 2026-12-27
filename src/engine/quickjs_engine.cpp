@@ -222,12 +222,12 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
                            reinterpret_cast<std::uintptr_t>(html.data());
         if (first > html.size() || rich->selection.size() > html.size() - first)
             throw JsFailure{ConvertCode::InvalidInput};
-        const auto before = to_utf16(html.substr(0, first));
-        const auto selected = to_utf16(rich->selection);
+        const auto before = utf16_length(html.substr(0, first));
+        const auto selected = utf16_length(rich->selection);
         if (!before || !selected) throw JsFailure{ConvertCode::InvalidInput};
         options.set("html", JS_NewStringLen(ctx, html.data(), html.size()));
-        options.set("begin", JS_NewUint32(ctx, static_cast<uint32_t>(before->size())));
-        options.set("end", JS_NewUint32(ctx, static_cast<uint32_t>(before->size() + selected->size())));
+        options.set("begin", JS_NewInt32(ctx, *before));
+        options.set("end", JS_NewInt32(ctx, *before + *selected));
     }
     options.set("maxInputBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_input_bytes)));
     options.set("enableSingleDollar", JS_NewBool(ctx, limits.enable_single_dollar));
@@ -270,6 +270,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
         const auto count = sources.property("length").number();
         if (!count || *count != *inlines + *displays || *count > limits.max_formulas)
             throw JsFailure{ConvertCode::InvalidStructure};
+        output.sources.reserve(*count);
         auto remaining = limits.max_input_bytes;
         for (std::size_t i = 0; i < *count; ++i) {
             const Value item(ctx, JS_GetPropertyUint32(ctx, sources.get(), static_cast<uint32_t>(i)));

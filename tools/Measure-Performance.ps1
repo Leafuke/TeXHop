@@ -40,7 +40,8 @@ function Invoke-TexHopBenchmark([string]$Label,[string]$Option,[int]$Round) {
         if ($reader) { $case = "$Option-reader" }
         $rows.Add([pscustomobject]@{version=$Label;round=$Round;sample=$case;first=$values.first;
             median=$values.median;p95=$values.p95;preparation=$values.warmup_ms;
-            private=$values.PrivateBytes;working=$values.WorkingSet;handles=$values.Handles;cpu=$values.CPU_ms})
+            private=$values.PrivateBytes;working=$values.WorkingSet;peak=$values.PeakWS;
+            handles=$values.Handles;cpu=$values.CPU_ms})
     }
 }
 foreach ($round in 1..$Starts) {

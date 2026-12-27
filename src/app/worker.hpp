@@ -90,16 +90,17 @@ private:
     struct Pending {
         Request request;
         Snapshot snapshot;
-        std::string html, wps, wpp;
+        RenderedFragment fragment;
         Report report;
         Clock::time_point since;
     };
     std::optional<Pending> pending_;
     void resume(Clipboard& clipboard,reader::Client* client);
+    ClipboardError recheck(Clipboard& clipboard,reader::Client* client,Pending& pending);
     std::expected<Snapshot,ClipboardError> read(Clipboard& clipboard,reader::Client* client,
                                                 const Request& request,Report& report);
     void publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
-                 std::string_view html,std::string_view wps,std::string_view wpp,Report& report,bool confirmed);
+                 const RenderedFragment& fragment,Report& report,bool confirmed);
     std::atomic<std::uint64_t> decision_{},current_id_{};
     std::atomic<Phase> phase_{};
     std::atomic<DWORD> reader_pid_{};

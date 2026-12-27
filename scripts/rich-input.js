@@ -10,13 +10,25 @@
   const htmlNS = "http://www.w3.org/1999/xhtml";
   const mathNS = "http://www.w3.org/1998/Math/MathML";
   const set = s => new Set(s.split(" "));
-  const attr = (node, name) => node.attrs?.find(a => a.name === name && !a.namespace)?.value;
+  function attr(node, name) {
+    const attrs = node.attrs;
+    if (!attrs) return;
+    for (let i = 0; i < attrs.length; ++i) {
+      const a = attrs[i];
+      if (a.name === name && !a.namespace) return a.value;
+    }
+  }
   const has = (node, name) => attr(node, name) !== undefined;
-  const classes = (node, name) => (attr(node, "class") || "").split(/\s+/).includes(name);
+  const classes = (node, name) => {
+    const value = attr(node, "class");
+    return value === name || (value?.includes(name) && value.split(/\s+/).includes(name));
+  };
   // An arbitrary data-tex field on a code editor or preview is not evidence
   // that the surrounding text is an equation. Require an explicit math role.
   const markedSource = n => has(n,"data-math-source") ||
     (attr(n,"role")==="math" && (has(n,"data-latex") || has(n,"data-tex")));
+  const mathElement = n => n.tagName === "math" || markedSource(n) ||
+    classes(n,"katex") || classes(n,"katex-display");
   const children = node => (node.childNodes || []).filter(c => c.tagName ||
       (c.nodeName === "#text" && c.value.trim()));
   const folded = s => s.replace(/[\s\u200b\ufeff]+/g, "");
@@ -304,7 +316,9 @@
   globalThis.verifyRichFormula = function(t, markup, location, render) {
     if (!t.evidence) return;
     const number = location.number;
-    const shape = markupShape(markup);
+    // Correspondence already examined this token's exact native MathML.
+    // Every occurrence still checks its own annotation and visual copy.
+    const shape = t.evidence.nativeShape ?? markupShape(markup);
     if (t.native) {
       // A native tree is authoritative only when it agrees with its TeX.
       if (t.evidence.source) {
@@ -314,10 +328,10 @@
           if (!(e instanceof Rejection) || e.reason.code !== "ParseFailed") throw e;
           throw new Rejection("UnsupportedRich",undefined,number);
         }
-        compareShape(shape,markupShape(expected),number);
+        if (expected.markup !== markup) compareShape(shape,markupShape(expected.markup),number);
         if (t.evidence.dual && (t.evidence.drawings || shape.includes("\x03") ||
-            t.expectedVisual.includes("<svg"))) {
-          const generated = visualData(TeXHopHTML.parseFragment(t.expectedVisual).childNodes[0]);
+            expected.visual.includes("<svg"))) {
+          const generated = visualData(TeXHopHTML.parseFragment(expected.visual).childNodes[0]);
           // A sanitizer may remove *all* SVG while leaving the original
           // spans. Require independent delimited Unicode, matching annotation,
           // MathML, and the exact remaining renderer structure in this case.
@@ -387,9 +401,10 @@
     // Some sources wrap the complete KaTeX output in their own source
     // attribute. Verify the siblings, not the class of the outer wrapper.
     const pair=visualNode?.parentNode;
+    const siblings=pair && children(pair);
     const paired=!!(pair && treeNode && classes(pair,"katex") &&
         classes(treeNode.parentNode,"katex-mathml") && treeNode.parentNode.parentNode===pair &&
-        children(pair).length===2 && children(pair)[0]===treeNode.parentNode &&
+        siblings.length===2 && siblings[0]===treeNode.parentNode &&
         children(treeNode.parentNode).length===1);
     if (drawings && (!paired || !annotation || !source)) fail();
     if (paired) {
@@ -481,9 +496,10 @@
       if (t.native) {
         this.canReflow = false;
         if (bytes(t.native)>30000) limit();
+        t.evidence.nativeShape = markupShape(t.native);
       }
       if (t.native || t.evidence?.scripted) {
-        const projection=unicodeProjection(t.native ? markupShape(t.native) : t.evidence.visible);
+        const projection=unicodeProjection(t.evidence.nativeShape ?? t.evidence.visible);
         if (projection) variants.push(projection.replaceAll("-","−"),projection);
       }
       if (t.visible && !unpack(t.visible).wrapped) variants.push(t.visible);
@@ -526,16 +542,52 @@
     }
   }
 
-  function readRich(md, doc, text, options) {
+  // Only the Unicode comparison can change on a Markdown retry. Parse and
+  // check the original HTML and its selection boundaries once per conversion.
+  function parseSelection(doc, options) {
     const { html, begin, end } = options;
     if (!Number.isInteger(begin) || !Number.isInteger(end) || begin < 0 || begin >= end ||
-        end > html.length || !noControl(text) || !noControl(html)) fail();
+        end > html.length || !noControl(html)) fail();
     const parser = globalThis.TeXHopHTML;
     const config = { sourceCodeLocationInfo: true, scriptingEnabled: false, onParseError(e) {
       if (e.code !== "missing-doctype" && e.startOffset < end && e.endOffset >= begin) fail();
     }};
     const root = /<(?:html|body|!doctype)(?:\s|>)/i.test(html) ?
       parser.parse(html, config) : parser.parseFragment(html, config);
+    const cutsTag = tag => tag && ((tag.startOffset < begin && begin < tag.endOffset) ||
+                                  (tag.startOffset < end && end < tag.endOffset));
+    // Bound depth even for hidden and unselected subtrees. Visit in reverse
+    // sibling order as before, without allocating a stack entry per sibling.
+    let nodes = 0;
+    function check(n, depth) {
+      if (++nodes > 50000 || depth > 96) limit();
+      const loc = n.sourceCodeLocation;
+      if (loc && loc.startOffset < end && loc.endOffset > begin) {
+        const partial = loc.startOffset < begin || loc.endOffset > end;
+        if (n.tagName?.includes(":") && n.tagName !== "o:p") fail();
+        // Report images even when hidden or represented by their alt text.
+        if (n.tagName === "img" || n.tagName === "object" || n.tagName === "embed" ||
+            /url\s*\(/i.test(attr(n,"style") || "")) doc.hasObjects = true;
+        if (partial && mathElement(n)) fail();
+        if (n.nodeName === "#comment" && (partial || /^\s*\[if/i.test(n.data))) fail();
+      }
+      if (loc && (cutsTag(loc.startTag) || cutsTag(loc.endTag))) fail();
+      const children = n.childNodes;
+      if (children) for (let i=children.length-1; i>=0; --i) check(children[i],depth+1);
+    }
+    check(root,0);
+    return root;
+  }
+
+  function sameFormulas(expected, actual) {
+    return expected.length === actual.length && expected.every(({token,location},i) =>
+      normalize(token.content) === normalize(actual[i].token.content) &&
+      location.display === actual[i].location.display);
+  }
+
+  function matchSelection(root, md, doc, text, options) {
+    if (!noControl(text)) fail();
+    const { html, begin, end } = options;
     const seen = new Correspondence(text);
     const events = [];
     let debt = 0, last = -1, fallback = false, code = false;
@@ -545,33 +597,6 @@
       debt += bytes(s);
       if (debt > inputBudget) limit();
     };
-    // Walk once to bound depth even for skipped/hidden subtrees. A browser
-    // repair must not move selected text or a formula across another node.
-    const todo = [[root,0]];
-    let nodes = 0;
-    while (todo.length) {
-      const [n, depth] = todo.pop();
-      if (++nodes > 50000 || depth > 96) limit();
-      for (const c of n.childNodes || []) todo.push([c,depth+1]);
-      const loc = n.sourceCodeLocation;
-      if (!loc) continue;
-      // Metafile previews alone say nothing about the selection. Report
-      // images even when hidden or fully represented by their alt text.
-      if (loc.startOffset < end && loc.endOffset > begin) {
-        if (n.tagName?.includes(":") && n.tagName !== "o:p") fail();
-        if (n.tagName === "img" || n.tagName === "object" || n.tagName === "embed" ||
-            /url\s*\(/i.test(attr(n,"style") || "")) doc.hasObjects = true;
-      }
-      if ((n.tagName === "math" || markedSource(n) || classes(n,"katex") ||
-           classes(n,"katex-display")) && loc.startOffset < end && loc.endOffset > begin &&
-          (loc.startOffset < begin || loc.endOffset > end)) fail();
-      for (const tag of [loc.startTag, loc.endTag]) {
-        if (tag && ((tag.startOffset < begin && begin < tag.endOffset) ||
-                    (tag.startOffset < end && end < tag.endOffset))) fail();
-      }
-      if (n.nodeName === "#comment" && loc.startOffset < end && loc.endOffset > begin &&
-          (/^\s*\[if/i.test(n.data) || loc.startOffset < begin || loc.endOffset > end)) fail();
-    }
     function getText(n) {
       if (n.nodeName === "#text") return n.value;
       if (classes(n,"katex-html") && attr(n,"aria-hidden")==="true") return visualData(n).text;
@@ -591,8 +616,9 @@
       if (a === loc.startOffset && b === loc.endOffset) return node.value;
       const raw = html.slice(loc.startOffset,loc.endOffset);
       const parts = [html.slice(loc.startOffset,a),html.slice(a,b),html.slice(b,loc.endOffset)];
-      const decoded = parts.map(part => parser.decodeHTML(part.replace(/\r\n?/g,"\n")));
-      if (decoded.join("") !== node.value || parser.decodeHTML(raw.replace(/\r\n?/g,"\n")) !== node.value)
+      const decode = part => TeXHopHTML.decodeHTML(part.replace(/\r\n?/g,"\n"));
+      const decoded = parts.map(decode);
+      if (decoded.join("") !== node.value || decode(raw) !== node.value)
         fail();
       return decoded[1];
     }
@@ -725,8 +751,7 @@
         return;
       }
       if (blocked.has(tag) || tag.includes(":")) fail();
-      if (!s.code && (tag === "math" || markedSource(n) ||
-          classes(n,"katex") || classes(n,"katex-display"))) {
+      if (!s.code && mathElement(n)) {
         flush();
         if (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end || loc.startOffset < last)
           fail();
@@ -833,9 +858,7 @@
       const expected = doc.formulas;
       doc.formulas = [];
       const tokens = md.parse(text,doc);
-      if (expected.length !== doc.formulas.length || expected.some(({token,location},i) =>
-          normalize(token.content) !== normalize(doc.formulas[i].token.content) ||
-          location.display !== doc.formulas[i].location.display)) mismatch();
+      if (!sameFormulas(expected,doc.formulas)) mismatch();
       doc.route = 2;
       return tokens;
     }
@@ -906,8 +929,9 @@
   // second comparison against the visible text of a restricted Markdown
   // document, never an unconstrained search or removal of literal '*'.
   globalThis.readRich = (md, doc, text, options) => {
+    const root = parseSelection(doc,options);
     try {
-      return readRich(md,doc,text,options);
+      return matchSelection(root,md,doc,text,options);
     } catch (error) {
       if (!(error instanceof Rejection) || error.reason.code !== "SourceMismatch" ||
           !/(?:\*\*|__|^#{1,6} )/m.test(text)) throw error;
@@ -929,11 +953,8 @@
       }
       if (!reference.formulas.length || folded(projected) === folded(text)) throw error;
       doc.formulas = []; doc.dual = false;
-      const result = readRich(md,doc,projected,options);
-      if (doc.route !== 1 || doc.formulas.length !== reference.formulas.length ||
-          reference.formulas.some(({token,location}, i) =>
-            normalize(token.content) !== normalize(doc.formulas[i].token.content) ||
-            location.display !== doc.formulas[i].location.display)) throw error;
+      const result = matchSelection(root,md,doc,projected,options);
+      if (doc.route !== 1 || !sameFormulas(reference.formulas,doc.formulas)) throw error;
       return result;
     }
   };
