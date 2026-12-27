@@ -1,29 +1,37 @@
 ---
 import { Maximize2, X } from '@lucide/astro';
-import { base } from '../lib';
+import { base, release } from '../lib';
+import { hasSkipNextCopy, screenshots } from '../../scripts/content.mjs';
 interface Props {
   en: boolean;
 }
 const { en } = Astro.props;
 const t = (zh: string, english: string) => (en ? english : zh);
-const suffix = en ? '-en' : '';
-const shots = [
+const captions = [
   [
-    'guide' + suffix,
     t('快速上手', 'Quick start'),
     t('在托盘的 π 菜单中打开「快速上手」。', 'Open Quick start from the π menu in the system tray.'),
   ],
   [
-    en ? 'word.en' : 'word',
     t('Word 效果', 'Word result'),
     t('正文和公式在 Word 中的粘贴效果。', 'The paragraph and equation pasted into Word.'),
   ],
   [
-    'center' + suffix,
     t('诊断中心', 'Diagnostics'),
-    t('在诊断中心查看每次转换的结果。', 'Review the result of each conversion in Diagnostics.'),
+    hasSkipNextCopy(release.tag)
+      ? t('选中记录查看原因和建议，展开详情查看各阶段用时。', 'Select a record for advice. Show details for a time breakdown.')
+      : t('选中一条记录，查看结果和各阶段用时。', 'Select a record to review the result and timing.'),
+  ],
+  [
+    t('提示设置', 'Notifications'),
+    t('在「外观与提示」中设置主题和自动转换提示。', 'Choose a theme and notification style under Appearance and notifications.'),
+  ],
+  [
+    t('转换确认', 'Confirmation'),
+    t('遇到特殊格式时，先查看哪些内容可能丢失。按 Esc 取消。', 'Review which formats could be lost. Press Esc to cancel.'),
   ],
 ];
+const shots = screenshots(release.tag, en).map((file, i) => [file, ...captions[i]]);
 ---
 
 <div class="gallery">
@@ -103,7 +111,7 @@ const shots = [
   .gallery { min-width: 0 }
   [role='tablist'] {
     display: flex;
-    gap: clamp(12px, 2vw, 28px);
+    gap: 4px clamp(12px, 1.4vw, 20px);
     justify-content: center;
     flex-wrap: wrap;
     margin-bottom: 20px;

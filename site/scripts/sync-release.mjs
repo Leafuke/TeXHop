@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { collectPages, releaseInfo } from './content.mjs';
+import { collectPages, releaseInfo, screenshots } from './content.mjs';
 
 const cache = '.release/latest.json';
 const git = (...args) => execFileSync('git', ['-C', '..', ...args]);
@@ -36,14 +36,9 @@ if (
 const blob = (path) => git('show', release.commit + ':' + path);
 const read = (path) => blob(path).toString('utf8').replaceAll('\r\n', '\n');
 const pages = new Map(['zh', 'en'].flatMap((lang) => [...collectPages({ read, tag: release.tag, lang })]));
-const images = [
-  'word.png',
-  'word.en.png',
-  'guide.png',
-  'guide-en.png',
-  'center.png',
-  'center-en.png',
-].map((name) => [name, blob('docs/images/' + name)]);
+const images = [false, true]
+  .flatMap((en) => screenshots(release.tag, en))
+  .map((name) => [name + '.png', blob('docs/images/' + name + '.png')]);
 const docs = 'src/content/docs';
 for (const [file, text] of pages) save(join(docs, file), text);
 for (const [name, bytes] of images) save('public/screens/' + name, bytes);

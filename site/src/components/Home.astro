@@ -5,6 +5,7 @@ import Demo from './Demo.astro';
 import CopyButton from './CopyButton.astro';
 import Gallery from './Gallery.astro';
 import { rootFor, release, sample, repository } from '../lib';
+import { hasSkipNextCopy } from '../../scripts/content.mjs';
 import '../styles/home.css';
 
 interface Props {
@@ -43,6 +44,18 @@ const questions = [
       '首次启动默认手动转换。可以从 π 菜单选择「转换当前剪贴板」，等转换完成后重新粘贴。请粘贴到正文，避免选择「只保留文本」。',
       'TeXHop starts in manual mode. Choose Convert current clipboard from the π menu, wait for conversion and paste into the document body. Avoid Keep Text Only.',
     ),
+  ],
+  [
+    t('自动转换时，怎样临时保留原格式？', 'How can I keep the original formatting for one copy?'),
+    hasSkipNextCopy(release.tag)
+      ? t(
+          '复制前，在 π 菜单选择「跳过下一次复制」。图标变蓝后，30 秒内复制一次，下一次恢复自动转换。可在「设置 → 快捷键」绑定组合键。',
+          'Before copying, choose Skip next copy in the π menu. Copy once within 30 seconds while the icon is blue. Automatic conversion resumes on the following copy. Set a shortcut under Settings → Hotkeys.',
+        )
+      : t(
+          '复制前，在 π 菜单选择「暂停转换」。粘贴后选择「恢复转换」，之后的新复制会继续自动转换。',
+          'Choose Pause conversion in the π menu before copying. After pasting, choose Resume conversion for future copies.',
+        ),
   ],
   [
     t('怎样恢复原来复制的内容？', 'Can I restore the original copy?'),

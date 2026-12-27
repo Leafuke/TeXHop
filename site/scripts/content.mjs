@@ -1,6 +1,20 @@
 export const repository = 'https://github.com/Leafuke/TeXHop';
 export const base = '/TeXHop/';
 
+// Downloads and instructions must describe the same stable tag, even while
+// the main branch already has screenshots of the next Windows build.
+export function hasSkipNextCopy(tag) {
+  const [major, minor] = tag.slice(1).split('.').map(Number);
+  return major > 0 || (major === 0 && minor >= 12);
+}
+
+export function screenshots(tag, en) {
+  const suffix = en ? '-en' : '';
+  const files = ['guide' + suffix, en ? 'word.en' : 'word', 'center' + suffix, 'appearance' + suffix + '-dark'];
+  if (hasSkipNextCopy(tag)) files.push('confirm' + suffix);
+  return files;
+}
+
 // Stable, language-independent routes. One English chapter covers two Chinese chapters.
 const topics = [
   [

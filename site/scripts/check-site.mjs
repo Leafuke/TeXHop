@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { load } from 'cheerio';
-import { base } from './content.mjs';
+import { base, screenshots } from './content.mjs';
 
 const site = 'https://leafuke.github.io';
 const release = JSON.parse(readFileSync('src/generated/release.json', 'utf8'));
@@ -39,6 +39,13 @@ for (const path of readdirSync('dist', { recursive: true })) {
   assert.equal($('link[rel="canonical"]').attr('href'), url.href, path);
   assert.ok($('meta[name="description"]').attr('content'), 'Missing description: ' + path);
   assert.ok(sitemap.includes('<loc>' + url.href + '</loc>'), 'Not in sitemap: ' + path);
+  if (local === '' || local === 'en/') {
+    const expected = screenshots(release.tag, en).map((name) => base + 'screens/' + name + '.png');
+    const gallery = $('.gallery');
+    assert.deepEqual(gallery.find('[role=tabpanel] img').map((_, el) => $(el).attr('src')).get(), expected);
+    assert.equal(gallery.find('[role=tab][aria-selected=true]').length, 1);
+    assert.equal(gallery.find('[role=tabpanel]:not([hidden])').length, 1);
+  }
   if (/^(en\/)?download\/$/.test(local)) {
     for (const file of [release.exe, release.zip, release.checksums]) {
       assert.equal($('a[href="' + file.url + '"]').length, 1, 'Wrong asset: ' + file.name);
