@@ -10,6 +10,7 @@
 
 <h3 align="center">
   <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">下载应用</a> ·
+  <a href="https://leafuke.github.io/TeXHop/">项目网站</a> ·
   <a href="docs/user/README.md">使用指南</a> ·
   <a href="docs/user/CHANGELOG.md">更新记录</a> ·
   <a href="README.en.md">English</a>
@@ -69,18 +70,17 @@
 | 偶尔摘录一道题 | **转换下一次复制**，只处理接下来的第一次复制 |
 | 已经复制了一段推导 | **转换当前剪贴板**，无需回到网页重新复制 |
 | 连续整理整章笔记 | **自动转换**，还可以在设置中限定来源应用 |
+| 自动模式下偶尔需要原格式 | 选择 **跳过下一次复制** |
 | 核对哪一条公式保留了源码 | **最近一次转换**，查看公式数量和首个问题的详情 |
 
-<details open>
-<summary><strong>看看快速上手和深色模式</strong></summary>
+## 托盘与窗口
 
-| 快速上手 | 外观与提示 |
+随式贴常驻 Windows 通知区域。右击 **π** 打开菜单。
+
+| 设置 → 外观与提示 | 诊断中心 |
 | --- | --- |
-| ![快速上手窗口](docs/images/guide.png) | ![深色模式下的外观与提示设置](docs/images/appearance-dark.png) |
+| ![深色外观和自动转换提示选项](docs/images/appearance-dark.png) | ![诊断列表下方显示所选任务的结果和处理建议](docs/images/center.png) |
 
-随式贴支持简体中文和英文，可跟随系统切换深浅主题。自动转换时，可以选择智能提示、逐次提示或仅在异常时提醒。
-
-</details>
 
 ## 💬 反馈与参与
 

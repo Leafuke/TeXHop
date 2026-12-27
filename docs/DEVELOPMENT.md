@@ -17,13 +17,20 @@
 | 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp)、[原件验收](../tests/integration/Test-DiagnosticReplay.ps1) |
 | 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc.in) | [偏好及快捷键](../tests/unit/preferences.cpp) |
 
+## v0.12.0 的界面入口
+
+- [设置](../src/app/settings.cpp)使用 `SysTabControl32`。四个 `DS_CONTROL` 子对话框按资源编号排列，在首次访问时创建。通过对应页面的句柄查找控件，跨页操作不能假定所有控件已经存在。只在展开进程下拉框时枚举运行程序。
+- [诊断中心](../src/app/center.cpp)使用 `LVS_OWNERDATA`，在 `LVN_GETDISPINFO` 中提供单元格文本。只在导出时复制选中的事件。修改后验证插入、淘汰、选中、切换语言和关闭重开。不要为列表增加第二个轮询定时器。
+- [主题](../src/app/theme.cpp)优先使用 Windows 标准控件。深色模式只补绘系统无法正确显示的文字、分组和选项卡。改变资源布局时同步检查深色、系统高对比度回退和双语文字宽度。
+- [手动确认](../src/app/confirmation.hpp)只在创建时复制任务号和格式风险枚举。用 `texhop_settings_test.exe --hidden` 核对真实控件，用 `--ui-bench` 比较初始化和刷新耗时。均无需启动托盘实例。
+
 ## v0.11.0 的 WPS 入口
 
 文字和演示开关从设置进入 `Request::wps`、`Request::wpp`，工作线程分别传给对应的 `Limits` 字段。读取子进程仅需两者的逻辑或以预检已有 MathML。先用 `texhop_office_probe --wps laplace` 导出独立文档，再用 `--packet complex-rich` 核对三个格式及标记的实际字节。使用 `--default-packet`、`--wpp-packet`、`--both-packet` 对比默认、仅演示、两项全开。命令只处理内置样例，操作见[测试指南](TESTING.md)。用户偏好 `wps.v1`、`wpp.v1` 与旧版主设置分开读写。
 
 ## v0.10.0 的调试入口
 
-- 窗口激活和托盘回调见 [window_manager.hpp](../src/app/window_manager.hpp)，设置草稿同步见 [settings.cpp](../src/app/settings.cpp)。确认降级的界面只携带任务号。
+- 窗口激活和托盘回调见 [window_manager.hpp](../src/app/window_manager.hpp)，设置草稿同步见 [settings.cpp](../src/app/settings.cpp)。
 - 先检查 [format_policy.cpp](../src/core/format_policy.cpp) 的格式分类，再检查 [clipboard.cpp](../src/core/clipboard.cpp) 的授权、版本和写入条件。增加来源时使用脱敏格式组合和特殊对象反例。
 - [读取协议](../src/core/reader_protocol.hpp)由主程序与同一个 EXE 的子进程共用。主进程负责作业对象、取消、超时和最终写回。新增使用工作线程的测试 EXE 时，必须明确分派内部读取入口。默认单元测试和基准的读取入口只注入伪输入。
 - 诊断代码新增等待确认、过期确认、读取超时、读取进程异常及退避、任务被替代等原因。普通导出仍只接受去除来源和正文的事件。含原件的导出需要单独授权、逐项选择和确认。
@@ -66,5 +73,7 @@ pwsh -NoProfile -File tools/Package.ps1 -Output out/package-check
 用 `cmake --install out/build --config Release --prefix out/install-check` 对照 ZIP。安装目录和完整包应包含同一程序、双语指南、双语更新记录、双语隐私声明、LICENSE 和第三方声明，共九项。公开附件及复核步骤见[发行指南](RELEASING.md)。
 
 ## 外观与快捷键
+
+快捷键数组前四项固定对应手动、恢复、暂停、切换自动，按原格式写入 `settings.v1`。第五项「跳过下一次复制」独立存入 `skip-key.v1`，共六字节，依次为 ASCII `THK1`、虚拟键和修饰键标志，后两字节全零表示未绑定。主设置通过校验后再合并第五项，缺失、非法或与前四项重复时只清空第五项。五项共用录入保护、冲突检查和注册回滚。一次性等待状态不落盘。
 
 新偏好文件 appearance.v1 固定为 TH1 和三位 ASCII 数字。依次为系统、浅色、深色（0–2），智能、逐次、仅异常（0–2），以及是否显示过引导（0–1）。旧版无需解析它。只在偏好文件均不存在且为普通启动时尝试引导。窗口资源使用分组控件，新增页面同步检查导航编号、焦点遍历和双语可用宽度。实际写回及自动提示由托盘控制，快捷键录入和导出的子窗口使用独立作用域。

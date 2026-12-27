@@ -2,6 +2,29 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.12.0 · 2026-12-27
+
+This release adds **Skip next copy**. Keep pictures, formatting or app-specific objects for a single paste while automatic conversion stays on. Settings and Diagnostics now use compact native Windows controls.
+
+### Copying and shortcuts
+
+- `New` In automatic mode, right-click the π tray icon and choose **Skip next copy** before copying. Once the icon turns blue, copy within 30 seconds to keep the original formats. Automatic conversion resumes with the following copy.
+- `Settings` Assign a shortcut in **Settings → Hotkeys**. It starts unassigned. The suggested combination is `Ctrl+Alt+Shift+S`. Press it again or use the tray menu to cancel the pending skip.
+- `Improved` Hover over the tray icon to see when a pending conversion or skip expires. When a manual conversion could lose formatting, the prompt identifies the content at risk and explains what can be restored. **Cancel** has initial focus.
+- `Fixed` If another app has claimed a shortcut at startup, the other available shortcuts still work. The tray lists only registered shortcuts. Choose **Apply** in Settings to retry once a shortcut is free.
+- `Fixed` If a one-time conversion expires or finishes while the tray menu is open, clicking **Cancel next conversion** no longer starts another one. Shortcuts pressed during Quick start are discarded when the window closes.
+
+### Interface and performance
+
+- `Improved` Use `Ctrl+Tab` to switch between General, Appearance and notifications, Sources and Hotkeys. Each tab opens on first use and retains pending changes. TeXHop lists running apps only when you open the source picker.
+- `Improved` TeXHop reuses the parsed web page when it needs to check a copy containing Markdown formatting. Converting long selections and writing to the clipboard also use fewer temporary copies.
+
+### Diagnostics and feedback
+
+- `Improved` Select a record to see the result and advice below the list. Choose **Show details** for timings, reason codes and listener counts. New records preserve your selection. Expired records drop out of it.
+- `New` For hard-to-reproduce problems, authorize **Capture once**, then review and select individual attachments. Originals may include URLs and page content outside the selection. They stay in memory for five minutes. Original reports are unredacted and unencrypted. Do not post them publicly. Regular diagnostic records still exclude the copied text.
+- `New` The [TeXHop website](https://leafuke.github.io/TeXHop/en/) offers guides, equation examples and Windows downloads in English and Simplified Chinese.
+
 ## 0.11.0 · 2026-12-26
 
 This release adds compatibility options for **WPS Writer and WPS Presentation** and officially supports pasting editable equations into **PowerPoint**. It also fixes misaligned equations in OneNote and unexpected skips when copying from Firefox.

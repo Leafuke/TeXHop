@@ -58,6 +58,7 @@ Right-click the tray icon for the menu. Left-click to bring back the most recent
 | Automatic conversion | Processes eligible copies while enabled. The default is off. Your choice survives a restart. |
 | Convert current clipboard | Tries to convert the current copy, even if its source is outside your filter. Privacy checks still apply. |
 | Convert next copy | In manual mode, the first observed external clipboard change within 30 seconds uses the opportunity. This includes plain text without math and copies from filtered apps. |
+| Skip next copy | In automatic mode, this replaces Convert next copy. Copy once within 30 seconds to keep the source formats. Automatic conversion continues on subsequent copies. |
 | Last conversion details | Shows the outcome, format, equation counts, time and first issue when available. The source app name appears only if verified. |
 | Restore original clipboard | Restores the last available original text and HTML. Undo and paste again to change an existing note. |
 | Pause conversion | Stops conversions for this session. Restore remains available until you copy something else or exit. Resuming skips copies made during the pause. |
@@ -65,11 +66,20 @@ Right-click the tray icon for the menu. Left-click to bring back the most recent
 | Settings | Set WPS Writer and Presentation compatibility, language, appearance, notifications, sources, shortcuts and startup. Choose **Apply** or **OK** to save. |
 | Quick start | Review copying, pasting and restoring. Try a single conversion or choose your mode. |
 
-Green indicates manual mode, purple automatic mode, blue a pending one-time conversion, orange work in progress and gray a pause. Red indicates a problem. If a restore could not be verified, copy again from the source.
+Green indicates manual mode, purple automatic mode, blue a pending one-time conversion or skip, orange work in progress and gray a pause. Red indicates a problem. If a restore could not be verified, copy again from the source.
+
+### Keep the original formats once
+
+While taking notes in automatic mode, you may want to paste a passage into another editor with all its original formats. Before copying, right-click **π → Skip next copy** or press your assigned hotkey. The icon turns blue. Hover over it or open the tray menu to see when the pending skip expires. Copy within 30 seconds and paste as usual. The tray shows “Copy skipped” and automatic conversion stays on.
+
+- Press the same shortcut again or choose **Cancel skip of next copy** to cancel. The pending skip also ends on timeout, pause, mode change, changes to source rules or WPS compatibility, or exit. TeXHop leaves previous copies alone.
+- The first observed external clipboard update counts, including ordinary text, images and copies from filtered apps. Duplicate notifications and TeXHop’s own writes and restores do not count. Windows may combine rapid updates. Check the tray to confirm the skip.
+- TeXHop skips automatic reading and writing for that update. You can no longer restore the previous copy. If you change your mind, choose **Convert current clipboard**. Pause conversion before handling confidential material.
+- Skipping cancels a diagnostic capture still waiting for a copy. Completed captures stay available. You can authorize a new capture when the skip ends.
 
 ## Appearance and notifications
 
-In **Settings → Appearance**, choose System default, Light or Dark. The default follows changes to the Windows app theme. High contrast uses system colors. Windows controls its own menus and file dialogs. The sample previews your changes. Choose Apply or OK to save them.
+In **Settings → Appearance and notifications**, choose System default, Light or Dark and select how often you want notifications. **Apply** saves your changes and keeps Settings open. **OK** saves and closes it. **Cancel** discards unapplied changes. High contrast uses system colors. Windows controls its own menus and file dialogs.
 
 - **Smart** keeps fast successes quiet. Once equations are detected, a task taking at least 200 ms can show a wait tip followed by confirmation.
 - **Every conversion** also confirms fast successes.
@@ -79,9 +89,11 @@ All three modes flag retained source, formatting changes and confirmed formula e
 
 ## Settings
 
+Right-click **π → Settings**. Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to switch tabs, or the arrow keys when the tab strip has focus. Each tab keeps its unsaved changes. When a hotkey field has focus, press `Tab` to leave it before switching tabs.
+
 - **Display language** is under **Settings → General**. Select **System default**, **简体中文** or **English**. Under the system option, a Chinese display language selects Simplified Chinese. Other languages select English. Applying a change updates the interface immediately. Your copied text and equations stay in their original language.
 - **Sources** filters the copying application by executable file name. An allowlist accepts only listed applications. A blocklist excludes the listed ones. All websites in one browser share its rule. For an unrecognized source, try manual conversion.
-- **Hotkeys** are unassigned by default. The suggested combinations use `Ctrl+Alt+Shift` with **M** to convert, **R** to restore, **P** to pause or resume, and **A** to toggle automatic conversion. If a key is in use, change or clear it.
+- **Hotkeys** are unassigned by default. In **Settings → Hotkeys**, enter a shortcut or choose **Use suggested shortcuts**, then **Apply**. The suggestions use `Ctrl+Alt+Shift` with **M** to convert, **R** to restore, **P** to pause or resume, **A** to toggle automatic conversion and **S** to skip the next copy or cancel a pending skip. If a key is in use, change or clear it.
 - **Start when I log in to Windows** applies to the current account. It is independent of automatic conversion. If you move TeXHop, use **Fix path** in General and apply the change. Disable sign-in startup before removing the program.
 
 ## Copying from Firefox, Office, or chat input boxes
@@ -90,8 +102,8 @@ When you copy plain text containing equations from Firefox, TeXHop does not read
 
 When you copy LaTeX from OneNote or Word, TeXHop checks the HTML selection against the plain text. Matching selections without apparent objects can convert even with private formats, metafile previews or styled RTF. TeXHop also checks supported QQ and WeChat text copies against the original.
 
-- If automatic or one-shot conversion kept the original, choose **Convert current clipboard**. When prompted, choose **Convert text and equations** only if that is all you need. Copying something else, pausing or waiting 60 seconds cancels the request.
-- **Restore backed-up content** recovers only text and available HTML. Both automatic and manual conversion can lose app-specific formats. To recover them, pause conversion and copy again from the source.
+- If automatic or one-shot conversion kept the original, choose **Convert current clipboard**. The prompt identifies the content at risk, such as images, embedded objects, custom emoji, styling or other formats. Choose **Convert text and equations** only if that is all you need. **Cancel** has initial focus. Press Enter with that focus, press Esc, copy something else, pause conversion or wait 60 seconds to cancel.
+- **Restore backed-up content** recovers only text and available HTML. Both automatic and manual conversion can lose app-specific formats. To recover them, choose **Skip next copy** or pause conversion, then copy again from the source.
 - You may see two `TeXHop.exe` processes. The clipboard reader exits when idle. If a read times out, try again when the source app responds.
 
 ## Reading the result
@@ -103,7 +115,9 @@ TeXHop handles `\(...\)`, `\[...\]`, `$...$` and `$$...$$`. A web selection can 
 - **Reformatted from plain text** means the text and equations were accounted for, but some original styling could not be retained.
 - **Clipboard unchanged** can indicate inconsistent sources, conflicting signs or scripts, an incomplete selection, unsupported formats or no successful conversions.
 
-Hover over the tray icon or open **Last conversion details**. The tray menu shows assigned shortcuts. All four work while viewing diagnostics or details. All four applied hotkeys also work while browsing Settings. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
+Hover over the tray icon or open **Last conversion details**. The tray menu shows only registered shortcuts. If another app has claimed a shortcut at startup, the others remain usable. Once the combination is free, reopen Settings and choose **Apply** to retry, or change or clear the shortcut.
+
+Applied hotkeys work while viewing Diagnostics, details or Settings. Skip next copy only works when automatic conversion is on and running. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
 
 Appearance, notification preferences and the guide flag are stored in `appearance.v1` alongside the existing settings. A missing or invalid file falls back to System default and Smart.
 
@@ -121,25 +135,25 @@ TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. V
 
 For a single task, open **Last conversion details** before copying anything else. Choose **Show technical details** for the stage and reason codes. The total includes queue time. Technical details show any measurable wait. A dash indicates a stage that did not run. Choose **Export report** to preview the current result even if recording was off.
 
-For a sequence of tasks, open **Diagnostics** in the tray and start a 15-minute session. Reproduce the issue. The session continues after you close the window. A check mark appears in the tray menu. Recording leaves your conversion mode and filters unchanged. Select one row for details or use Ctrl or Shift for multiple rows. Records cannot restore clipboard content.
+For a sequence of tasks, open **Diagnostics** in the tray and start a 15-minute session. Reproduce the issue. The session continues after you close the window. A check mark appears in the tray menu. Recording leaves your conversion mode and filters unchanged. Select a row for advice. Use the arrow keys to move through records or Ctrl and Shift to select several for export. Choose **Show details** to see timings and reason codes. Records cannot restore clipboard content.
 
-If the clipboard is busy, the reader fails, or conversion times out, Diagnostics shows **Check result** even when the clipboard stays unchanged. Select the record to see why. If there are no equations or a source filter applies, the status remains **Skipped**.
+The list identifies results such as **Read timeout**, **Protected** and **Source filtered**. Other read or write failures can appear as **Check result**. For a **Partial conversion**, select the row to see which equation caused the first problem.
 
-Recording is off by default. Each session runs for at most 15 minutes. Up to 200 summaries from the last 15 minutes stay in memory, with the oldest dropped first. Stopping retains unexpired rows. Clearing removes rows without stopping an active session. Exiting clears them and recording stays off on restart.
+Recording is off by default. Each session runs for at most 15 minutes. Up to 200 summaries from the last 15 minutes stay in memory, with the oldest dropped first. Stopping retains unexpired rows. Confirming **Clear records** discards the summaries and any captured original. An active recording session continues. Exiting clears them and recording stays off on restart.
 
 Choose the paste target and observed issue if helpful. A successful write means the clipboard was updated. Only the target app can confirm the paste. The preview freezes your selection. Review it, then choose **Save as** to save a local ZIP. You can cancel a save before the final file replacement. Saved files stay under your control. TeXHop never uploads them.
 
 - Standard reports contain versions, target and symptom choices, processing stages, format categories, counts, timings and reason codes. They may include the WPS output status and counts. They exclude original text and equations, URLs, source app names, paths and source filters.
 - **Extended report** generates new text and equations from categories and counts. It includes only synthetic cases whose results match on replay. Otherwise you receive the summary. Replay cannot confirm the original page or Office import.
 
-A recording session shows listener state and counts for notifications, ignored updates, submissions, queue replacements and completions. You can export the session even if no job ran. Windows can combine notifications. Manual mode normally does not listen for automatic conversions.
+During a session, choose **Show details** for the listener state and counts for notifications, ignored updates, submissions, queue replacements and completions. You can export the session even if no job ran. Windows can combine notifications. Manual mode normally does not listen for automatic conversions.
 
 ### Capturing one original input
 
 1. In **Diagnostics**, select **Capture once**. Read the notice and grant permission. This is separate from 15-minute recording and is off by default.
 2. Copy again within 60 seconds. In manual mode, also choose **Convert current clipboard**. Automatic and one-shot mode keep their usual behavior, including the 30-second one-shot limit. Capture can include text without math, existing equations and failed conversions. A filtered or protected copy or a superseded task uses up the authorization.
 3. Wait for **Original ready**. Closing Diagnostics does not cancel capture. One completed capture stays in memory for five minutes. Copying again does not replace it. It cannot be used for restoration. Choose **Discard original** or **Clear records** to remove it early.
-4. Select **Review originals**. Choose text, original HTML, format names and any generated HTML, WPS Writer or WPS Presentation files. Select a file to inspect its pages. Replaying rich text usually requires both text and original HTML. Generation and clipboard delivery are reported separately.
+4. Select **Review original**. Choose text, original HTML, format names and any generated HTML, WPS Writer or WPS Presentation files. Select a file to inspect its pages. Replaying rich text usually requires both text and original HTML. Generation and clipboard delivery are reported separately.
 5. Review the selection, check the agreement and use **Save as**. Changes require fresh confirmation. If you cancel the file picker or saving fails, retry before the original deadline. Saving successfully, quitting or expiry clears the capture. A save already submitted can finish.
 
 **Original reports can contain private data.** Complete HTML may contain unselected content, URLs, comments and hidden attributes. Other attachments may also contain the text. Format names may identify the source. There is no automatic redaction. Save the unencrypted ZIP locally outside synced folders. Share privately with a trusted recipient. Never post an original report to a public issue. The ordinary export continues to use sanitized summaries and optional synthetic cases.
@@ -151,7 +165,7 @@ A recording session shows listener state and counts for notifications, ignored u
 - Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, dedicated math formats, protected content and missing Unicode text can cause a skip. Extra formats that cannot be verified may require confirmation.
 - Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, 8 MiB each for the HTML fragment and each optional WPS package and a two-second conversion budget.
 - Automatic mode reads eligible clipboard data to detect equations. TeXHop does not check enterprise identity. Pause conversion before handling confidential material. A pending confirmation can hold a separate copy for up to 60 seconds. Only the latest original can be restored. The standard recording contains no copied content. A new external copy, successful restore or exit clears the recovery backup. A separately authorized original capture has its own five-minute limit. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
-- Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. Language is saved separately in `language.v1`. WPS Writer and WPS Presentation use `wps.v1` and `wpp.v1` respectively. A missing or invalid file turns off only that option. These files contain no clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
+- Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. The skip hotkey uses `skip-key.v1` and starts unassigned after upgrading. A missing or invalid file or a duplicate binding leaves the other four shortcuts intact. Language is saved separately in `language.v1`. WPS Writer and WPS Presentation use `wps.v1` and `wpp.v1` respectively. A missing or invalid file turns off only that option. These files contain no clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

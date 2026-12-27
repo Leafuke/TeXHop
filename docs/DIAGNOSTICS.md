@@ -1,5 +1,9 @@
 # 开发者诊断与离线重放
 
+诊断中心的列表中，选中一行先看处理结果和建议，点击「展开详情」查看耗时、原因码和监听统计。没有选中记录时仍可查看会话统计。列表显示时间用于本机定位，导出时只保留次序和相对时间。切换语言或出现新任务不会把已有选择替换为另一条记录。
+
+「单次捕获」需要单独授权。等待期间可取消捕获，原件就绪后才出现「查看原件」和「丢弃原件」。确认清空记录会清除当前摘要、统计和原件，但不停止限时记录。
+
 先看 `summary.json` 的 `schema`、`kind` 和所选现象，再看 `events.json` 的 `state`、`stage`、`clipboard` 和 `input.issue`。例如 `published`、`publish`、`wps-failed` 可以同时成立。此时 HTML 和原文已写回，需分别检查 `wps.written` 和 `wpp.written`，不能据此判断目标应用是否导入成功。
 
 [使用指南](user/README.md#需要重现真实输入时)说明用户如何授权和逐项审核。公开反馈只用合成样例。不要要求用户通过公开 Issue 提供原件。处理获准私下提供的报告时，避免使用同步目录。不要运行包内文件、加载网页或把原件提交到版本库。修复缺陷时另外编写最小脱敏回归样例。
@@ -31,7 +35,7 @@ cmake --build --preset interactive --target texhop_selection_test --parallel
 
 - 根目录的 `README.txt` 说明范围和风险，`environment.json` 记录程序版本、Windows 内部版本和体系结构。文件名由程序生成。文本采用 UTF-8。
 - `summary.json` 的 `kind` 为 `sanitized` 或 `original`。`target`、`symptom` 是用户选择。`events` 是所选行数。`extended` 与 `synthetic_cases` 分别指请求合成和实际附带的样例数。
-- `session` 存在时描述最近一轮限时记录的统计，独立于选中的行数。包含当前模式、是否监听、是否暂停、读取进程状态，以及通知、忽略、提交、排队被替换、完成及超量淘汰数。即使没有任务也能导出。通知会合并。忽略分为未监听或暂停、无效版本或超时、自写、重复或已绑定版本。`listener_failed` 表示监听注册失败，`inbox_lost` 是界面收件队列溢出时丢失的结果数，`evicted` 是历史容量淘汰数。队列替换数不能当作任务失败数。
+- `session` 存在时描述最近一轮限时记录的统计，独立于选中的行数。包含当前模式、是否监听、是否暂停、读取进程状态，以及通知、忽略、提交、排队被替换、完成及超量淘汰数。即使没有任务也能导出。通知会合并。忽略分为未监听或暂停、无效版本或超时、自写、重复或已绑定版本、用户主动跳过。主动跳过计入 `ignored` 和 `ignored_skip`，不生成任务或原件。旧包可能没有 `ignored_skip`。`listener_failed` 表示监听注册失败，`inbox_lost` 是界面收件队列溢出时丢失的结果数，`evicted` 是历史容量淘汰数。队列替换数不能当作任务失败数。
 - `events.json` 是所选摘要数组。`ordinal` 是本地记录次序，跳号可能来自未选中或淘汰。`relative_ms` 是相对于本轮记录序列起点的完成收件时间。保留旧记录再次开始时沿用其时间基准。不导出系统剪贴板序号、任务号和本地绝对时间。
 - `total_ms` 从任务提交开始，含排队和确认，不含 Office 粘贴。`read_ms` 包含读取重试和可能的确认后复查。`convert_ms` 包含选区准备和转换。`write_ms` 包含写前准备和重试。`confirmation_ms` 表示等待决定。子项 `selection_us`、`engine_load_us`、`script_us`、`validation_us`、`fallback_us`、`prepare_us` 为微秒，校验包含原生文档生成，二次纯文本转换另列。子项已经包含在总耗时内。未测阶段用 null，0 表示执行过但舍入后为零。
 - `input` 可以为空。对象中的 `validated` 表示转换结果通过校验。`first`、`conflict`、`literal` 分别标明通用首个问题序号、冲突类别和保留源码数。布局和结构是概括。`first_wps_issue` 与 `additional_literal` 描述 WPS 额外回退。`new_html` 区分新 HTML 与补救时重新发布的旧 HTML。

@@ -10,6 +10,7 @@
 
 <h3 align="center">
   <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">Download</a> ·
+  <a href="https://leafuke.github.io/TeXHop/en/">Website</a> ·
   <a href="docs/user/README.en.md">User guide</a> ·
   <a href="docs/user/CHANGELOG.en.md">Updates</a> ·
   <a href="README.md">简体中文</a>
@@ -69,18 +70,17 @@ The magnetic field at a distance d from a wire carrying current \(I\) is
 | Copy a single problem | **Convert next copy** handles only the first copy that follows. |
 | Convert a passage you already copied | **Convert current clipboard** works without going back to the source. |
 | Take notes on a whole chapter | **Automatic conversion** processes new copies. Limit source apps in Settings. |
+| Keep the original formats just once | In automatic mode, choose **Skip next copy**. |
 | Check why an equation stayed in LaTeX | **Last conversion details** shows counts and the first problem. |
 
-<details open>
-<summary><strong>Preview Quick start and dark mode</strong></summary>
+## Tray and dialogs
 
-| Quick start | Appearance |
+TeXHop stays in the Windows notification area. Right-click **π** for the menu and close each window when done.
+
+| Settings → Appearance and notifications | Diagnostics |
 | --- | --- |
-| ![Quick start dialog](docs/images/guide-en.png) | ![Appearance settings in dark mode](docs/images/appearance-en-dark.png) |
+| ![Dark theme and automatic notifications](docs/images/appearance-en-dark.png) | ![Selected conversion result and advice below the list](docs/images/center-en.png) |
 
-TeXHop supports English and Simplified Chinese and can follow your system theme. Choose smart notifications, confirmation after every conversion or alerts only for issues.
-
-</details>
 
 ## 💬 Feedback and contributions
 
