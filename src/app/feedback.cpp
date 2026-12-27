@@ -35,8 +35,7 @@ void Toast::paint(HWND hwnd) noexcept {
     SetDCBrushColor(dc,colors.surface);
     FillRect(dc, &rect, GetStockBrush(DC_BRUSH));
     SetBkMode(dc, TRANSPARENT);
-    auto font = tip_font(unit_);
-    auto old = SelectObject(dc, font);
+    auto old = SelectObject(dc,font_.get());
     SetTextColor(dc,issue_?colors.caution:complete_?colors.good:colors.accent);
     RECT badge{0, 0, unit_, h};
     DrawTextW(dc, issue_?L"!":complete_ ? L"✓" : L"π", -1, &badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
@@ -48,7 +47,6 @@ void Toast::paint(HWND hwnd) noexcept {
     rect.top=(std::max)(0L,(h-bounds.bottom)/2);
     DrawTextW(dc,text_.c_str(),-1,&rect,DT_WORDBREAK|DT_LEFT|DT_NOPREFIX);
     SelectObject(dc, old);
-    DeleteObject(font);
     EndPaint(hwnd, &ps);
 }
 
@@ -74,17 +72,20 @@ void Toast::show(std::wstring text, bool complete, bool issue) {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!GetMonitorInfoW(MonitorFromWindow(active, MONITOR_DEFAULTTONEAREST), &info)) return;
     const auto dpi = GetDpiForWindow(active);
-    unit_=MulDiv(46,dpi ? static_cast<int>(dpi) : 96,96);
+    const auto unit=MulDiv(46,dpi ? static_cast<int>(dpi) : 96,96);
+    if (!font_ || unit!=unit_) {
+        font_.reset(tip_font(unit));
+        if (!font_) return;
+        unit_=unit;
+    }
     const auto r = info.rcWork;
     const int maxWidth=(std::min)(unit_*13,int(r.right-r.left)-unit_);
     const auto dc=GetDC(hwnd);
     if (!dc) return;
-    const auto font=tip_font(unit_);
-    const auto previous=SelectObject(dc,font);
+    const auto previous=SelectObject(dc,font_.get());
     RECT bounds{0,0,maxWidth-unit_-unit_/3,0};
     DrawTextW(dc,text_.c_str(),-1,&bounds,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
     SelectObject(dc,previous);
-    DeleteObject(font);
     ReleaseDC(hwnd,dc);
     const int width=(std::min)(maxWidth,int(bounds.right)+unit_+unit_/3+2);
     const int h=(std::max)(unit_,int(bounds.bottom)+unit_/2);

@@ -13,6 +13,7 @@
 #include "test.hpp"
 #include "ids.h"
 #include <wil/resource.h>
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 
@@ -66,7 +67,16 @@ void bindings(HWND window) {
 }
 // Measure the actual dialog labels with the dialog's font at three logical
 // DPIs. This does not alter the user's monitor scale or open a visible dialog.
+void select_tab(HWND dialog,int id) {
+    const auto tabs=GetDlgItem(dialog,IDC_SETTINGS_TABS);
+    CHECK(tabs && TabCtrl_SetCurSel(tabs,id-IDD_GENERAL)>=0);
+    NMHDR change{tabs,IDC_SETTINGS_TABS,TCN_SELCHANGE};
+    SendMessageW(dialog,WM_NOTIFY,IDC_SETTINGS_TABS,reinterpret_cast<LPARAM>(&change));
+    CHECK(GetWindowLongPtrW(GetDlgItem(dialog,id),GWL_STYLE)&WS_VISIBLE);
+}
 void measure(HWND dialog) {
+    if (auto tabs=GetDlgItem(dialog,IDC_SETTINGS_TABS))
+        measure(GetDlgItem(dialog,IDD_GENERAL+TabCtrl_GetCurSel(tabs)));
     LOGFONTW font{};
     const auto original=reinterpret_cast<HFONT>(SendMessageW(dialog,WM_GETFONT,0,0));
     CHECK(original && GetObjectW(original,sizeof(font),&font));
@@ -89,7 +99,7 @@ void measure(HWND dialog) {
             RECT area{};
             GetClientRect(item,&area);
             const auto type=GetWindowLongPtrW(item,GWL_STYLE)&BS_TYPEMASK;
-            const auto padding=button ? (type==BS_AUTOCHECKBOX ? 22 : 6) : 0;
+            const auto padding=button ? (type==BS_AUTOCHECKBOX || type==BS_AUTORADIOBUTTON ? 22 : 6) : 0;
             const int width=MulDiv(area.right,dpi,base)-MulDiv(padding,dpi,96);
             const int available=MulDiv(area.bottom,dpi,base);
             RECT drawn{0,0,width,0};
@@ -139,10 +149,134 @@ void check_navigation() {
     SendMessageW(settings,WM_CLOSE,0,0);
     CHECK(!windows.find(IDD_SETTINGS) && !prefs.open());
     CHECK(windows.find(IDD_CENTER)==diagnostics);
+    Guide guide{true,false,false};
+    CHECK(windows.open(nullptr,IDD_GUIDE,Guide::dispatch,&guide));
+    ui::shortcut_owner=diagnostics;
+    CHECK(PostMessageW(diagnostics,WM_HOTKEY,100,0));
+    SendMessageW(windows.find(IDD_GUIDE),WM_CLOSE,0,0);
+    MSG pending{};
+    CHECK(!PeekMessageW(&pending,diagnostics,WM_HOTKEY,WM_HOTKEY,PM_REMOVE));
+    ui::shortcut_owner=nullptr;
     windows.close_all();
     CHECK(!windows.find(IDD_CENTER) && !windows.find(IDD_DETAILS));
     std::puts("OK modeless settings, details and diagnostics: 100 activation/menu cycles.");
 }
+// Time only the synchronous work on the UI thread, without showing a window,
+// accessing user preferences or involving the real clipboard.
+void benchmark() {
+    using namespace std::chrono;
+    ui::appearance.theme=Theme::Light;
+    diagnostics::History history;
+    history.start(Clock::now());
+    Report report;
+    report.started=Clock::now();
+    report.mode=Mode::Auto;
+    report.commit.state=CommitState::Published;
+    auto append=[&] {
+        ++report.commit.job_id;
+        CHECK(history.record(report,Clock::now()));
+    };
+    for (std::size_t i=0;i<diagnostics::History::capacity;++i) append();
+    auto run=[](const char* name,int count,auto test) {
+        std::vector<double> times;
+        for (int n=-5;n<count;++n) {
+            const auto elapsed=test();
+            if (n>=0) times.push_back(duration<double,std::micro>(elapsed).count());
+        }
+        std::ranges::sort(times);
+        std::printf("%s n=%d us p50=%.2f p95=%.2f\n",name,count,times[count/2],times[count*95/100]);
+    };
+    auto open=[](int id,DLGPROC proc,auto& view) {
+        const auto start=Clock::now();
+        wil::unique_hwnd dialog(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(id),
+            nullptr,proc,reinterpret_cast<LPARAM>(&view)));
+        const auto elapsed=Clock::now()-start;
+        CHECK(dialog && !IsWindowVisible(dialog.get()));
+        return elapsed;
+    };
+    run("settings.open",51,[&] {
+        SettingsDialog settings({},Login::Disabled,{});
+        return open(IDD_SETTINGS,SettingsDialog::dispatch,settings);
+    });
+    run("diagnostics.open.full",51,[&] {
+        DiagnosticsDialog center(history);
+        return open(IDD_CENTER,DiagnosticsDialog::dispatch,center);
+    });
+    DiagnosticsDialog center(history);
+    wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CENTER),
+        nullptr,DiagnosticsDialog::dispatch,reinterpret_cast<LPARAM>(&center)));
+    CHECK(window && !IsWindowVisible(window.get()));
+    run("diagnostics.unchanged",501,[&] {
+        const auto start=Clock::now();
+        center.refresh();
+        return Clock::now()-start;
+    });
+    run("diagnostics.roll",501,[&] {
+        append();
+        const auto start=Clock::now();
+        center.refresh();
+        return Clock::now()-start;
+    });
+}
+
+LRESULT CALLBACK count_writes(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data) {
+    if (msg==WM_SETTEXT || msg==LVM_SETITEMCOUNT) ++*reinterpret_cast<unsigned*>(data);
+    if (msg==WM_NCDESTROY) RemoveWindowSubclass(hwnd,count_writes,id);
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+
+void check_history_view() {
+    using namespace std::chrono;
+    diagnostics::History log;
+    const auto start=Clock::now();
+    log.start(start);
+    Report sample;
+    sample.started=start;
+    auto add=[&] {
+        ++sample.commit.job_id;
+        sample.elapsed=milliseconds(sample.commit.job_id);
+        CHECK(log.record(sample,Clock::now()));
+    };
+    for (std::size_t i=0;i<log.capacity;++i) add();
+    unsigned writes{};
+    DiagnosticsDialog center(log);
+    wil::unique_hwnd h(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CENTER),
+        nullptr,DiagnosticsDialog::dispatch,reinterpret_cast<LPARAM>(&center)));
+    CHECK(h && !IsWindowVisible(h.get()));
+    const auto list=GetDlgItem(h.get(),IDC_RECORD_LIST);
+    CHECK(ListView_GetItemCount(list)==200 && (GetWindowLongPtrW(list,GWL_STYLE)&LVS_OWNERDATA));
+    CHECK(ListView_GetExtendedListViewStyle(list)&LVS_EX_DOUBLEBUFFER);
+    CHECK(ListView_GetNextItem(list,-1,LVNI_SELECTED)==199);
+    for (int id:{IDC_RECORD_LIST,IDC_RECORD_INFO,IDC_RECORD_TECH_TEXT,IDC_TRACE_STATUS,IDC_RECORD_HELP,IDC_RECORD_TOGGLE})
+        CHECK(SetWindowSubclass(GetDlgItem(h.get(),id),count_writes,3,reinterpret_cast<DWORD_PTR>(&writes)));
+    for (int i=0;i<100;++i) center.refresh();
+    CHECK(writes==0);
+    ListView_SetItemState(list,1,LVIS_SELECTED,LVIS_SELECTED);
+    const auto frozen=center.selected();
+    CHECK(frozen.size()==2 && frozen[0].ordinal==2 && frozen[1].ordinal==200);
+    add();
+    CHECK(center.selected().empty()); // A stale view cannot export the row at the old index.
+    center.refresh();
+    CHECK(ListView_GetNextItem(list,-1,LVNI_SELECTED)==0);
+    CHECK(ListView_GetNextItem(list,-1,LVNI_FOCUSED)==198);
+    CHECK(center.selected().size()==2 && center.selected()[0].ordinal==2 && center.selected()[1].ordinal==200);
+    add();
+    center.refresh();
+    CHECK(center.selected().size()==1 && center.selected()[0].ordinal==200);
+    select_language(Language::English);
+    center.translate();
+    CHECK(center.selected().size()==1 && center.selected()[0].ordinal==200);
+    for (std::size_t i=0;i<log.capacity;++i) add();
+    center.refresh();
+    CHECK(center.selected().empty() && ListView_GetSelectedCount(list)==0);
+    CHECK(frozen[0].ordinal==2 && frozen[1].ordinal==200);
+    log.expire(start+minutes(16));
+    center.refresh();
+    CHECK(ListView_GetItemCount(list)==0 && !IsWindowEnabled(GetDlgItem(h.get(),IDC_RECORD_EXPORT)));
+    select_language(Language::Chinese);
+    std::puts("OK virtual history, no redundant writes, stable selection, eviction and snapshot.");
+}
+
 void check_resources() {
     const auto proc=GetCurrentProcess();
     DWORD gdi{},user{},handles{};
@@ -164,12 +298,13 @@ void check_resources() {
             };
             auto guide=create(IDD_GUIDE,Guide::dispatch,state);
             auto about=create(IDD_ABOUT,about_proc,state);
-            auto confirm=create(IDD_CONFIRM_TEXT,Confirmation::dispatch,state);
+            Confirmation prompt{42,FormatRisk::Object};
+            auto confirm=create(IDD_CONFIRM_TEXT,Confirmation::dispatch,prompt);
             auto prefs=create(IDD_SETTINGS,SettingsDialog::dispatch,settings);
             auto detail=create(IDD_DETAILS,DetailsDialog::dispatch,details);
             auto diag=create(IDD_CENTER,DiagnosticsDialog::dispatch,center);
             auto preview=create(IDD_EXPORT,ExportDialog::dispatch,exporter);
-            SendDlgItemMessageW(prefs.get(),IDC_KEYS,BM_CLICK,0,0);
+            for (int id:{IDD_APPEARANCE,IDD_SOURCES,IDD_HOTKEYS}) select_tab(prefs.get(),id);
             SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
             for (int refresh=0;refresh<5;++refresh) details.refresh();
             SendMessageW(prefs.get(),WM_THEMECHANGED,0,0);
@@ -222,10 +357,10 @@ void capture(HWND dialog, const char* name) {
         // A fully off-screen window can have an empty compositor surface.
         // Settings controls can also paint only partially through DWM.
         // Use synchronous painting while the off-screen window is visible.
-        if (GetDlgItem(dialog,IDC_WPS) || GetDlgItem(dialog,IDC_EXPORT_SUMMARY) || attempt==3) {
+        if (GetDlgItem(dialog,IDC_SETTINGS_TABS) || GetDlgItem(dialog,IDC_EXPORT_SUMMARY) || attempt==3) {
             SendMessageW(dialog,WM_ERASEBKGND,reinterpret_cast<WPARAM>(dc),0);
             SendMessageW(dialog,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
-            for (auto item=GetWindow(dialog,GW_CHILD);item;item=GetWindow(item,GW_HWNDNEXT)) {
+            for (auto item=GetWindow(GetWindow(dialog,GW_CHILD),GW_HWNDLAST);item;item=GetWindow(item,GW_HWNDPREV)) {
                 if (!IsWindowVisible(item)) continue;
                 RECT bounds{};
                 GetWindowRect(item,&bounds);
@@ -361,12 +496,13 @@ int main(int argc, char** argv) try {
         std::puts("OK isolated startup add, detect moved path, repair and remove.");
         return 0;
     }
-    if (argc != 2 || (std::string_view(argv[1]) != "--hidden" &&
-        std::string_view(argv[1]) != "--bindings")) return 2;
-    INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
+    if (argc != 2) return 2;
+    INITCOMMONCONTROLSEX init{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS|ICC_TAB_CLASSES|ICC_LISTVIEW_CLASSES};
     CHECK(InitCommonControlsEx(&init));
     select_language(Language::Chinese);
-    if (std::string_view(argv[1])=="--hidden") {check_navigation(); check_resources();}
+    if (std::string_view(argv[1])=="--ui-bench") { benchmark(); return 0; }
+    if (std::string_view(argv[1])!="--hidden" && std::string_view(argv[1])!="--bindings") return 2;
+    if (std::string_view(argv[1])=="--hidden") {check_navigation(); check_history_view(); check_resources();}
     CHECK(!ui::use_dark(Theme::Dark,true,true) && !ui::use_dark(Theme::Light,true,false));
     CHECK(ui::use_dark(Theme::System,true,false) && !ui::use_dark(Theme::System,false,false));
     for (auto lang:{Language::Chinese,Language::English}) {
@@ -380,11 +516,22 @@ int main(int argc, char** argv) try {
             CHECK(guide && IsWindowEnabled(GetDlgItem(guide.get(),IDC_GUIDE_ONCE)));
             measure(guide.get());
             capture(guide.get(),("guide"+suffix).c_str());
+            Confirmation prompt{42,FormatRisk::Object};
             wil::unique_hwnd confirm(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CONFIRM_TEXT),
-                nullptr,Confirmation::dispatch,42));
+                nullptr,Confirmation::dispatch,reinterpret_cast<LPARAM>(&prompt)));
             CHECK(confirm && !IsWindowVisible(confirm.get()));
             CHECK(LOWORD(SendMessageW(confirm.get(),DM_GETDEFID,0,0))==IDCANCEL);
-            measure(confirm.get());
+            CHECK(GetWindowLongPtrW(confirm.get(),DWLP_USER)==42);
+            wchar_t loss[512]{};
+            GetDlgItemTextW(confirm.get(),IDC_CONFIRM_WARNING,loss,512);
+            CHECK(std::wstring_view(loss).starts_with(tr(Msg::LossObject)));
+            for (auto risk:{FormatRisk::Formatting,FormatRisk::Chat,FormatRisk::Additional,FormatRisk::Object}) {
+                SetWindowLongPtrW(confirm.get(),GWLP_USERDATA,static_cast<LONG_PTR>(risk));
+                Confirmation::labels(confirm.get());
+                GetDlgItemTextW(confirm.get(),IDC_CONFIRM_WARNING,loss,512);
+                CHECK(std::wstring_view(loss).starts_with(tr(confirmation_warning(risk))));
+                measure(confirm.get());
+            }
             capture(confirm.get(),("confirm"+suffix).c_str());
             wil::unique_hwnd about(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_ABOUT),
                 nullptr,about_proc,0));
@@ -424,70 +571,87 @@ int main(int argc, char** argv) try {
         nullptr, SettingsDialog::dispatch, reinterpret_cast<LPARAM>(&view)));
     const auto dialog = window.get();
     CHECK(dialog && !IsWindowVisible(dialog));
+    const auto tabs=GetDlgItem(dialog,IDC_SETTINGS_TABS);
+    CHECK(tabs && TabCtrl_GetItemCount(tabs)==4);
+    auto active=[&]{return GetDlgItem(dialog,IDD_GENERAL+TabCtrl_GetCurSel(tabs));};
+    CHECK(active() && !GetDlgItem(dialog,IDD_HOTKEYS) && !GetDlgItem(dialog,IDD_SOURCES));
+    CHECK(!GetDlgItem(dialog,IDD_APPEARANCE) && !IsWindowEnabled(GetDlgItem(dialog,IDC_APPLY)));
     CHECK(!view.dirty());
-    SendDlgItemMessageW(dialog,IDC_HOTKEY1,HKM_SETHOTKEY,recommended[0],0);
+    view.sync_automatic(false,false);
+    CHECK(IsWindowEnabled(GetDlgItem(dialog,IDC_APPLY)) && !view.dirty());
+    SendDlgItemMessageW(dialog,IDC_APPLY,BM_CLICK,0,0);
+    CHECK(count==1 && !view.dirty() && !IsWindowEnabled(GetDlgItem(dialog,IDC_APPLY)));
+    count=0;
+    select_tab(dialog,IDD_HOTKEYS);
+    SendDlgItemMessageW(active(),IDC_HOTKEY1,HKM_SETHOTKEY,recommended[0],0);
     view.sync_automatic(true,true);
-    CHECK(IsDlgButtonChecked(dialog,IDC_AUTO)==BST_CHECKED && view.dirty());
-    CHECK(SendDlgItemMessageW(dialog,IDC_HOTKEY1,HKM_GETHOTKEY,0,0)==recommended[0]);
-    SendDlgItemMessageW(dialog,IDC_HOTKEY1,HKM_SETHOTKEY,0,0);
+    CHECK(IsDlgButtonChecked(GetDlgItem(dialog,IDD_GENERAL),IDC_AUTO)==BST_CHECKED && view.dirty());
+    CHECK(SendDlgItemMessageW(active(),IDC_HOTKEY1,HKM_GETHOTKEY,0,0)==recommended[0]);
+    SendDlgItemMessageW(active(),IDC_HOTKEY1,HKM_SETHOTKEY,0,0);
     view.sync_automatic(false,true);
     CHECK(!view.dirty());
     if (std::string_view(argv[1]) == "--bindings") {
         bindings(dialog);
         return 0;
     }
-    auto click = [&](int id){ SendDlgItemMessageW(dialog, id, BM_CLICK, 0, 0); };
-    auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(dialog,id), GWL_STYLE) & WS_VISIBLE) != 0; };
+    select_tab(dialog,IDD_GENERAL);
+    auto click = [&](int id){
+        if (id>=IDD_GENERAL && id<=IDD_HOTKEYS) select_tab(dialog,id);
+        else SendDlgItemMessageW(id==IDC_APPLY?dialog:active(),id,BM_CLICK,0,0);
+    };
+    auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(active(),id), GWL_STYLE) & WS_VISIBLE) != 0; };
     CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1) && !visible(IDC_HOTKEY5));
     CHECK(visible(IDC_LANGUAGE) && visible(IDC_WPS) && visible(IDC_WPP) && visible(IDC_WPS_HINT));
-    CHECK(IsDlgButtonChecked(dialog,IDC_WPP)==BST_UNCHECKED);
+    CHECK(IsDlgButtonChecked(active(),IDC_WPP)==BST_UNCHECKED);
     click(IDC_WPP);
     CHECK(view.dirty());
     click(IDC_WPP);
     CHECK(!view.dirty());
-    CHECK(IsDlgButtonChecked(dialog,IDC_WPS)==BST_UNCHECKED);
+    CHECK(IsDlgButtonChecked(active(),IDC_WPS)==BST_UNCHECKED);
     click(IDC_WPS);
     CHECK(view.dirty());
     click(IDC_WPS);
     CHECK(!view.dirty());
     measure(dialog);
-    click(IDC_STYLE);
-    CHECK(visible(IDC_NOTICE) && !visible(IDC_LANGUAGE));
+    click(IDD_APPEARANCE);
+    CHECK(visible(IDC_NOTICE_SMART) && !visible(IDC_LANGUAGE));
     measure(dialog);
     capture(dialog,"appearance.bmp");
     click(IDC_THEME_DARK);
-    SendDlgItemMessageW(dialog,IDC_NOTICE,CB_SETCURSEL,2,0);
-    SendMessageW(dialog,WM_COMMAND,MAKEWPARAM(IDC_NOTICE,CBN_SELCHANGE),0);
+    click(IDC_NOTICE_ISSUES);
+    CHECK(IsWindowEnabled(GetDlgItem(dialog,IDC_APPLY)));
     CHECK(!styles && ui::appearance.theme==Theme::Light && ui::appearance.notice==Notice::Smart);
     click(IDC_APPLY);
     CHECK(styles==1 && !count && ui::appearance.theme==Theme::Dark && ui::appearance.notice==Notice::Issues);
     capture(dialog,"appearance-dark.bmp");
-    click(IDC_GENERAL);
+    click(IDD_GENERAL);
     capture(dialog,"general-dark.bmp");
-    click(IDC_STYLE);
+    click(IDD_APPEARANCE);
     click(IDC_THEME_LIGHT);
     click(IDC_APPLY);
     CHECK(styles==2 && !count);
-    click(IDC_GENERAL);
+    click(IDD_GENERAL);
     click(IDC_AUTO);
     click(IDC_LOGIN);
     click(IDC_WPS);
     click(IDC_WPP);
     capture(dialog, "general.bmp");
-    click(IDC_APPS);
+    click(IDD_SOURCES);
     CHECK(visible(IDC_SCOPE) && !visible(IDC_AUTO) && !visible(IDC_HOTKEY1));
-    SendDlgItemMessageW(dialog, IDC_SCOPE, CB_SETCURSEL, 1, 0);
+    SendDlgItemMessageW(active(), IDC_SCOPE, CB_SETCURSEL, 1, 0);
     SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDC_SCOPE, CBN_SELCHANGE), 0);
-    CHECK(SendDlgItemMessageW(dialog, IDC_PROCESS, CB_GETCOUNT, 0, 0) > 0);
-    SendDlgItemMessageW(dialog, IDC_PROCESS, CB_SHOWDROPDOWN, FALSE, 0);
-    SetDlgItemTextW(dialog, IDC_PROCESS, L"Code.exe");
+    CHECK(SendDlgItemMessageW(active(),IDC_PROCESS,CB_GETCOUNT,0,0)==0);
+    SendMessageW(active(),WM_COMMAND,MAKEWPARAM(IDC_PROCESS,CBN_DROPDOWN),0);
+    CHECK(SendDlgItemMessageW(active(), IDC_PROCESS, CB_GETCOUNT, 0, 0) > 0);
+    SendDlgItemMessageW(active(), IDC_PROCESS, CB_SHOWDROPDOWN, FALSE, 0);
+    SetDlgItemTextW(active(), IDC_PROCESS, L"Code.exe");
     click(IDC_ADD);
-    CHECK(SendDlgItemMessageW(dialog, IDC_NAMES, LB_GETCOUNT, 0, 0) == 1);
+    CHECK(SendDlgItemMessageW(active(), IDC_NAMES, LB_GETCOUNT, 0, 0) == 1);
     capture(dialog, "sources.bmp");
-    click(IDC_KEYS);
+    click(IDD_HOTKEYS);
     CHECK(visible(IDC_HOTKEY1) && visible(IDC_HOTKEY5) && visible(IDC_CLEAR5) && visible(IDC_SKIP_LABEL));
     CHECK(!visible(IDC_SCOPE) && !visible(IDC_AUTO));
-    auto skip_key=[&]{return SendDlgItemMessageW(dialog,IDC_HOTKEY5,HKM_GETHOTKEY,0,0);};
+    auto skip_key=[&]{return SendDlgItemMessageW(GetDlgItem(dialog,IDD_HOTKEYS),IDC_HOTKEY5,HKM_GETHOTKEY,0,0);};
     CHECK(skip_key()==0);
     click(IDC_SUGGEST);
     CHECK(skip_key()==recommended[skip_shortcut]);
@@ -500,20 +664,21 @@ int main(int argc, char** argv) try {
     CHECK(applied.scope == Scope::Exclude && applied.excluded == std::vector<std::wstring>{L"Code.exe"});
     click(IDC_CLEAR5);
     CHECK(skip_key()==0 && applied.keys[skip_shortcut]!=0 && view.dirty());
-    SendDlgItemMessageW(dialog,IDC_HOTKEY5,HKM_SETHOTKEY,chord(VK_F9,HOTKEYF_ALT),0);
+    SendDlgItemMessageW(active(),IDC_HOTKEY5,HKM_SETHOTKEY,chord(VK_F9,HOTKEYF_ALT),0);
     CHECK(skip_key()==chord(VK_F9,HOTKEYF_ALT) && view.dirty());
     click(IDC_CLEAR1);
-    click(IDC_APPS);
-    SendDlgItemMessageW(dialog, IDC_NAMES, LB_SETCURSEL, 0, 0);
+    click(IDD_SOURCES);
+    SendDlgItemMessageW(active(), IDC_NAMES, LB_SETCURSEL, 0, 0);
     click(IDC_REMOVE);
     click(IDC_APPLY);
     CHECK(count == 2 && !login && applied.keys[0] == 0 && applied.excluded.empty());
     CHECK(applied.keys[skip_shortcut]==chord(VK_F9,HOTKEYF_ALT) && !view.dirty());
     CHECK(!IsWindowVisible(dialog));
     CHECK(!visible(IDC_LANGUAGE));
-    click(IDC_GENERAL);
-    CHECK(visible(IDC_LANGUAGE) && IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
-    SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,2,0);
+    click(IDD_GENERAL);
+    CHECK(visible(IDC_LANGUAGE) && active()==GetDlgItem(dialog,IDD_GENERAL));
+    SendDlgItemMessageW(active(),IDC_LANGUAGE,CB_SETCURSEL,2,0);
+    SendMessageW(active(),WM_COMMAND,MAKEWPARAM(IDC_LANGUAGE,CBN_SELCHANGE),0);
     CHECK(language==Language::Chinese && changes==0);
     click(IDC_APPLY);
     CHECK(count==2 && changes==1 && language==Language::English);
@@ -521,38 +686,39 @@ int main(int argc, char** argv) try {
     GetWindowTextW(dialog,title,64);
     CHECK(std::wstring_view(title)==L"TeXHop Settings");
     measure(dialog);
-    CHECK(IsDlgButtonChecked(dialog,IDC_GENERAL)==BST_CHECKED);
-    CHECK(IsDlgButtonChecked(dialog,IDC_WPS)==BST_CHECKED && !view.dirty());
-    CHECK(IsDlgButtonChecked(dialog,IDC_WPP)==BST_CHECKED);
+    CHECK(active()==GetDlgItem(dialog,IDD_GENERAL));
+    CHECK(IsDlgButtonChecked(active(),IDC_WPS)==BST_CHECKED && !view.dirty());
+    CHECK(IsDlgButtonChecked(active(),IDC_WPP)==BST_CHECKED);
     capture(dialog,"general-en.bmp");
-    click(IDC_STYLE);
+    click(IDD_APPEARANCE);
     measure(dialog);
     capture(dialog,"appearance-en.bmp");
-    click(IDC_APPS);
+    click(IDD_SOURCES);
     measure(dialog);
-    CHECK(IsDlgButtonChecked(dialog,IDC_APPS)==BST_CHECKED);
+    CHECK(active()==GetDlgItem(dialog,IDD_SOURCES));
     capture(dialog,"sources-en.bmp");
-    click(IDC_KEYS);
-    CHECK(IsDlgButtonChecked(dialog,IDC_KEYS)==BST_CHECKED);
+    click(IDD_HOTKEYS);
+    CHECK(active()==GetDlgItem(dialog,IDD_HOTKEYS));
     CHECK(skip_key()==chord(VK_F9,HOTKEYF_ALT));
     wchar_t skip_text[64]{};
-    GetDlgItemTextW(dialog,IDC_SKIP_LABEL,skip_text,64);
+    GetDlgItemTextW(active(),IDC_SKIP_LABEL,skip_text,64);
     CHECK(std::wstring_view(skip_text)==L"Skip next copy");
     measure(dialog);
     capture(dialog,"hotkeys-en.bmp");
-    click(IDC_STYLE);
+    click(IDD_APPEARANCE);
     click(IDC_THEME_DARK);
     click(IDC_APPLY);
-    click(IDC_KEYS);
+    click(IDD_HOTKEYS);
     capture(dialog,"hotkeys-en-dark.bmp");
-    click(IDC_APPS);
+    click(IDD_SOURCES);
     capture(dialog,"sources-en-dark.bmp");
-    click(IDC_STYLE);
+    click(IDD_APPEARANCE);
     capture(dialog,"appearance-en-dark.bmp");
     click(IDC_THEME_LIGHT);
     click(IDC_APPLY);
-    click(IDC_GENERAL);
-    SendDlgItemMessageW(dialog,IDC_LANGUAGE,CB_SETCURSEL,1,0);
+    click(IDD_GENERAL);
+    SendDlgItemMessageW(active(),IDC_LANGUAGE,CB_SETCURSEL,1,0);
+    SendMessageW(active(),WM_COMMAND,MAKEWPARAM(IDC_LANGUAGE,CBN_SELCHANGE),0);
     click(IDC_APPLY);
     CHECK(count==2 && changes==2 && language==Language::Chinese);
     RecentConversion recent;
@@ -612,27 +778,62 @@ int main(int argc, char** argv) try {
         log.activity.listening=true;
         log.activity.reader_online=true;
         log.activity.mode=Mode::Auto;
-        log.activity.notifications=3;
+        log.activity.notifications=7;
         log.activity.ignored=1;
-        log.activity.submitted=2;
+        log.activity.submitted=6;
         auto record=sample;
         record.started=Clock::now();
-        CHECK(log.record(record,Clock::now()));
+        for (auto n:{3u,0u,12u,2u}) {
+            auto item=record;
+            item.mode=n==12?Mode::Manual:Mode::Auto;
+            item.elapsed=std::chrono::milliseconds(2+4*n);
+            if (n) {
+                item.profile=inspection::Profile{true,inspection::Structure::Attribute,inspection::Layout::Paragraph,
+                    InputPath::Rich,n,0,0,0,0,{},Conflict::None,true};
+                item.read_time=std::chrono::milliseconds(1);
+                item.render_time=std::chrono::milliseconds(n*4);
+                item.publish_time=std::chrono::milliseconds(1);
+            } else {
+                item.profile.reset();
+                item.read_time=item.elapsed;
+                item.render_attempted=item.publish_attempted=false;
+                item.commit.state=CommitState::Unchanged;
+                item.commit.error=ClipboardError::NoMath;
+            }
+            CHECK(log.record(item,Clock::now()));
+        }
+        auto partial=record;
         record.commit.state=CommitState::Unchanged;
         record.commit.error=ClipboardError::Protected;
+        record.elapsed=record.read_time=std::chrono::milliseconds(1);
         record.profile.reset();
         record.render_attempted=record.publish_attempted=false;
         CHECK(log.record(record,Clock::now()));
+        CHECK(log.record(partial,Clock::now()));
         center.refresh();
-        CHECK(SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_GETCOUNT,0,0)==2);
-        SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_SETSEL,TRUE,0);
-        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_LIST,LBN_SELCHANGE),0);
+        const auto list=GetDlgItem(diag.get(),IDC_RECORD_LIST);
+        CHECK(ListView_GetItemCount(list)==6 && Header_GetItemCount(ListView_GetHeader(list))==5);
+        CHECK(ListView_GetSelectedCount(list)==1 && center.selected().front().ordinal==6);
+        const auto tech=GetDlgItem(diag.get(),IDC_RECORD_TECH_TEXT);
+        CHECK(!(GetWindowLongPtrW(tech,GWL_STYLE)&WS_VISIBLE) && GetWindowTextLengthW(tech)==0);
         CHECK(GetWindowTextLengthW(GetDlgItem(diag.get(),IDC_RECORD_INFO))>0);
         measure(diag.get());
         capture(diag.get(),lang==Language::English ? "center-en.bmp":"center.bmp");
         CHECK(IsWindowEnabled(GetDlgItem(diag.get(),IDC_RECORD_EXPORT)));
-        SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_SETSEL,TRUE,1);
-        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_LIST,LBN_SELCHANGE),0);
+        SendMessageW(diag.get(),WM_COMMAND,IDC_RECORD_TECH,0);
+        CHECK((GetWindowLongPtrW(tech,GWL_STYLE)&WS_VISIBLE) && GetWindowTextLengthW(tech)>0);
+        wchar_t metrics[256]{};
+        GetDlgItemTextW(diag.get(),IDC_TRACE_STATUS,metrics,256);
+        CHECK(std::wstring_view(metrics).find(L'7')!=std::wstring_view::npos);
+        measure(diag.get());
+        capture(diag.get(),lang==Language::English?"center-tech-en.bmp":"center-tech.bmp");
+        SendMessageW(diag.get(),WM_COMMAND,IDC_RECORD_TECH,0);
+        CHECK(!(GetWindowLongPtrW(tech,GWL_STYLE)&WS_VISIBLE));
+        ListView_SetItemState(list,1,LVIS_SELECTED,LVIS_SELECTED);
+        CHECK(ListView_GetSelectedCount(list)==2);
+        center.translate();
+        CHECK(ListView_GetSelectedCount(list)==2);
+        ListView_SetItemState(list,1,0,LVIS_SELECTED);
         auto conflict=record;
         conflict.profile=inspection::Profile{true,inspection::Structure::Attribute,inspection::Layout::Paragraph,
             InputPath::Rich,0,0,0,0,2,ConvertCode::SourceMismatch,Conflict::Exponent,false};
@@ -676,15 +877,16 @@ int main(int argc, char** argv) try {
         SendDlgItemMessageW(preview.get(),IDC_EXPORT_EXTENDED,BM_CLICK,0,0);
         preview.reset();
         CHECK(IsWindow(diag.get()) && log.active(Clock::now()));
-        CHECK(log.entries().size()==2);
+        CHECK(log.entries().size()==6);
         // After the modeless preview loses focus the hidden button cannot
         // reliably take a simulated mouse click. Exercise its notification.
         CHECK(IsWindowEnabled(GetDlgItem(diag.get(),IDC_RECORD_TOGGLE)));
         SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_TOGGLE,BN_CLICKED),
                      reinterpret_cast<LPARAM>(GetDlgItem(diag.get(),IDC_RECORD_TOGGLE)));
-        CHECK(!log.active(Clock::now()) && log.entries().size()==2);
-        SendMessageW(diag.get(),WM_COMMAND,MAKEWPARAM(IDC_RECORD_CLEAR,BN_CLICKED),0);
-        CHECK(log.entries().empty() && !SendDlgItemMessageW(diag.get(),IDC_RECORD_LIST,LB_GETCOUNT,0,0));
+        CHECK(!log.active(Clock::now()) && log.entries().size()==6);
+        log.clear(Clock::now());
+        center.refresh();
+        CHECK(log.entries().empty() && !ListView_GetItemCount(list));
     }
     canRestore=false;
     status.refresh();

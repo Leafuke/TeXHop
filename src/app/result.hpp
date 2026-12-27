@@ -16,4 +16,6 @@ private:
 std::wstring problem_text(const ConvertReason& error);
 std::wstring conversion_line(const Report& report, bool compact);
 std::wstring describe(const Report& result);
+Msg confirmation_warning(FormatRisk risk) noexcept;
+std::wstring pending_copy_text(bool skip,std::chrono::system_clock::time_point deadline);
 } // namespace texhop

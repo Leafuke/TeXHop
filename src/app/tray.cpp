@@ -42,7 +42,7 @@ class Tray final {
 public:
     int run(HINSTANCE instance, bool quiet, bool idle_test,Clock::time_point launched) {
         launched_=launched;
-        INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS};
+        INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_HOTKEY_CLASS|ICC_TAB_CLASSES|ICC_LISTVIEW_CLASSES};
         if (!InitCommonControlsEx(&controls)) return 1;
         WNDCLASSW wc{};
         wc.lpfnWndProc = dispatch;
@@ -110,7 +110,7 @@ public:
             if (wait==WAIT_OBJECT_0) SendMessageW(hwnd_,results_message,0,0);
             if (!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) continue;
             if (msg.message==WM_QUIT) return failed_ ? 1 : 0;
-            if (windows_.translate(msg)) continue;
+            if ((settings_ && settings_->navigate(msg)) || windows_.translate(msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -144,7 +144,14 @@ private:
     bool skipping() const noexcept { return automatic_ && gate_.armed(); }
     // Reports from an earlier copy may arrive while the next copy is armed.
     const wchar_t* tray_status() const noexcept {
-        return skipping() ? tr(Msg::SkipReady) : status_.c_str();
+        return gate_.armed() ? armed_status_.c_str() : status_.c_str();
+    }
+    void update_deadline() {
+        if (!gate_.armed()) return;
+        // A fixed local deadline stays useful even while Explorer holds a menu
+        // open. Only the steady-clock gate decides whether the copy qualifies.
+        const auto left=std::chrono::duration_cast<std::chrono::system_clock::duration>(gate_.deadline()-Clock::now());
+        armed_status_=pending_copy_text(skipping(),std::chrono::system_clock::now()+left);
     }
     void update_icon(NOTIFYICONDATAW& icon) const noexcept {
         icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
@@ -223,8 +230,12 @@ private:
     }
     void update_diagnostics() {
         update_status();
-        capture_.poll(Clock::now());
-        center_.refresh();
+        if (windows_.find(IDD_CENTER)) center_.refresh();
+        else {
+            const auto now=Clock::now();
+            history_.expire(now);
+            capture_.poll(now);
+        }
     }
     void expire_summary(DWORD seq) {
         if (!recent_.expire(seq)) return;
@@ -344,6 +355,7 @@ private:
         }, [this](Language choice) {
             if (!save_language(config_,choice)) return false;
             select_language(choice);
+            update_deadline();
             details_.refresh();
             center_.translate();
             if (auto h=windows_.find(IDD_ABOUT)) {
@@ -368,9 +380,10 @@ private:
             if (!save_appearance(config_,appearance)) return false;
             toast_.hide();
             ui::appearance=appearance;
-            windows_.visit([](int,HWND h){ui::refresh(h);});
+            windows_.visit([](int id,HWND h){if (id!=IDD_SETTINGS) ui::refresh(h);});
             return true;
         });
+        settings_->sync_automatic(automatic_,settings_current());
         if (!windows_.open(hwnd_,IDD_SETTINGS,SettingsDialog::dispatch,settings_.get()))
             set_status(Msg::SettingsFailed,true,true);
     }
@@ -426,10 +439,13 @@ private:
         if (left.count() <= 0) show_progress();
         else SetTimer(hwnd_, show_timer, static_cast<UINT>(left.count()), nullptr);
     }
-    bool arm_next() noexcept {
+    bool arm_next() {
         constexpr auto timeout=std::chrono::duration_cast<std::chrono::milliseconds>(OnceGate::timeout);
         if (listening_ && gate_.arm(GetClipboardSequenceNumber(),Clock::now()) &&
-            SetTimer(hwnd_,arm_timer,static_cast<UINT>(timeout.count()),nullptr)) return true;
+            SetTimer(hwnd_,arm_timer,static_cast<UINT>(timeout.count()),nullptr)) {
+            update_deadline();
+            return true;
+        }
         disarm();
         return false;
     }
@@ -602,8 +618,8 @@ private:
         KillTimer(hwnd_,stage_timer);
         toast_.hide();
         set_status(Msg::Confirming,false);
-        if (!windows_.open(hwnd_,IDD_CONFIRM_TEXT,Confirmation::dispatch,
-                           reinterpret_cast<void*>(r.commit.job_id))) {
+        Confirmation prompt{r.commit.job_id,r.risk};
+        if (!windows_.open(hwnd_,IDD_CONFIRM_TEXT,Confirmation::dispatch,&prompt)) {
             worker_->decide(r.commit.job_id,false);
             confirm_seq_=0;
         }
@@ -845,9 +861,7 @@ private:
         case WM_TIMER:
             if (w == diagnostic_timer) {
                 const auto now=Clock::now();
-                history_.expire(now);
-                capture_.poll(now);
-                update_status();
+                update_diagnostics();
                 if (!capture_.watching() && !listening_ && registered_) sync_watcher();
                 if (!windows_.find(IDD_CENTER) && !history_.active(now) && history_.entries().empty() &&
                     !capture_.active()) KillTimer(hwnd_,diagnostic_timer);
@@ -884,7 +898,7 @@ private:
     std::filesystem::path config_;
     std::unique_ptr<Hotkeys> hotkeys_;
     bool guide_tip_{},paused_{}, listening_{}, has_icon_{}, quitting_{}, failed_{};
-    std::wstring status_;
+    std::wstring status_,armed_status_;
     Msg status_key_{Msg::Initial};
     bool result_status_{}, registered_{};
     diagnostics::History history_;

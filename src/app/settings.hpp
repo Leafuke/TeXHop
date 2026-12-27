@@ -15,13 +15,20 @@ public:
                    ApplyStyle apply_style = {});
     void sync_automatic(bool enabled, bool saved);
     bool dirty() const;
+    bool navigate(const MSG& msg);
     bool open() const noexcept { return hwnd_!=nullptr; }
     static INT_PTR CALLBACK dispatch(HWND, UINT, WPARAM, LPARAM) noexcept;
 private:
     void init();
     void translate();
+    static INT_PTR CALLBACK page_proc(HWND,UINT,WPARAM,LPARAM) noexcept;
+    HWND sheet(int id) const noexcept { return pages_[id-IDD_GENERAL]; }
     void page(int id);
-    void sample();
+    void layout();
+    void translate_page(int id);
+    void notice_hint();
+    Keys keys() const;
+    void update_apply() const;
     void refresh_list();
     void processes();
     void add(std::wstring name);
@@ -38,7 +45,8 @@ private:
     ApplyLanguage apply_language_;
     ApplyStyle apply_style_;
     Appearance appearance_;
-    int page_{IDC_GENERAL};
+    std::array<HWND,4> pages_{};
+    int page_{IDD_GENERAL};
     bool login_touched_{}, retry_save_{};
 };
 } // namespace texhop

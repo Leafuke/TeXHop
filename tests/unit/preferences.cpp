@@ -3,6 +3,7 @@
 #include "app/window_manager.hpp"
 #include "app/result.hpp"
 #include "fake_port.hpp"
+#include <ctime>
 #include <fstream>
 #include <wil/resource.h>
 #include <set>
@@ -171,6 +172,27 @@ TEST(T76) {
     CHECK(std::filesystem::remove(dir/L"skip-key.v1"));
     CHECK(std::filesystem::remove(file));
     CHECK(std::filesystem::remove(dir));
+}
+TEST(T237) {
+    CHECK(confirmation_warning(FormatRisk::Object)==Msg::LossObject);
+    CHECK(confirmation_warning(FormatRisk::Additional)==Msg::LossAdditional);
+    CHECK(confirmation_warning(FormatRisk::Formatting)==Msg::LossFormatting);
+    CHECK(confirmation_warning(FormatRisk::Chat)==Msg::LossChat);
+    std::tm local{};
+    local.tm_year=126;
+    local.tm_mon=4;
+    local.tm_mday=12;
+    local.tm_hour=12;
+    local.tm_min=59;
+    local.tm_sec=42;
+    local.tm_isdst=-1;
+    const auto deadline=std::chrono::system_clock::from_time_t(std::mktime(&local))+OnceGate::timeout;
+    for (auto lang:{Language::Chinese,Language::English}) {
+        select_language(lang);
+        CHECK(pending_copy_text(true,deadline)==message_text(Msg::SkipUntil,L"13:00:12"));
+        CHECK(pending_copy_text(false,deadline)==message_text(Msg::OnceUntil,L"13:00:12"));
+        CHECK(pending_copy_text(true,deadline)!=pending_copy_text(false,deadline));
+    }
 }
 TEST(T77) {
     CHECK(resolve_language(Language::System,0x0804)==Language::Chinese);

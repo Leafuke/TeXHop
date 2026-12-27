@@ -12,7 +12,7 @@ constexpr bool use_dark(Theme theme,bool system_dark,bool contrast) noexcept {
     return !contrast && (theme==Theme::Dark || (theme==Theme::System && system_dark));
 }
 Colors palette(Theme theme) noexcept;
+Colors colors(HWND dialog) noexcept;
 void attach(HWND dialog,int resource);
 void refresh(HWND dialog) noexcept;
-void preview_theme(HWND dialog) noexcept;
 }

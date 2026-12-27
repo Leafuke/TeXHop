@@ -1,22 +1,31 @@
 #pragma once
-#include "app/language.hpp"
+#include "app/result.hpp"
 #include "app/theme.hpp"
 #include "ids.h"
 
 namespace texhop {
-// Only a task ID crosses the window boundary. Never pass text or a handle
-// borrowed from the clipboard to a dialog or its message queue.
+// Copy only the job ID and risk category during synchronous dialog creation.
+// The snapshot and the conversion result remain with the worker.
 struct Confirmation {
+    std::uint64_t job;
+    FormatRisk risk;
     static constexpr UINT decided=WM_APP+10;
     static void labels(HWND h) {
-        SetWindowTextW(h,tr(Msg::TextOnlyTitle));
-        SetDlgItemTextW(h,IDC_CONFIRM_WARNING,tr(Msg::TextOnlyWarning));
+        SetWindowTextW(h,tr(Msg::AppTitle));
+        SetDlgItemTextW(h,IDC_CONFIRM_TITLE,tr(Msg::TextOnlyTitle));
+        const auto risk=static_cast<FormatRisk>(GetWindowLongPtrW(h,GWLP_USERDATA));
+        SetDlgItemTextW(h,IDC_CONFIRM_WARNING,message_text(Msg::TextOnlyWarning,tr(confirmation_warning(risk))).c_str());
+        SetDlgItemTextW(h,IDC_CONFIRM_LIMIT,tr(Msg::ConfirmLimit));
         SetDlgItemTextW(h,IDCANCEL,tr(Msg::Cancel));
         SetDlgItemTextW(h,IDOK,tr(Msg::ConfirmText));
     }
     static INT_PTR CALLBACK dispatch(HWND h,UINT msg,WPARAM w,LPARAM l) noexcept try {
         if (msg==WM_INITDIALOG) {
-            SetWindowLongPtrW(h,DWLP_USER,l);
+            const auto& prompt=*reinterpret_cast<const Confirmation*>(l);
+            SetWindowLongPtrW(h,DWLP_USER,static_cast<LONG_PTR>(prompt.job));
+            SetWindowLongPtrW(h,GWLP_USERDATA,static_cast<LONG_PTR>(prompt.risk));
+            SendDlgItemMessageW(h,IDC_CONFIRM_ICON,STM_SETICON,
+                reinterpret_cast<WPARAM>(LoadIconW(nullptr,IDI_WARNING)),0);
             labels(h);
             ui::attach(h,IDD_CONFIRM_TEXT);
             return TRUE;

@@ -46,6 +46,7 @@ struct Activity {
     Mode mode{};
     unsigned notifications{}, ignored{}, submitted{}, replaced{}, completed{}, evicted{};
     unsigned self{}, duplicate{}, inactive{}, unavailable{}, skipped{}, lost{};
+    bool operator==(const Activity&) const = default;
     void reset() noexcept {
         notifications=ignored=submitted=replaced=completed=evicted=0;
         self=duplicate=inactive=unavailable=skipped=lost=0;

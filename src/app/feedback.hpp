@@ -65,6 +65,7 @@ private:
     std::wstring text_;
     bool complete_{}, issue_{};
     int unit_{46};
+    wil::unique_hfont font_;
     wil::unique_hwnd window_;
 };
 } // namespace texhop

@@ -1,6 +1,24 @@
 #include "app/result.hpp"
+#include <ctime>
 
 namespace texhop {
+Msg confirmation_warning(FormatRisk risk) noexcept {
+    switch (risk) {
+    case FormatRisk::Formatting: return Msg::LossFormatting;
+    case FormatRisk::Chat: return Msg::LossChat;
+    case FormatRisk::Object: return Msg::LossObject;
+    default: return Msg::LossAdditional;
+    }
+}
+
+std::wstring pending_copy_text(bool skip,std::chrono::system_clock::time_point deadline) {
+    const auto time=std::chrono::system_clock::to_time_t(std::chrono::floor<std::chrono::seconds>(deadline));
+    std::tm local{};
+    if (localtime_s(&local,&time)!=0) return tr(skip?Msg::SkipReady:Msg::OnceReady);
+    const auto stamp=std::format(L"{:02}:{:02}:{:02}",local.tm_hour,local.tm_min,local.tm_sec);
+    return message_text(skip?Msg::SkipUntil:Msg::OnceUntil,stamp);
+}
+
 namespace {
 Msg reason(const ConvertReason& error) noexcept {
     switch(error.code) {
