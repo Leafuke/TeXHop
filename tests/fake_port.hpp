@@ -91,7 +91,7 @@ struct Fake final : ClipboardPort {
     std::uintptr_t owner_id() noexcept override { return identity; }
     std::wstring source{L"ChatGPT.exe"};
     std::wstring source_name() override { return source; }
-    std::expected<ClipboardFormats, ClipboardError> formats() noexcept override {
+    std::expected<ClipboardFormats, ClipboardError> formats(FormatNames* names=nullptr) noexcept override {
         if (!opened) invalid_access = true;
         if (fail_enum) return std::unexpected(Error::ReadFailed);
         auto result = extra;
@@ -99,7 +99,13 @@ struct Fake final : ClipboardPort {
         result.html = !at(F::Html).empty();
         result.history = !at(F::History).empty();
         result.cloud = !at(F::Cloud).empty();
-        result.dedicated_math |= !at(F::Marker).empty();
+        result.marker=!at(F::Marker).empty();
+        result.dedicated_math |= result.marker;
+        if (names) {
+            if (result.text) names->append(L"CF_UNICODETEXT");
+            if (result.html) names->append(L"HTML Format");
+            if (result.unknown) names->append(L"Test \"attachment\"");
+        }
         result.unknown |= !at(F::Wps).empty() || !at(F::Wpp).empty();
         return result;
     }

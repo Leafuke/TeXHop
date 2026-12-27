@@ -1,5 +1,6 @@
 #include "app/center.hpp"
 #include "app/export_dialog.hpp"
+#include "app/interaction.hpp"
 #include "app/result.hpp"
 #include "core/unicode.hpp"
 #include "ids.h"
@@ -23,7 +24,16 @@ Msg state_label(const Event& e) {
         return (e.profile && e.profile->literal) || e.wps_literal || e.clipboard==ClipboardError::WpsFailed
             ? Msg::RecordPartial : Msg::RecordOK;
     case CommitState::Restored: return Msg::RecordRestored;
-    case CommitState::Unchanged: return processing_failed(e.clipboard) ? Msg::RecordFailed : Msg::RecordSkipped;
+    case CommitState::Unchanged:
+        if (processing_failed(e.clipboard)) return Msg::RecordFailed;
+        if (e.clipboard==ClipboardError::None && e.profile && e.profile->issue) {
+            switch (*e.profile->issue) {
+            case ConvertCode::NoMath: case ConvertCode::AlreadyStructured: case ConvertCode::Cancelled: break;
+            case ConvertCode::EngineError: case ConvertCode::InvalidStructure: return Msg::RecordFailed;
+            default: return Msg::ReviewInput;
+            }
+        }
+        return Msg::RecordSkipped;
     default: return Msg::RecordFailed;
     }
 }
@@ -37,6 +47,7 @@ std::wstring explanation(const Event& e) {
     view.wps_requested=e.wps_requested;
     view.wpp_requested=e.wpp_requested;
     view.mode=e.mode;
+    view.read_detail=e.read_detail;
     view.risk=e.risk;
     view.limited_restore=e.limited_restore;
     if (e.clipboard==ClipboardError::WpsFailed) return describe(view);
@@ -90,8 +101,16 @@ std::wstring technical(const Event& e) {
     if (e.startup)
         line+=L"\r\n"+message_text(Msg::StartupTimesLabel,e.startup->config_ms,e.startup->shell_ms,e.startup->ready_ms);
     if (e.reader_restarted) line+=std::wstring(L"\r\n")+tr(Msg::ReaderRestarted);
-    if (e.confirmation_ms) line+=L"\r\n"+message_text(Msg::DecisionTime,e.confirmation_ms);
+    if (e.decision_attempted) line+=L"\r\n"+message_text(Msg::DecisionTime,e.confirmation_ms);
     if (e.queue_ms>0) line+=L"\r\n"+message_text(Msg::QueueTime,e.queue_ms);
+    if (e.read_detail!=ReadDetail::None)
+        line+=L"\r\n"+message_text(Msg::ReaderReason,to_utf16(diagnostics::detail(e.read_detail)).value());
+    if (e.relative_ms) line+=L"\r\n"+message_text(Msg::ElapsedFromStart,e.ordinal,*e.relative_ms);
+    if (e.first_wps_issue) line+=L"\r\n"+message_text(Msg::WpsNote,e.first_wps_issue,e.wps_literal);
+    auto us=[](const std::optional<long long>& t){return t?std::to_wstring(*t):L"—";};
+    if (e.selection_us || e.prepare_us)
+        line+=L"\r\n"+message_text(Msg::ExtraTimes,us(e.selection_us),us(e.load_us),us(e.render_us),
+                                      us(e.validation_us),us(e.prepare_us));
     if (const auto& p=e.profile) {
         constexpr const wchar_t* structures[]{L"TeX",L"HTML + TeX",L"MathML",L"KaTeX",L"MathML + TeX"};
         const auto route=p->route==InputPath::Rich ? tr(Msg::Rich) :
@@ -117,7 +136,7 @@ std::vector<Event> DiagnosticsDialog::selected() const {
 
 void DiagnosticsDialog::selection() {
     const auto chosen=selected();
-    EnableWindow(GetDlgItem(window_,IDC_RECORD_EXPORT),!chosen.empty());
+    EnableWindow(GetDlgItem(window_,IDC_RECORD_EXPORT),!chosen.empty() || history_.session());
     std::wstring line;
     if (chosen.empty()) line=tr(history_.entries().empty()?Msg::RecordEmpty:Msg::RecordSelect);
     else if (chosen.size()>1) line=message_text(Msg::RecordChosen,chosen.size());
@@ -152,6 +171,41 @@ void DiagnosticsDialog::translate() {
             SendMessageW(list,LB_SETSEL,TRUE,i);
     selection();
 }
+void DiagnosticsDialog::capture_status(Clock::time_point now) {
+    using State=diagnostics::CaptureSession::State;
+    if (capture_) capture_->poll(now);
+    const auto state=capture_?capture_->state():State::Idle;
+    const auto left=capture_?std::chrono::ceil<std::chrono::seconds>(capture_->deadline()-now).count():0;
+    std::wstring info;
+    switch (state) {
+    case State::Ready: {
+        const auto data=capture_->original(now);
+        std::size_t bytes{};
+        for (const auto& item:data->files) if (item) bytes+=item->size();
+        info=message_text(Msg::CaptureReady,(bytes+1023)/1024,left);
+        break;
+    }
+    case State::Waiting: info=message_text(Msg::CaptureWait,left);break;
+    case State::Selected: info=message_text(Msg::CaptureSelected,left);break;
+    case State::Running: info=tr(Msg::CaptureWorking);break;
+    case State::Expired: info=tr(Msg::CaptureExpired);break;
+    case State::Rejected: {
+        const std::string_view why=capture_->rejected();
+        const std::wstring reason=why=="protected"?tr(Msg::Protected):
+            why=="source-denied"?tr(Msg::Denied):why=="cancelled"?tr(Msg::Cancelled):
+            why=="read-timeout"?tr(Msg::ReadTimeout):to_utf16(why).value();
+        info=message_text(Msg::CaptureReject,reason);
+        break;
+    }
+    default: info=tr(Msg::CaptureOff);break;
+    }
+    SetDlgItemTextW(window_,IDC_CAPTURE_INFO,info.c_str());
+    const bool ready=state==State::Ready;
+    SetDlgItemTextW(window_,IDC_CAPTURE_ACTION,tr(ready?Msg::CaptureReview:Msg::CaptureStart));
+    EnableWindow(GetDlgItem(window_,IDC_CAPTURE_ACTION),ready || (capture_ && arm_ && !capture_->active() && !history_.activity.paused));
+    SetDlgItemTextW(window_,IDC_CAPTURE_DISCARD,tr(ready?Msg::CaptureDiscard:Msg::CaptureCancel));
+    EnableWindow(GetDlgItem(window_,IDC_CAPTURE_DISCARD),capture_ && capture_->active());
+}
 void DiagnosticsDialog::refresh() {
     if (!window_) return;
     const auto now=Clock::now();
@@ -163,7 +217,15 @@ void DiagnosticsDialog::refresh() {
         message_text(Msg::RecordIdle,entries.size());
     SetDlgItemTextW(window_,IDC_RECORD_STATUS,label.c_str());
     SetDlgItemTextW(window_,IDC_RECORD_TOGGLE,tr(left?Msg::RecordStop:Msg::RecordStart));
-    EnableWindow(GetDlgItem(window_,IDC_RECORD_CLEAR),!entries.empty());
+    capture_status(now);
+    const auto& a=history_.activity;
+    const auto status=message_text(Msg::MonitorStatus,tr(mode_label(a.mode)),
+        tr(a.paused?Msg::Paused:a.listener_failed?Msg::ListenFailed:a.listening?Msg::Listening:Msg::NotListening),
+        tr(a.reader_online?Msg::ReaderRunning:Msg::ReaderIdle));
+    SetDlgItemTextW(window_,IDC_TRACE_STATUS,history_.session()?
+        message_text(Msg::TraceState,status,a.notifications,a.ignored,a.submitted,a.replaced,a.completed).c_str():status.c_str());
+    EnableWindow(GetDlgItem(window_,IDC_RECORD_CLEAR),!entries.empty() || a.available() || (capture_ && capture_->active()));
+    EnableWindow(GetDlgItem(window_,IDC_RECORD_EXPORT),history_.session() || SendDlgItemMessageW(window_,IDC_RECORD_LIST,LB_GETSELCOUNT,0,0)>0);
     const auto list=GetDlgItem(window_,IDC_RECORD_LIST);
     // Remove expired rows in place so a new copy never changes the selection.
     auto count=SendMessageW(list,LB_GETCOUNT,0,0);
@@ -214,11 +276,32 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
     const auto now=Clock::now();
     switch (LOWORD(w)) {
     case IDC_RECORD_TOGGLE: if (log.active(now)) log.stop(); else log.start(now); break;
-    case IDC_RECORD_CLEAR: log.clear(now); break;
+    case IDC_RECORD_CLEAR:
+        log.clear(now);
+        if (self->capture_) self->capture_->discard();
+        break;
+    case IDC_CAPTURE_DISCARD:
+        if (self->capture_) self->capture_->discard();
+        break;
+    case IDC_CAPTURE_ACTION: {
+        auto* capture=self->capture_;
+        if (!capture) break;
+        capture->poll(now);
+        if (capture->state()==diagnostics::CaptureSession::State::Ready) {
+            ExportDialog(*capture).show(hwnd);
+        } else if (self->arm_ && !capture->active()) {
+            ui::ShortcutScope blocked;
+            if (MessageBoxW(hwnd,tr(Msg::CapturePrompt),tr(Msg::CaptureTitle),
+                    MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES && !self->arm_())
+                MessageBoxW(hwnd,tr(Msg::CapturePromptFail),tr(Msg::CaptureTitle),MB_OK|MB_ICONWARNING);
+        }
+        break;
+    }
     case IDC_RECORD_EXPORT: {
         self->refresh();
         auto chosen=self->selected();
-        if (!chosen.empty()) ExportDialog(std::move(chosen)).show(hwnd);
+        if (log.session()) ExportDialog(std::move(chosen),log.activity).show(hwnd);
+        else if (!chosen.empty()) ExportDialog(std::move(chosen)).show(hwnd);
         break;
     }
     case IDC_RECORD_LIST: if (HIWORD(w)==LBN_SELCHANGE) self->selection(); break;

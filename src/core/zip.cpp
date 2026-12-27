@@ -4,8 +4,7 @@
 #include <stdexcept>
 
 namespace texhop {
-namespace {
-std::uint32_t crc32(std::string_view bytes) noexcept {
+static std::uint32_t crc32(std::string_view bytes) noexcept {
     static constexpr auto table=[] {
         std::array<std::uint32_t,256> lookup{};
         for (std::uint32_t i=0;i<256;++i) {
@@ -19,12 +18,15 @@ std::uint32_t crc32(std::string_view bytes) noexcept {
     for (unsigned char byte:bytes) c=table[(c^byte)&255u]^(c>>8);
     return ~c;
 }
-}
 
 // Only stored ZIP32 entries. Sizes and CRCs are known up front. No directory
 // traversal, filesystem enumeration, subprocess, timestamps or extra fields.
-std::string stored_zip(std::span<const ZipPart> parts,std::stop_token stop) {
+template<class Part>
+std::string write_zip(std::span<const Part> parts,std::stop_token stop) {
     std::string out,central;
+    std::size_t needed=22;
+    for (const auto& part:parts) needed+=part.data.size()+76+2*part.name.size();
+    out.reserve(needed);
     const auto word=[](std::string& s,std::size_t x) {
         if (x>0xffffu) throw std::length_error("ZIP16");
         s.push_back(static_cast<char>(x&255));
@@ -70,4 +72,10 @@ std::string stored_zip(std::span<const ZipPart> parts,std::stop_token stop) {
     return out;
 }
 
+std::string stored_zip(std::span<const ZipPart> parts,std::stop_token stop) {
+    return write_zip(parts,stop);
+}
+std::string zip_views(std::span<const ZipView> parts,std::stop_token stop) {
+    return write_zip(parts,stop);
+}
 } // namespace texhop

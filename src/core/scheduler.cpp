@@ -26,14 +26,16 @@ void Scheduler::invalidate_locked() noexcept {
 
 std::uint64_t Scheduler::submit(Mode mode, std::uint32_t sequence,
                                 std::optional<Clock::time_point> deadline,
-                                std::shared_ptr<const SourcePolicy> sources,bool wps,bool wpp) {
+                                std::shared_ptr<const SourcePolicy> sources,bool wps,bool wpp,std::weak_ptr<CaptureTicket> ticket,bool* replaced) {
     if (!sequence) return 0;
     Job next;
     std::scoped_lock guard(lock_);
+    if (replaced) *replaced=queued_.has_value();
     invalidate_locked();
     next.request = {++counter_, mode, sequence, deadline, next.source.get_token(), std::move(sources)};
     next.request.wps=wps && mode!=Mode::Restore;
     next.request.wpp=wpp && mode!=Mode::Restore;
+    if (mode!=Mode::Restore) next.request.ticket=std::move(ticket);
     next.request.submitted = Clock::now();
     if (mode==Mode::Auto) {
         const auto limit=next.request.submitted+std::chrono::seconds(4);

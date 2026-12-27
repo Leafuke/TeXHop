@@ -13,7 +13,8 @@
 | WPS 公式、编号或表格导入不正确 | [公式映射](../src/core/omml/equation.cpp)、[正文与 DOCX](../src/core/omml/document.cpp)、[技术选型](MATH-CONVERSION.md) | [原生结构与来源](../tests/unit/wps.cpp)、[WPS 实测和复验](WPS.md) |
 | Word 中对齐、括号或矩阵位置不对 | [Office 适配](../scripts/office-math.js)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
 | 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/quickjs_engine.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
-| 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp) |
+| 单次原件及离线重放 | [授权和生命周期](../src/app/capture.cpp)、[协议与故障定位](DIAGNOSTICS.md) | [读取边界](../tests/unit/reader.cpp)、[重放工具](../tests/integration/replay.cpp) |
+| 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp)、[原件验收](../tests/integration/Test-DiagnosticReplay.ps1) |
 | 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc.in) | [偏好及快捷键](../tests/unit/preferences.cpp) |
 
 ## v0.11.0 的 WPS 入口
@@ -25,7 +26,7 @@
 - 窗口激活和托盘回调见 [window_manager.hpp](../src/app/window_manager.hpp)，设置草稿同步见 [settings.cpp](../src/app/settings.cpp)。确认降级的界面只携带任务号。
 - 先检查 [format_policy.cpp](../src/core/format_policy.cpp) 的格式分类，再检查 [clipboard.cpp](../src/core/clipboard.cpp) 的授权、版本和写入条件。增加来源时使用脱敏格式组合和特殊对象反例。
 - [读取协议](../src/core/reader_protocol.hpp)由主程序与同一个 EXE 的子进程共用。主进程负责作业对象、取消、超时和最终写回。新增使用工作线程的测试 EXE 时，必须明确分派内部读取入口。默认单元测试和基准的读取入口只注入伪输入。
-- 诊断代码新增等待确认、过期确认、读取超时、读取进程异常及退避、任务被替代等原因。导出仍只接受去除来源和正文的事件。
+- 诊断代码新增等待确认、过期确认、读取超时、读取进程异常及退避、任务被替代等原因。普通导出仍只接受去除来源和正文的事件。含原件的导出需要单独授权、逐项选择和确认。
 
 ## 编译和测试
 

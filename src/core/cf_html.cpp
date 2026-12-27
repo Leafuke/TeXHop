@@ -183,7 +183,9 @@ std::expected<DecodedHtml, CodecError> decode_cf_html(std::span<const std::byte>
 
 bool has_math_attribute(std::string_view html) noexcept {
     constexpr View names[]{"data-math-source","data-latex","data-tex"};
-    for (auto at=html.find_first_of("dD");at!=html.npos;at=html.find_first_of("dD",at+1)) {
+    // Each supported spelling starts with data-. Skip runs of non-attributes cheaply.
+    for (std::size_t at=0;at+8<html.size();++at) {
+        if ((html[at]!='d' && html[at]!='D') || html[at+4]!='-') continue;
         const auto rest=html.substr(at);
         for (auto name:names) {
             if (rest.size()>name.size() &&

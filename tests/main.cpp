@@ -9,7 +9,6 @@ namespace {
 std::expected<texhop::Snapshot,texhop::ClipboardError> mock_read(const texhop::Request& r) {
     using namespace texhop;
     auto port=std::make_unique<testing::Fake>();
-    port->seq=r.request_seq;
     if (r.job_id==9001) Sleep(8000);
     if (r.job_id==9002) ExitProcess(41);
     if (r.job_id==9003) port->extra.excluded=true;
@@ -23,6 +22,9 @@ std::expected<texhop::Snapshot,texhop::ClipboardError> mock_read(const texhop::R
         port->at(ClipboardFormat::Html)=encode_cf_html(testing::prior).value();
         port->at(ClipboardFormat::Text)=testing::unicode(L"\\(x\\)");
     }
+    if (r.job_id==9010) port->replace(L"plain sample");
+    if (r.job_id==9011) port->source.clear();
+    port->seq=r.request_seq;
     if (r.job_id==9008) {
         port->at(testing::F::Text)=testing::unicode(L"x");
         port->at(testing::F::Html)=encode_cf_html("<math><mi>x</mi></math>").value();

@@ -14,6 +14,8 @@
 #include <condition_variable>
 #include <string_view>
 
+int replay_report(const std::filesystem::path& dir);
+
 namespace {
 using namespace texhop;
 namespace fs=std::filesystem;
@@ -39,40 +41,12 @@ int show(const inspection::Review& review, bool save) {
     return 0;
 }
 
-int replay(const fs::path& dir) {
-    Snapshot sample{};
-    const auto text=dir/"input.txt", html=dir/"input.cfhtml";
-    auto read=[](const fs::path& path, auto& buffer, std::size_t max) {
-        auto n=fs::file_size(path);
-        if (n>max) throw std::length_error("oversized");
-        buffer.resize(static_cast<std::size_t>(n));
-        std::ifstream file(path,std::ios::binary);
-        file.exceptions(std::ios::failbit|std::ios::badbit);
-        file.read(reinterpret_cast<char*>(buffer.data()),static_cast<std::streamsize>(n));
-    };
-    std::string raw;
-    read(text,raw,1u<<20);
-    sample.original=to_utf16(raw).value();
-    if (fs::exists(html)) read(html,sample.html_backup,max_cf_html_bytes);
-    const auto replay=inspection::inspect(sample);
-    const auto expected=dir/"expected.json";
-    if (fs::exists(expected)) {
-        std::string wanted;
-        read(expected,wanted,4096);
-        if (!replay || inspection::expectation(*replay)!=wanted) {
-            std::puts("Synthetic result differs from expected.json.");
-            return 8;
-        }
-        std::puts("Synthetic result matches expected.json.");
-    }
-    return show(replay,false);
-}
 }
 
 int wmain(int argc, wchar_t** argv) try {
     if (argc>1 && std::wstring_view(argv[1])==texhop::reader::option) return texhop::reader::run();
     using namespace texhop;
-    if (argc==3 && std::wstring_view(argv[1])==L"--replay") return replay(argv[2]);
+    if (argc==3 && std::wstring_view(argv[1])==L"--replay") return replay_report(argv[2]);
     const std::wstring_view action = argc == 2 ? argv[1] : L"";
     if (action==L"--example") {
         Snapshot sample{};

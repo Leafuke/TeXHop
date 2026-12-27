@@ -23,6 +23,7 @@ enum class Phase { Idle, Queued, Reading, Converting, Confirming, Publishing, Re
 struct StartupTimes {
     long long config_ms{},shell_ms{},ready_ms{};
 };
+enum class FailureStage { Unset, Read, Preflight, Selection, Render, Validation, Confirmation, Recheck, Publish, Restore, Native };
 struct Report {
     CommitResult commit;
     std::optional<ConvertReason> conversion_error;
@@ -47,6 +48,10 @@ struct Report {
     Clock::duration decision_time{};
     std::optional<StartupTimes> startup;
     bool wps_requested{}, wpp_requested{};
+    FailureStage failure{};
+    ReadDetail read_detail{};
+    bool selection_attempted{}, decision_attempted{}, plain_fallback{};
+    Clock::duration fallback_time{};
 };
 
 // The observer runs on the worker thread. It may enqueue UI work, not wait for it.
@@ -62,7 +67,7 @@ public:
     Worker& operator=(const Worker&) = delete;
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
         std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {},
-        bool wps=false, bool wpp=false);
+        bool wps=false, bool wpp=false,std::weak_ptr<CaptureTicket> ticket={},bool* replaced=nullptr);
     void prewarm() noexcept;
     bool decide(std::uint64_t job,bool accept) noexcept;
     DWORD reader_pid() const noexcept {return reader_pid_.load();}

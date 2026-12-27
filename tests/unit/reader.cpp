@@ -140,3 +140,54 @@ TEST(T134) {
     CHECK(child && WaitForSingleObject(child.get(),2000)==WAIT_OBJECT_0);
     CHECK(!client.running() && client.read(request,Clock::now()+2s));
 }
+
+TEST(T225) {
+    using namespace texhop;
+    using namespace std::chrono_literals;
+    reader::Client client;
+    Request r{9010,Mode::Auto,42};
+    auto run=[&]{return client.read(r,Clock::now()+2s);};
+    CHECK(run().error()==ClipboardError::NoMath);
+    r.collect=true;
+    auto sample=run();
+    CHECK(sample && sample->skipped==ClipboardError::NoMath && sample->original==L"plain sample");
+    CHECK(sample->format_names.names.starts_with(L"CF_UNICODETEXT"));
+    r.job_id=9008;
+    sample=run();
+    CHECK(sample && sample->has_html() && sample->skipped==ClipboardError::AlreadyStructured);
+    r.job_id=9003;
+    CHECK(run().error()==ClipboardError::Protected);
+    ReadDetail detail{};
+    r.read_detail=&detail;
+    r.job_id=9011;
+    CHECK(run().error()==ClipboardError::SourceDenied && detail==ReadDetail::SourceUnknown);
+    r.job_id=5;
+    auto policy=std::make_shared<SourcePolicy>();
+    policy->names={L"ChatGPT.exe"};
+    policy->scope=SourcePolicy::Scope::Exclude;
+    r.sources=policy;
+    CHECK(run().error()==ClipboardError::SourceDenied && detail==ReadDetail::Excluded);
+    policy->names.clear();
+    policy->scope=SourcePolicy::Scope::Include;
+    CHECK(run().error()==ClipboardError::SourceDenied && detail==ReadDetail::NotListed);
+    r.sources={};
+    r.job_id=9002;
+    CHECK(run().error()==ClipboardError::ReaderFailed && detail==ReadDetail::Exit);
+}
+TEST(T226) {
+    using namespace texhop;
+    reader::RequestHeader h{1,1,1,42,0,0,0,2000};
+    reader::Response r{1,1,1,123,42,0,12,0,0,1};
+    r.format_units=1;
+    CHECK(!reader::valid(r,h));
+    h.collect=1;
+    CHECK(reader::valid(r,h));
+    r.format_units=max_format_units+1;
+    CHECK(!reader::valid(r,h));
+    r.format_units=1;
+    r.skipped=unsigned(ClipboardError::Protected);
+    CHECK(!reader::valid(r,h));
+    r.skipped=0;
+    r.status=unsigned(ClipboardError::ReadFailed);
+    CHECK(!reader::valid(r,h));
+}

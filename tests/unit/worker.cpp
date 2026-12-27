@@ -104,7 +104,8 @@ TEST(T101) {
     }
     r.worker_stopped=r.worker_failed=true;
     CHECK(!box.push(r));
-    CHECK(box.pop()->commit.job_id==2);
+    unsigned lost{};
+    CHECK(box.pop(&lost)->commit.job_id==2 && lost==100);
     for(unsigned i=102;i<=301;++i) CHECK(box.pop()->commit.job_id==i);
     auto stop=box.pop();
     CHECK(stop && stop->worker_stopped && stop->worker_failed && !box.pop());

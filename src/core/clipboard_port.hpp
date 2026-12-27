@@ -12,7 +12,7 @@ struct ClipboardFormats {
     // Presence only. No provenance value is read, logged or republished.
     bool chromium_token{}, chromium_url{};
     bool rtf{}, qq{}, wechat{}, chat_metadata{};
-    bool embedded{}, metafile{}, files{}, chat_object{};
+    bool embedded{}, metafile{}, files{}, chat_object{}, marker{};
     [[nodiscard]] std::uint32_t mask() const noexcept;
     bool operator==(const ClipboardFormats&) const noexcept = default;
 };
@@ -47,7 +47,7 @@ public:
     virtual bool own_window() noexcept = 0;
     virtual std::uintptr_t owner_id() noexcept { return 0; }
     virtual std::wstring source_name() = 0;
-    virtual std::expected<ClipboardFormats, ClipboardError> formats() noexcept = 0;
+    virtual std::expected<ClipboardFormats, ClipboardError> formats(FormatNames* names=nullptr) noexcept = 0;
     virtual std::expected<std::vector<std::byte>, ClipboardError>
         copy(ClipboardFormat format, std::size_t max_bytes) = 0;
     virtual std::unique_ptr<ClipboardBlock> prepare(ClipboardFormat format,

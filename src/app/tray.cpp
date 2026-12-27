@@ -184,16 +184,36 @@ private:
     // A paused/manual session still discards its one in-memory result on
     // the next external change. This watcher never dispatches a read.
     bool watch() noexcept {
-        if (!registered_) registered_ = AddClipboardFormatListener(hwnd_) != FALSE;
+        if (!registered_) {
+            registered_ = AddClipboardFormatListener(hwnd_) != FALSE;
+            history_.activity.listener_failed=!registered_;
+        }
         return registered_;
     }
     void sync_watcher() noexcept {
-        if (!quitting_ && (listening_ || recent_.get() || current_)) {
+        if (!quitting_ && (listening_ || recent_.get() || current_ || capture_.watching())) {
             watch();
         } else if (registered_) {
             RemoveClipboardFormatListener(hwnd_);
             registered_=false;
         }
+    }
+    bool arm_capture() {
+        if (quitting_ || paused_ || current_ || !SetTimer(hwnd_,diagnostic_timer,1000,nullptr) || !watch()) return false;
+        const bool ok=capture_.arm(GetClipboardSequenceNumber(),Clock::now());
+        sync_watcher();
+        return ok;
+    }
+    void update_status() noexcept {
+        history_.activity.listening=listening_;
+        history_.activity.paused=paused_;
+        history_.activity.mode=automatic_?Mode::Auto:gate_.armed()?Mode::Once:Mode::Manual;
+        history_.activity.reader_online=worker_ && worker_->reader_pid()!=0;
+    }
+    void update_diagnostics() {
+        update_status();
+        capture_.poll(Clock::now());
+        center_.refresh();
     }
     void expire_summary(DWORD seq) {
         if (!recent_.expire(seq)) return;
@@ -221,7 +241,9 @@ private:
         working_ = false;
         toast_.hide();
     }
-    void invalidate() noexcept {
+    void invalidate(bool preserve_wait=false) noexcept {
+        if (!preserve_wait || capture_.state()!=diagnostics::CaptureSession::State::Waiting)
+            capture_.cancel_pending();
         current_ = 0;
         stop_listening();
         dismiss();
@@ -382,11 +404,12 @@ private:
     }
     void arm() {
         const bool was_armed = gate_.armed();
-        invalidate();
+        invalidate(!was_armed);
         if (was_armed) { set_status(Msg::OnceCanceled); return; }
         listening_ = watch();
         if (!listening_ || !gate_.arm(GetClipboardSequenceNumber(), Clock::now()) ||
             !SetTimer(hwnd_, arm_timer, 30000, nullptr)) {
+            capture_.cancel_pending();
             stop_listening();
             set_status(Msg::ListenFailed);
             return;
@@ -398,7 +421,17 @@ private:
         if (!automatic_ && listening_) stop_listening();
         dismiss();
         if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
-        current_ = worker_->submit(mode, seq, until, sources_,prefs_.wps,prefs_.wpp);
+        const auto now=Clock::now();
+        if (capture_.state()==diagnostics::CaptureSession::State::Running) capture_.cancel_pending();
+        if (mode==Mode::Manual && capture_.watching())
+            capture_.observe(seq,worker_->window() && GetClipboardOwner()==worker_->window(),now);
+        const auto ticket=capture_.bind(mode,seq,now);
+        bool replaced{};
+        current_ = worker_->submit(mode, seq, until, sources_,prefs_.wps,prefs_.wpp,ticket,&replaced);
+        if (current_ && history_.active(now)) {
+            ++history_.activity.submitted;
+            if (replaced) ++history_.activity.replaced;
+        }
         mode_ = mode;
         if (current_ && mode!=Mode::Restore) SetTimer(hwnd_,stage_timer,500,nullptr);
         sync_watcher();
@@ -414,6 +447,25 @@ private:
     void clipboard_event() {
         if (quitting_) return;
         const DWORD seq = GetClipboardSequenceNumber();
+        const auto now=Clock::now();
+        const bool tracing=history_.active(now);
+        const auto before=history_.activity.submitted;
+        const bool inactive=paused_ || !listening_;
+        bool self=false,unavailable=!seq;
+        if (tracing) ++history_.activity.notifications;
+        auto tally=wil::scope_exit([&] {
+            if (!tracing || history_.activity.submitted!=before) return;
+            auto& a=history_.activity;
+            ++a.ignored;
+            if (inactive) ++a.inactive;
+            else if (unavailable) ++a.unavailable;
+            else if (self) ++a.self;
+            else ++a.duplicate;
+        });
+        if (capture_.watching()) {
+            const auto own=worker_->window();
+            capture_.observe(seq,own && own==GetClipboardOwner(),now);
+        }
         expire_summary(seq);
         if (confirm_seq_ && seq!=confirm_seq_) {
             worker_->cancel_stale(current_,seq);
@@ -424,6 +476,7 @@ private:
         if (paused_ || !listening_) return;
         const auto owner = GetClipboardOwner();
         const bool own = owner && worker_->window() == owner && GetClipboardOwner() == owner;
+        self=own;
         if (automatic_) {
             if (!seq) {
                 current_ = 0;
@@ -441,7 +494,7 @@ private:
         switch (gate_.observe(seq, own, Clock::now())) {
         case OnceGate::Decision::Ignore: return;
         case OnceGate::Decision::Take: submit(Mode::Once, seq, deadline); return;
-        case OnceGate::Decision::Expired: stop_listening(); set_status(Msg::OnceExpired); return;
+        case OnceGate::Decision::Expired: unavailable=true; capture_.cancel_pending(); stop_listening(); set_status(Msg::OnceExpired); return;
         case OnceGate::Decision::Unavailable:
             stop_listening(); set_status(Msg::VersionLost); return;
         }
@@ -560,6 +613,7 @@ private:
         case StartGuide: quick_start(); break;
         case Settings: settings(); break;
         case Diagnostics:
+            update_diagnostics();
             if (!windows_.open(hwnd_,IDD_CENTER,DiagnosticsDialog::dispatch,&center_) ||
                 !SetTimer(hwnd_,diagnostic_timer,1000,nullptr))
                 set_status(Msg::DiagnosticsFailed,true,true);
@@ -588,7 +642,9 @@ private:
         update_guide();
     }
     void results() {
-        while (auto next=inbox_.pop()) {
+        unsigned lost{};
+        while (auto next=inbox_.pop(&lost)) {
+            if (lost && history_.active(Clock::now())) history_.activity.lost+=lost;
             next->startup=startup_;
             const auto& report=*next;
             if (report.worker_stopped) {
@@ -606,7 +662,10 @@ private:
                 return;
             }
             if (report.awaiting_confirmation) { confirmation(report); continue; }
-            if (!quitting_ && history_.record(report,Clock::now())) center_.refresh();
+            if (!quitting_) {
+                const bool captured=capture_.state()==diagnostics::CaptureSession::State::Running;
+                if (history_.record(report,Clock::now()) || captured) update_diagnostics();
+            }
             const bool warning = report.commit.state == CommitState::TextOnly ||
                                  report.commit.state == CommitState::Unconfirmed;
             if (!quitting_ && current_ == report.commit.job_id) {
@@ -648,6 +707,7 @@ private:
     void quit() noexcept {
         if (quitting_) return;
         quitting_ = true;
+        capture_.discard();
         hotkeys_.reset();
         invalidate();
         KillTimer(hwnd_, shell_timer);
@@ -698,12 +758,16 @@ private:
             if (w == diagnostic_timer) {
                 const auto now=Clock::now();
                 history_.expire(now);
-                if (!windows_.find(IDD_CENTER) && !history_.active(now) && history_.entries().empty()) KillTimer(hwnd_,diagnostic_timer);
+                capture_.poll(now);
+                update_status();
+                if (!capture_.watching() && !listening_ && registered_) sync_watcher();
+                if (!windows_.find(IDD_CENTER) && !history_.active(now) && history_.entries().empty() &&
+                    !capture_.active()) KillTimer(hwnd_,diagnostic_timer);
             } else if (w==stage_timer) update_stage();
             else if (w == show_timer) show_progress();
             else if (w == hide_timer) { KillTimer(hwnd_, hide_timer); toast_.hide(); }
             else if (w == arm_timer && gate_.armed() && Clock::now() >= gate_.deadline()) {
-                stop_listening(); set_status(Msg::OnceExpired);
+                capture_.cancel_pending(); stop_listening(); set_status(Msg::OnceExpired);
             } else if (w == shell_timer && !quitting_) add_icon();
             return 0;
         case results_message: results(); return 0;
@@ -737,7 +801,8 @@ private:
     Msg status_key_{Msg::Initial};
     bool result_status_{}, registered_{};
     diagnostics::History history_;
-    DiagnosticsDialog center_{history_};
+    diagnostics::CaptureSession capture_;
+    DiagnosticsDialog center_{history_,&capture_,[this]{return arm_capture();}};
     RecentConversion recent_;
     DetailsDialog details_{recent_,[this]{ return can_restore(); },[this]{ command(Restore); },[this]{ command(Convert); }};
     ResultInbox inbox_;

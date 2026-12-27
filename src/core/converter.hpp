@@ -62,9 +62,10 @@ public:
 };
 
 using Conversion = std::expected<RenderedFragment, ConvertReason>;
-// Optional development measurements. Never persisted with a user's document.
+// Durations only. Flags distinguish a skipped phase from a sub-microsecond phase.
 struct ConversionTimes {
     std::chrono::steady_clock::duration load{}, render{}, validation{};
+    bool loading{}, rendering{}, checking{}, packaging{};
 };
 class Converter {
 public:

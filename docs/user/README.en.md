@@ -132,13 +132,25 @@ Choose the paste target and observed issue if helpful. A successful write means 
 - Standard reports contain versions, target and symptom choices, processing stages, format categories, counts, timings and reason codes. They may include the WPS output status and counts. They exclude original text and equations, URLs, source app names, paths and source filters.
 - **Extended report** generates new text and equations from categories and counts. It includes only synthetic cases whose results match on replay. Otherwise you receive the summary. Replay cannot confirm the original page or Office import.
 
+A recording session shows listener state and counts for notifications, ignored updates, submissions, queue replacements and completions. You can export the session even if no job ran. Windows can combine notifications. Manual mode normally does not listen for automatic conversions.
+
+### Capturing one original input
+
+1. In **Diagnostics**, select **Capture once**. Read the notice and grant permission. This is separate from 15-minute recording and is off by default.
+2. Copy again within 60 seconds. In manual mode, also choose **Convert current clipboard**. Automatic and one-shot mode keep their usual behavior, including the 30-second one-shot limit. Capture can include text without math, existing equations and failed conversions. A filtered or protected copy or a superseded task uses up the authorization.
+3. Wait for **Original ready**. Closing Diagnostics does not cancel capture. One completed capture stays in memory for five minutes. Copying again does not replace it. It cannot be used for restoration. Choose **Discard original** or **Clear records** to remove it early.
+4. Select **Review originals**. Choose text, original HTML, format names and any generated HTML, WPS Writer or WPS Presentation files. Select a file to inspect its pages. Replaying rich text usually requires both text and original HTML. Generation and clipboard delivery are reported separately.
+5. Review the selection, check the agreement and use **Save as**. Changes require fresh confirmation. If you cancel the file picker or saving fails, retry before the original deadline. Saving successfully, quitting or expiry clears the capture. A save already submitted can finish.
+
+**Original reports can contain private data.** Complete HTML may contain unselected content, URLs, comments and hidden attributes. Other attachments may also contain the text. Format names may identify the source. There is no automatic redaction. Save the unencrypted ZIP locally outside synced folders. Share privately with a trusted recipient. Never post an original report to a public issue. The ordinary export continues to use sanitized summaries and optional synthetic cases.
+
 ## Troubleshooting and privacy
 
 - An immediate paste may arrive before TeXHop finishes. Undo that paste, wait for completion and paste again. TeXHop does not intercept or simulate keystrokes.
 - Paste into normal body text. Try **Keep Source Formatting** if the target drops styles. Word on Windows has imported editable equations in tests. OneNote behavior may vary by version.
 - Use `\lvert x\rvert` or `\lVert x\rVert` for vertical bars in Markdown tables. Files, standalone images, dedicated math formats, protected content and missing Unicode text can cause a skip. Extra formats that cannot be verified may require confirmation.
 - Split large copies into sections. Limits include 500 equations, 30,000 UTF-8 bytes per expression, 1 MiB of input text, 8 MiB each for the HTML fragment and each optional WPS package and a two-second conversion budget.
-- Automatic mode reads eligible clipboard data to detect equations. TeXHop does not check enterprise identity. Pause conversion before handling confidential material. A pending confirmation can hold a separate copy for up to 60 seconds. Only the latest original can be restored. The optional diagnostic records contain no copied content. A new external copy, successful restore or exit clears the previous data. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
+- Automatic mode reads eligible clipboard data to detect equations. TeXHop does not check enterprise identity. Pause conversion before handling confidential material. A pending confirmation can hold a separate copy for up to 60 seconds. Only the latest original can be restored. The standard recording contains no copied content. A new external copy, successful restore or exit clears the recovery backup. A separately authorized original capture has its own five-minute limit. Browser source tokens are not restored. Windows clipboard history and other clipboard managers operate independently.
 - Preferences live in `%LOCALAPPDATA%\TeXHop\settings.v1`. Language is saved separately in `language.v1`. WPS Writer and WPS Presentation use `wps.v1` and `wpp.v1` respectively. A missing or invalid file turns off only that option. These files contain no clipboard text. TeXHop requires no administrator privileges, external runtime or online service.
 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)

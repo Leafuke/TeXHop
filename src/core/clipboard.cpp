@@ -72,14 +72,27 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
     std::wstring source;
     if (request.mode == Mode::Auto || request.mode == Mode::Once) {
         source = port.source_name();
-        if (source.empty() || (request.sources && !request.sources->allows(source)))
+        if (source.empty() || (request.sources && !request.sources->allows(source))) {
+            if (request.read_detail) *request.read_detail=source.empty() ? ReadDetail::SourceUnknown :
+                request.sources->scope==SourcePolicy::Scope::Exclude ? ReadDetail::Excluded : ReadDetail::NotListed;
             return std::unexpected(SourceDenied);
+        }
     }
     const auto owner=port.owner_id();
-    auto formats = port.formats();
+    FormatNames names;
+    auto formats = port.formats(request.collect ? &names : nullptr);
     if (!formats) return std::unexpected(formats.error());
-    if (auto reason = preflight(*formats, request.mode); reason != None)
-        return std::unexpected(reason);
+    const auto eligibility=preflight(*formats,request.mode);
+    const bool diagnostic_only=request.collect && !formats->marker && !formats->files &&
+        (formats->html || formats->text) && (eligibility==AlreadyStructured ||
+        (!formats->text && (eligibility==MissingText || eligibility==Unsupported)));
+    if (eligibility!=None && !diagnostic_only) return std::unexpected(eligibility);
+    // Even a diagnostic-only read must pass every privacy flag and delayed-format recheck.
+    const auto verify=[&] {
+        if (!diagnostic_only) return recheck(port,*formats,request.mode);
+        const auto f=port.formats();
+        return f && *f==*formats ? None : Stale;
+    };
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
     if (formats->history && !requested(port, Format::History)) return std::unexpected(Protected);
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
@@ -89,32 +102,40 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         const auto seq = port.sequence();
         if (!seq) return std::unexpected(Stale);
         if (seq != request.request_seq) {
-            if (auto reason = recheck(port, *formats, request.mode); reason != None)
+            if (auto reason = verify(); reason != None)
                 return std::unexpected(reason);
         }
     }
 
     if (auto reason=status(request);reason!=None) return std::unexpected(reason);
     Snapshot snapshot;
+    snapshot.dedicated=formats->dedicated_math;
+    snapshot.skipped=eligibility;
+    snapshot.text_present=formats->text;
+    snapshot.format_names=std::move(names);
     snapshot.owner=owner;
     snapshot.format_mask=formats->mask();
     snapshot.job_id = request.job_id;
     snapshot.request_seq = request.request_seq;
     snapshot.history_requested = formats->history;
     snapshot.cloud_requested = formats->cloud;
-    auto text = port.copy(Format::Text, max_text);
-    if (!text) return std::unexpected(text.error());
-    if (auto reason = status(request); reason != None) return std::unexpected(reason);
-    if (text->empty() || text->size() % sizeof(wchar_t)) return std::unexpected(InvalidText);
-    if (text->size() > max_text) return std::unexpected(TooLarge);
-    snapshot.original.resize(text->size() / sizeof(wchar_t));
-    std::memcpy(snapshot.original.data(), text->data(), text->size());
-    const auto end = snapshot.original.find(L'\0');
-    if (end == std::wstring::npos) return std::unexpected(InvalidText);
-    snapshot.original.resize(end);
+    std::size_t text_bytes{};
+    if (formats->text) {
+        auto text = port.copy(Format::Text, max_text);
+        if (!text) return std::unexpected(text.error());
+        if (auto reason = status(request); reason != None) return std::unexpected(reason);
+        if (text->empty() || text->size() % sizeof(wchar_t)) return std::unexpected(InvalidText);
+        text_bytes=text->size();
+        if (text_bytes > max_text) return std::unexpected(TooLarge);
+        snapshot.original.resize(text_bytes / sizeof(wchar_t));
+        std::memcpy(snapshot.original.data(), text->data(), text_bytes);
+        const auto end = snapshot.original.find(L'\0');
+        if (end == std::wstring::npos) return std::unexpected(InvalidText);
+        snapshot.original.resize(end);
+    }
 
     if (formats->html) {
-        const auto budget = std::min(max_cf_html_bytes, max_backup - text->size() - 2 * sizeof(std::uint32_t));
+        const auto budget = std::min(max_cf_html_bytes, max_backup - text_bytes - 2 * sizeof(std::uint32_t));
         auto bytes = port.copy(Format::Html, budget);
         if (!bytes) return std::unexpected(bytes.error());
         if (bytes->empty()) return std::unexpected(InvalidHtml);
@@ -122,13 +143,13 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         snapshot.html_backup = std::move(*bytes);
     }
     // Ordinary text does not need an extra request for a private rich copy.
-    if (formats->html || inspect(snapshot,request.native_math())==None)
+    if (!diagnostic_only && (formats->html || inspect(snapshot,request.native_math())==None))
         snapshot.risk=assess_formats(port,*formats,snapshot.original);
     if (owner!=port.owner_id()) return std::unexpected(Stale);
     snapshot.snapshot_seq = port.sequence();
     if (!snapshot.snapshot_seq) return std::unexpected(Stale);
     if (snapshot.snapshot_seq != request.request_seq) {
-        if (auto reason = recheck(port, *formats, request.mode); reason != None)
+        if (auto reason = verify(); reason != None)
             return std::unexpected(reason);
     }
     // Manual conversion is not subject to the source list. Only ask for
@@ -311,8 +332,14 @@ Capture Clipboard::read(const Request& request) noexcept {
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
     if (!result) return result;
     if (auto reason = validate_text(result->original); reason != None) return std::unexpected(reason);
-    if (auto reason = inspect(*result,request.native_math()); reason != None) return std::unexpected(reason);
+    if (result->skipped==None) result->skipped=input_status(*result,request.native_math());
+    if (result->skipped!=None && !request.collect) return std::unexpected(result->skipped);
     return result;
+}
+
+ClipboardError input_status(const Snapshot& s,bool native_math) noexcept {
+    if (!s.text_present) return MissingText;
+    return inspect(s,native_math);
 }
 
 CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
@@ -320,6 +347,7 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
                                const std::function<bool()>& retry_busy,bool confirmed,std::string_view wps,
                                std::string_view wpp) noexcept {
     CommitResult result{request.job_id};
+    if (snapshot.skipped!=None) {result.error=snapshot.skipped; return result;}
     if (request.wps != !wps.empty() || request.wpp != !wpp.empty()) {
         result.error=PrepareFailed;
         return result;
@@ -335,6 +363,7 @@ CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
     }
     if ((result.error = status(request)) != None) return result;
     PreparedWrite data;
+    result.prepared=true;
     const auto preparing = std::chrono::steady_clock::now();
     try {
         result.error = prepare(*port_, snapshot, html, session_, data,wps,wpp);

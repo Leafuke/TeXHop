@@ -92,7 +92,24 @@ public:
     }
     bool empty() noexcept override { return EmptyClipboard() != FALSE; }
 
-    std::expected<ClipboardFormats, ClipboardError> formats() noexcept override {
+    static void remember(FormatNames& out,UINT id) noexcept {
+        switch (id) {
+#define STANDARD(f) case f: out.append(L ## #f); return
+        STANDARD(CF_TEXT); STANDARD(CF_UNICODETEXT); STANDARD(CF_OEMTEXT); STANDARD(CF_LOCALE);
+        STANDARD(CF_HDROP); STANDARD(CF_DIB); STANDARD(CF_DIBV5); STANDARD(CF_BITMAP);
+        STANDARD(CF_METAFILEPICT); STANDARD(CF_ENHMETAFILE); STANDARD(CF_PALETTE);
+        STANDARD(CF_DSPBITMAP); STANDARD(CF_DSPMETAFILEPICT); STANDARD(CF_DSPENHMETAFILE);
+        STANDARD(CF_WAVE); STANDARD(CF_RIFF); STANDARD(CF_SYLK); STANDARD(CF_DIF);
+        STANDARD(CF_TIFF); STANDARD(CF_PENDATA); STANDARD(CF_OWNERDISPLAY); STANDARD(CF_DSPTEXT);
+#undef STANDARD
+        default:
+            wchar_t name[256]{};
+            if (id<0xc000) swprintf_s(name,L"#%u",id);
+            else if (!GetClipboardFormatNameW(id,name,256)) {out.incomplete=true; return;}
+            out.append(name);
+        }
+    }
+    std::expected<ClipboardFormats, ClipboardError> formats(FormatNames* names=nullptr) noexcept override {
         ClipboardFormats result;
         UINT id{};
         for (;;) {
@@ -102,6 +119,8 @@ public:
                 if (GetLastError() != ERROR_SUCCESS) return std::unexpected(ClipboardError::ReadFailed);
                 return result;
             }
+            if (names) remember(*names,id);
+            if (id==marker_) result.marker=true;
             if (id == exclude_) result.excluded = true;
             else if (id == history_) result.history = true;
             else if (id == cloud_) result.cloud = true;

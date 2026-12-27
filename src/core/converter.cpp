@@ -50,10 +50,20 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     if (!rich && markdown.find_first_of("$\\") == std::string_view::npos) return fail(ConvertCode::NoMath);
 
     const auto start = engine::Clock::now();
+    if (times) times->loading=true;
     auto raw = engine::render(markdown, limits, control);
-    if (times) times->render = engine::Clock::now() - start - times->load;
+    if (times) {
+        if (times->rendering) times->render=engine::Clock::now()-start-times->load;
+        else times->load=engine::Clock::now()-start;
+    }
     if (const auto reason = control.interruption()) return fail(*reason);
     if (!raw) return std::unexpected(raw.error());
+    struct CheckTime {
+        ConversionTimes* times;
+        engine::Clock::time_point start;
+        ~CheckTime() { if (times) times->validation=engine::Clock::now()-start; }
+    } check_time{times,engine::Clock::now()};
+    if (times) times->checking=true;
     const auto roots = raw->inline_count + raw->display_count;
     if (!roots || raw->report.preserved > roots ||
         (raw->report.preserved == roots && ((raw->report.literal && !limits.native_math()) || raw->report.path != InputPath::Rich)) ||
@@ -62,7 +72,6 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     if (raw->html.size() > limits.max_output_bytes ||
         roots + raw->report.literal > limits.max_formulas)
         return fail(ConvertCode::LimitExceeded);
-    const auto checking = engine::Clock::now();
     omml::Node tree;
     auto checked = validate_fragment(*raw, control,limits.native_math() && raw->wps_html.empty() ? &tree : nullptr);
     omml::Packages packages;
@@ -72,9 +81,11 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
             checked=validate_fragment(*raw,control,&tree);
             raw->html.swap(raw->wps_html);
         }
-        if (checked) packages=omml::package(tree,*raw,control,limits);
+        if (checked) {
+            if (times) times->packaging=true;
+            packages=omml::package(tree,*raw,control,limits);
+        }
     }
-    if (times) times->validation = engine::Clock::now() - checking;
     if (!checked) return fail(checked.error());
     if (const auto reason = control.interruption()) return fail(*reason);
     return RenderedFragment(std::move(raw->html), raw->inline_count, raw->display_count, raw->report,

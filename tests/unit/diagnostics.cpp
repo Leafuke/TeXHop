@@ -120,3 +120,64 @@ TEST(T102) {
     CHECK(dropped);
 }
 } // namespace
+
+TEST(T227) {
+    using namespace texhop;
+    using namespace texhop::diagnostics;
+    History h;
+    h.start(Clock::now());
+    h.activity.notifications=4;
+    h.activity.ignored=4;
+    h.activity.duplicate=3;
+    h.activity.self=1;
+    Package p({},false,{},h.activity);
+    CHECK(p.preview().contains(L"\"events\":0") && p.preview().contains(L"\"ignored\":4"));
+    CHECK(p.preview().contains(L"\"ignored_duplicate\":3") && p.preview().contains(L"\"ignored_self\":1"));
+    Report r;
+    r.started=Clock::now();
+    r.commit.job_id=8;
+    CHECK(h.record(r,r.started+std::chrono::milliseconds(45)));
+    const auto& event=h.entries().front().event;
+    CHECK(*event.relative_ms>=45 && event.ordinal==1);
+    CHECK(details(event).contains("\"confirmation_ms\":null"));
+    h.clear(Clock::now());
+    CHECK(!h.activity.notifications && h.entries().empty());
+}
+TEST(T228) {
+    using namespace texhop;
+    Snapshot sample{};
+    sample.original=L"$x$";
+    sample.html_backup=encode_cf_html("<TABLE><TR><TD>$x$</TD></TR></TABLE>").value();
+    CHECK(inspection::inspect(sample)->layout==inspection::Layout::Table);
+    sample.html_backup=encode_cf_html("<UL><LI>$x$</LI></UL>").value();
+    CHECK(inspection::inspect(sample)->layout==inspection::Layout::List);
+    diagnostics::Original data;
+    data[diagnostics::Part::Text]=std::string(8191,'x')+"🧲tail";
+    auto a=diagnostics::preview_part(data,diagnostics::Part::Text,0);
+    auto b=diagnostics::preview_part(data,diagnostics::Part::Text,1);
+    CHECK(a.pages==2 && b.text.ends_with(L"🧲tail"));
+}
+
+TEST(T228_CancelOriginalSave) {
+    using namespace texhop;
+    using namespace texhop::diagnostics;
+    auto data=std::make_shared<Original>();
+    data->files[0]="sample";
+    Choices selected{};
+    selected[0]=true;
+    RawPackage package(data,selected,Target::Unspecified,Symptom::Unspecified);
+    const auto dir=fs::temp_directory_path()/std::format(L"TeXHop-RawTest-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    CHECK(fs::create_directory(dir));
+    const auto file=dir/"previous.zip";
+    auto cleanup=wil::scope_exit([&]{
+        std::error_code ec;
+        fs::remove(file,ec);
+        fs::remove(dir,ec);
+    });
+    {std::ofstream previous(file);previous<<"before";}
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    CHECK(!package.save(file,cancelled.get_token()) && fs::file_size(file)==6);
+    CHECK(!package.save(dir/"bad.txt"));
+    CHECK(std::distance(fs::directory_iterator(dir),fs::directory_iterator{})==1);
+}

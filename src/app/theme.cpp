@@ -206,7 +206,7 @@ void update(HWND h,Style& style) noexcept {
     // Scrollbars and list popups are native. Keep text/background colors
     // independent of whether the OS can supply a matching scrollbar theme.
     for (int id:{IDC_RECORD_LIST,IDC_RECORD_INFO,IDC_NOTICES,IDC_DETAIL_TECH_TEXT,
-                 IDC_EXPORT_PREVIEW,IDC_NAMES,IDC_PROCESS,IDC_NOTICE,IDC_LANGUAGE,IDC_SCOPE,
+                 IDC_EXPORT_PREVIEW,IDC_EXPORT_SUMMARY,IDC_RAW_FILE,IDC_NAMES,IDC_PROCESS,IDC_NOTICE,IDC_LANGUAGE,IDC_SCOPE,
                  IDC_EXPORT_TARGET,IDC_EXPORT_SYMPTOM}) {
         if (const auto item=GetDlgItem(h,id)) {
             const auto name=dark?L"DarkMode_Explorer":nullptr;

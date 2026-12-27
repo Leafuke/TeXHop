@@ -64,7 +64,7 @@ target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
 
 add_library(texhop_windows STATIC src/win32/clipboard.cpp src/win32/reader_process.cpp src/app/reader_client.cpp
     src/app/worker.cpp src/app/preferences.cpp src/app/result.cpp
-    src/app/diagnostics.cpp src/app/report_package.cpp)
+    src/app/diagnostics.cpp src/app/capture.cpp src/app/report_package.cpp)
 texhop_target(texhop_windows)
 target_compile_definitions(texhop_windows PRIVATE TEXHOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
@@ -89,7 +89,8 @@ if(BUILD_TESTING)
                T156 T157 T158 T159 T160 T161 T162 T163 T164 T165 T166 T167 T168 T169 T170
                T171 T172 T173 T174 T175 T176 T177 T178 T179 T180 T181 T182 T183 T184 T185
                T186 T187 T188 T189 T190 T191 T192 T193 T194 T195 T196 T197 T198 T199 T200
-               T201 T202 T203 T204 T205 T206 T207 T208 T209 T210 T211 T212 T213 T214 T215 T216)
+               T201 T202 T203 T204 T205 T206 T207 T208 T209 T210 T211 T212 T213 T214 T215 T216
+               T217 T218 T219 T220 T221 T222 T223 T224 T225 T226 T227 T228)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()
@@ -109,6 +110,9 @@ if(TEXHOP_ENABLE_INTERACTIVE_TESTS)
         texhop_target(texhop_${tool})
         target_link_libraries(texhop_${tool} PRIVATE texhop_windows user32)
     endforeach()
+    target_sources(texhop_selection_test PRIVATE tests/integration/replay.cpp)
+    target_link_libraries(texhop_selection_test PRIVATE qjs)
+    target_compile_definitions(texhop_selection_test PRIVATE TEXHOP_VERSION="${PROJECT_VERSION}")
 endif()
 
 install(TARGETS TeXHop RUNTIME DESTINATION .)

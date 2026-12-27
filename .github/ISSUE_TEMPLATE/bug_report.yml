@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        这里的内容对所有人可见。请使用脱敏示例，不要粘贴私人对话、笔记、路径或未核对的报告。安全问题请参阅 [SECURITY.md](https://github.com/Leafuke/TeXHop/blob/main/SECURITY.md)。
-        Public issue. Use synthetic examples and check attachments for personal information. Report security issues privately.
+        这里的内容对所有人可见。请勿上传单次捕获的原始 ZIP。请使用脱敏示例，不要粘贴私人对话、笔记、路径或未核对的报告。安全问题请参阅 [SECURITY.md](https://github.com/Leafuke/TeXHop/blob/main/SECURITY.md)。
+        Public issue. Never attach an original capture ZIP. Use synthetic examples and check attachments for personal information. Report security issues privately.
   - type: input
     id: versions
     attributes:

@@ -1,5 +1,5 @@
 #pragma once
-#include "app/diagnostics.hpp"
+#include "app/capture.hpp"
 #include "app/language.hpp"
 
 namespace texhop {
@@ -9,7 +9,9 @@ std::wstring timing_text(const diagnostics::Event& e);
 
 class DiagnosticsDialog {
 public:
-    explicit DiagnosticsDialog(diagnostics::History& history) : history_(history) {}
+    explicit DiagnosticsDialog(diagnostics::History& history,diagnostics::CaptureSession* capture=nullptr,
+                               std::function<bool()> arm={})
+        : history_(history),capture_(capture),arm_(std::move(arm)) {}
 
     void translate();
     void refresh();
@@ -17,7 +19,10 @@ public:
 private:
     void selection();
     std::vector<diagnostics::Event> selected() const;
+    void capture_status(Clock::time_point now);
     diagnostics::History& history_;
+    diagnostics::CaptureSession* capture_;
+    std::function<bool()> arm_;
     HWND window_{};
 };
 } // namespace texhop

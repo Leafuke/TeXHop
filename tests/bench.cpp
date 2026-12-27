@@ -3,12 +3,14 @@
 #include "core/resource.hpp"
 #include "ids.h"
 #include "app/diagnostics.hpp"
+#include "app/report_package.hpp"
 #include "app/reader_client.hpp"
 #include "fake_port.hpp"
 #include <windows.h>
 #include <psapi.h>
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <cstdio>
 #include <condition_variable>
 
@@ -113,7 +115,7 @@ std::expected<Snapshot,ClipboardError> sample_read(const Request& r) {
 }
 
 bool pipeline(const std::string& input,int repeats,bool rich=false,bool recording=false,
-              bool warm=false,bool ipc=false,bool wps=false) {
+              bool warm=false,bool ipc=false,bool wps=false,bool capture=false) {
     namespace sim = texhop::testing;
     auto adapter = std::make_unique<sim::Fake>();
     auto& port = *adapter;
@@ -144,12 +146,15 @@ bool pipeline(const std::string& input,int repeats,bool rich=false,bool recordin
         port.replace(original);
         if (rich) port.at(sim::F::Html) = paired;
         const auto start = Clock::now();
-        const auto job = worker.submit(rich ? Mode::Auto : Mode::Manual, port.seq,{},{},wps);
+        auto ticket=capture?std::make_shared<CaptureTicket>():nullptr;
+        const auto job = worker.submit(rich ? Mode::Auto : Mode::Manual, port.seq,{},{},wps,false,ticket);
         std::unique_lock lock(mutex);
         if (!ready.wait_for(lock, std::chrono::seconds(8), [&] { return report.has_value(); }))
             return false;
         if (recording && !history.record(*report,Clock::now())) return false;
         const auto elapsed = Clock::now()-start;
+        if (capture && (!ticket->complete.load() || ticket->failed || !ticket->data.files[1] ||
+                        !ticket->data.files[3] || port.body_reads!=2*(i+1))) return false;
         const auto& r=*report;
         const std::array stages{r.queued,r.read_time,r.selection,r.times.load,r.times.render,r.times.validation,
             r.commit.preparation,r.publish_time-r.commit.preparation,elapsed-r.elapsed};
@@ -174,6 +179,33 @@ bool pipeline(const std::string& input,int repeats,bool rich=false,bool recordin
     port.audit();
     return true;
 }
+// Exercise outer ZIP storage with synthetic large buffers only.
+bool capture_size() {
+    using namespace diagnostics;
+    auto data=std::make_shared<Original>();
+    std::printf("before capture");
+    usage();
+    for (std::size_t i=0;i<part_count;++i)
+        data->files[i].emplace(i==0 ? 1u<<20 : i==2 ? 100u : 8u<<20,'x');
+    Choices all;
+    all.fill(true);
+    std::printf("with attachments");
+    usage();
+    const auto dir=std::filesystem::temp_directory_path()/std::format(L"TeXHop-size-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    if (!std::filesystem::create_directory(dir)) return false;
+    const auto file=dir/"test.zip";
+    auto cleanup=wil::scope_exit([&] {
+        std::error_code ec;
+        std::filesystem::remove(file,ec);
+        std::filesystem::remove(dir,ec);
+    });
+    const auto start=Clock::now();
+    if (!RawPackage(data,all,Target::Unspecified,Symptom::Unspecified).save(file)) return false;
+    std::printf("zip_bytes=%llu elapsed_ms=%.3f",std::filesystem::file_size(file),ms(Clock::now()-start));
+    usage();
+    return true;
+}
+
 bool idle_reader() {
     using namespace std::chrono_literals;
     auto fake=std::make_unique<testing::Fake>();
@@ -284,6 +316,11 @@ int main(int argc, char** argv) {
     const std::string base(texhop::resource(IDR_SAMPLE));
     if (base.empty()) return 1;
     const std::string_view option=argc>1 ? argv[1] : "";
+    if (option=="--capture-size") return capture_size()?0:1;
+    if (option=="--capture") {
+        const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
+        return pipeline(text+"\n"+text,100,true,false,false,false,false,true)?0:1;
+    }
     if (option=="--wps-stress") return soak(false,true,true)?0:1;
     if (option=="--wps-rich" || option=="--wps-ipc") {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));

@@ -1,5 +1,6 @@
 #include "app/worker.hpp"
 #include "app/diagnostics.hpp"
+#include "app/report_package.hpp"
 #include "app/result.hpp"
 #include "app/feedback.hpp"
 #include "core/format_policy.hpp"
@@ -1282,4 +1283,159 @@ TEST(T215) {
     auto r=p.run_wpp();
     CHECK(r.commit.error==Error::WpsFailed && !r.commit.has_wpp && r.commit.has_marker);
     CHECK(describe(r)==tr(Msg::WppFailed) && automatic_cue(r,Notice::Issues,false,p.port.seq)==Cue::Failed);
+}
+
+namespace {
+using diagnostics::CaptureSession;
+using diagnostics::Part;
+Report captured(Pipeline& p,CaptureSession& session,bool native=false,Mode mode=Mode::Auto) {
+    const auto now=Clock::now();
+    CHECK(session.arm(p.port.seq-1,now));
+    session.observe(p.port.seq,false,now);
+    auto token=session.bind(mode,p.port.seq,now);
+    CHECK(!token.expired() && session.bind(mode,p.port.seq,now).expired());
+    return p.wait(p.worker.submit(mode,p.port.seq,{},{},native,native,token));
+}
+TEST(T217) {
+    CaptureSession s;
+    const auto now=Clock::now();
+    CHECK(!s.arm(0,now) && s.arm(2,now));
+    s.observe(2,false,now);
+    s.observe(3,true,now);
+    CHECK(s.state()==CaptureSession::State::Waiting && s.bind(Mode::Restore,3,now).expired());
+    s.observe(4,false,now);
+    CHECK(s.state()==CaptureSession::State::Selected);
+    s.observe(5,false,now);
+    CHECK(!s.active() && s.bind(Mode::Manual,5,now).expired());
+    CHECK(s.arm(5,now));
+    s.observe(6,false,now+60s);
+    CHECK(s.state()==CaptureSession::State::Expired);
+    CHECK(s.arm(7,now));
+    s.observe(8,false,now);
+    auto late=s.bind(Mode::Manual,8,now).lock();
+    CHECK(late);
+    s.discard();
+    late->finish({});
+    CHECK(!s.original(now) && !s.active());
+}
+TEST(T218) {
+    for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+        Pipeline p;
+        CaptureSession s;
+        p.port.replace(L"private sample without delimiters");
+        const auto r=captured(p,s,false,mode);
+        CHECK(r.commit.error==Error::NoMath && !p.port.empties && p.port.body_reads==1);
+        auto data=s.original(Clock::now());
+        CHECK(data && data->input_skip==Error::NoMath && !data->event.convert_ms);
+        CHECK(data->files[0].value()=="private sample without delimiters" && !data->files[3]);
+        CHECK(!diagnostics::details(data->event).contains("private"));
+        p.port.replace(L"second $y$");
+        CHECK(p.run(mode).commit.state==State::Published);
+        CHECK(s.original(data->finished+299s)==data && !s.arm(9,data->finished+299s));
+        CHECK(!s.original(data->finished+300s) && s.state()==CaptureSession::State::Expired);
+    }
+}
+TEST(T219) {
+    for (unsigned i=0;i<6;++i) {
+        Pipeline p;
+        CaptureSession s;
+        if (i==0) p.port.extra.excluded=true;
+        if (i==1) p.port.at(F::History)=Bytes(4);
+        if (i==2) p.port.at(F::Cloud)=Bytes(1);
+        if (i==3) p.port.source.clear();
+        if (i==4) {
+            p.port.extra.dedicated_math=true;
+            p.port.at(F::History)=Bytes(4);
+        }
+        if (i==5) {
+            p.port.at(F::Text).clear();
+            p.port.at(F::Html)=encode_cf_html("<p>private</p>").value();
+            p.port.at(F::Cloud)=Bytes(4);
+        }
+        const auto r=captured(p,s);
+        CHECK(r.commit.error==(i==3?Error::SourceDenied:Error::Protected));
+        CHECK(!p.port.body_reads && !p.port.empties && !s.original(Clock::now()));
+        CHECK(s.state()==CaptureSession::State::Rejected);
+        s.observe(77,false,Clock::now());
+        CHECK(s.bind(Mode::Auto,77,Clock::now()).expired());
+    }
+}
+TEST(T220) {
+    Pipeline p;
+    CaptureSession s;
+    p.port.replace(L"私人 $x$ 和 $\\phantom{x}+a$");
+    const auto r=captured(p,s,true);
+    CHECK(r.commit.has_wps && r.commit.has_wpp && r.conversion.first_wps_issue==2);
+    auto data=s.original(Clock::now());
+    CHECK(data && data->event.first_wps_issue==2 && data->files[0]->contains("私人"));
+    CHECK(*data->files[4]==raw(p.port.at(F::Wps)) && *data->files[5]==raw(p.port.at(F::Wpp)));
+    CHECK(data->files[3]->contains("mphantom") && data->files[2]->contains("CF_UNICODETEXT"));
+    const auto e=diagnostics::details(data->event);
+    CHECK(e.contains("\"first_wps_issue\":2") && !e.contains("私人"));
+    const std::array events{data->event};
+    diagnostics::Package sanitized(events,true);
+    CHECK(!sanitized.cases() && !sanitized.preview().contains(L"私人"));
+    CHECK(p.run(Mode::Restore).commit.state==State::Restored && s.original(Clock::now())==data);
+    for (auto part:{Part::Writer,Part::Slides}) {
+        const auto first=diagnostics::preview_part(*data,part,0);
+        bool found=false;
+        for (std::size_t n=0;n<first.pages;++n)
+            found|=diagnostics::preview_part(*data,part,n).text.contains(L"phantom");
+        CHECK(found);
+    }
+}
+TEST(T221) {
+    Pipeline p;
+    CaptureSession s;
+    p.port.replace(L"private $x$ a²");
+    auto web=encode_cf_html(R"(<p>private $x$ <span data-math-source="a^3">a²</span></p>)").value();
+    p.port.at(F::Html)=web;
+    auto r=captured(p,s);
+    CHECK(r.conversion_error && r.conversion_error->code==ConvertCode::SourceMismatch);
+    auto data=s.original(Clock::now());
+    CHECK(data && data->files[1]->contains("a^3") && !data->files[3] && !p.port.empties);
+    CHECK(diagnostics::preview_part(*data,Part::Web,0).text.contains(L"StartSelection"));
+    CHECK(std::string_view(diagnostics::stage(data->event))=="selection");
+    s.discard();
+    p.port.at(F::Text).clear();
+    r=captured(p,s);
+    data=s.original(Clock::now());
+    CHECK(r.commit.error==Error::MissingText && !p.port.empties && data && !data->files[0] && data->files[1]);
+}
+TEST(T222) {
+    Pipeline p;
+    p.port.extra.unknown=true;
+    CaptureSession s;
+    auto r=captured(p,s,false,Mode::Manual);
+    CHECK(r.awaiting_confirmation && !s.original(Clock::now()));
+    p.port.replace(L"$new$");
+    CHECK(p.worker.decide(r.commit.job_id,true));
+    auto done=p.wait(r.commit.job_id);
+    CHECK(done.commit.error==Error::Stale && !s.original(Clock::now()) && !p.port.empties);
+    CHECK(std::string_view(diagnostics::stage(diagnostics::summarize(done)))=="confirmation-recheck");
+}
+TEST(T223) {
+    Pipeline p;
+    p.port.extra.unknown=true;
+    CaptureSession s;
+    auto r=captured(p,s,false,Mode::Manual);
+    CHECK(r.awaiting_confirmation && p.worker.decide(r.commit.job_id,true));
+    CHECK(p.wait(r.commit.job_id).commit.state==State::Published);
+    const auto data=s.original(Clock::now());
+    CHECK(data && data->event.decision_attempted && data->files[2]->contains("\\u0022attachment\\u0022"));
+    CHECK(p.port.body_reads==2 && p.port.empties==1);
+}
+TEST(T224) {
+    Pipeline p;
+    CaptureSession s;
+    p.port.extra.dedicated_math=true;
+    CHECK(captured(p,s).commit.error==Error::AlreadyStructured);
+    CHECK(s.original(Clock::now())->files[0] && !p.port.empties);
+    s.discard();
+    p.port.extra={};
+    p.port.at(F::Marker)=bytes("self");
+    const auto before=p.port.body_reads;
+    CHECK(captured(p,s).commit.error==Error::AlreadyStructured);
+    CHECK(!s.original(Clock::now()) && before==p.port.body_reads);
+}
 }

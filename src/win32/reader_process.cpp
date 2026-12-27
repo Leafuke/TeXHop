@@ -40,8 +40,12 @@ bool serve(WinClipboard* clipboard,Read injected,Channel& wire,std::uint64_t gen
     Request req{h.job,static_cast<Mode>(h.mode),h.seq,
                 Clock::now()+std::chrono::milliseconds(h.timeout_ms),{},policy};
     req.wps=h.wps!=0;
+    req.collect=h.collect!=0;
+    ReadDetail detail{};
+    req.read_detail=&detail;
     auto result=injected ? injected(req) : clipboard->read(req); // closes the session before copying anything to IPC
     if (!result) {
+        r.detail=unsigned(detail);
         r.status=unsigned(result.error());
         return true;
     }
@@ -49,6 +53,15 @@ bool serve(WinClipboard* clipboard,Read injected,Channel& wire,std::uint64_t gen
     const auto bytes=s.original.size()*sizeof(wchar_t);
     if (s.original.size()>max_text || s.html_backup.size()>max_cf_html_bytes ||
         bytes+s.html_backup.size()>capacity || s.source_exe.size()>=256) return false;
+    if (req.collect) {
+        if (s.format_names.names.size()>max_format_units) return false;
+        r.format_units=static_cast<unsigned>(s.format_names.names.size());
+        r.incomplete=s.format_names.incomplete;
+        std::copy_n(s.format_names.names.data(),r.format_units,wire.formats);
+        r.no_text=!s.text_present;
+        r.dedicated=s.dedicated;
+        r.skipped=unsigned(s.skipped);
+    }
     r.seq=s.snapshot_seq;
     r.owner=s.owner;
     r.format_mask=s.format_mask;

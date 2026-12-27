@@ -16,8 +16,10 @@ public:
         else {
             if (count_==capacity) {
                 auto& oldest=reports_[head_];
-                if (oldest.commit.state==CommitState::TextOnly || oldest.commit.state==CommitState::Unconfirmed)
+                if (oldest.commit.state==CommitState::TextOnly || oldest.commit.state==CommitState::Unconfirmed) {
+                    if (warning_) ++lost_;
                     warning_.emplace(std::move(oldest));
+                } else ++lost_;
                 advance();
             }
             reports_[(head_+count_)%capacity]=std::move(value);
@@ -25,8 +27,10 @@ public:
         }
         return wake;
     }
-    std::optional<Report> pop() noexcept {
+    std::optional<Report> pop(unsigned* lost=nullptr) noexcept {
         std::scoped_lock lock(mutex_);
+        const auto gaps=std::exchange(lost_,0u);
+        if (lost) *lost=gaps;
         if (warning_) return std::exchange(warning_,{});
         if (!count_) return std::exchange(stopped_,{});
         Report value=std::move(reports_[head_]);
@@ -38,6 +42,7 @@ private:
     std::mutex mutex_;
     std::array<Report,capacity> reports_{};
     std::size_t head_{},count_{};
+    unsigned lost_{};
     std::optional<Report> stopped_,warning_;
 };
 } // namespace texhop

@@ -4,12 +4,36 @@
 
 namespace texhop::inspection {
 namespace {
-Layout layout(std::string_view s) {
-    if (s.contains("<table")) return Layout::Table;
-    if (s.contains("<ol") || s.contains("<ul")) return Layout::List;
-    if (s.contains("<strong") || s.contains("<b>")) return Layout::Bold;
-    if (s.contains("<pre") || s.contains("<code") || s.contains("<img")) return Layout::Other;
-    return Layout::Paragraph;
+// One pass over opening tags. Treat names case-insensitively and distinguish
+// e.g. <ul> from <ultra>. These labels describe the selection, not a DOM.
+void classify(std::string_view s,Profile& p) {
+    p.layout=Layout::Paragraph;
+    bool math=false;
+    for (auto at=s.find('<');at!=s.npos;at=s.find('<',at+1)) {
+        const auto tail=s.substr(at+1);
+        char name[9]{};
+        std::size_t n=0;
+        while (n<tail.size() && n<sizeof(name) && !std::string_view(" />\r\n\t\f").contains(tail[n])) {
+            const auto c=tail[n];
+            name[n++]=c>='A' && c<='Z' ? static_cast<char>(c+32) : c;
+        }
+        const std::string_view tag(name,n);
+        if (tag=="math") math=true;
+        else if (tag=="table") p.layout=Layout::Table;
+        else if (p.layout!=Layout::Table) {
+            if (tag=="ul" || tag=="ol") p.layout=Layout::List;
+            else if (p.layout!=Layout::List) {
+                if (tag=="b" || tag=="strong") p.layout=Layout::Bold;
+                else if (p.layout!=Layout::Bold && (tag=="img" || tag=="pre" || tag=="code"))
+                    p.layout=Layout::Other;
+            }
+        }
+    }
+    const bool attr=has_math_attribute(s);
+    if (math && s.contains("katex-html")) p.structure=Structure::KaTeX;
+    else if (math && attr) p.structure=Structure::Mixed;
+    else if (math) p.structure=Structure::MathML;
+    else if (attr) p.structure=Structure::Attribute;
 }
 } // namespace
 
@@ -46,7 +70,7 @@ std::string expectation(const Profile& s) {
     constexpr const char* structures[]{"delimiters","attribute","mathml","katex","mixed"};
     constexpr const char* paths[]{"markdown","rich","reflow"};
     constexpr const char* conflicts[]{"none","sign","exponent","subscript","value"};
-    return std::format(
+    auto value=std::format(
         R"({{"format":"{}","layout":"{}","structure":"{}","route":"{}","validated":{},)"
         R"("inline":{},"display":{},"converted":{},"preserved":{},"literal":{},)"
         R"("issue":"{}","first":{},"conflict":"{}"}})",
@@ -54,9 +78,15 @@ std::string expectation(const Profile& s) {
         paths[std::size_t(s.route)],s.published_candidate,s.inlines,s.displays,
         s.inlines+s.displays-s.preserved,s.preserved,s.literal,s.issue?label(*s.issue):"none",
         s.first?std::to_string(s.first):"null",conflicts[std::size_t(s.conflict)]);
+    if (s.writer || s.slides) {
+        value.pop_back();
+        value+=std::format(R"(,"writer":{},"slides":{},"native_count":{},"native_literal":{},"first_native":{}}})",
+            s.writer,s.slides,s.native_count,s.native_literal,s.first_native);
+    }
+    return value;
 }
 
-Review inspect(const Snapshot& snapshot,std::stop_token stop) {
+Review inspect(const Snapshot& snapshot,std::stop_token stop,const Limits& limits) {
     if (stop.stop_requested()) return std::unexpected(ClipboardError::Cancelled);
     const auto input=prepare_selection(snapshot);
     if (!input) return std::unexpected(input.error());
@@ -68,24 +98,20 @@ Review inspect(const Snapshot& snapshot,std::stop_token stop) {
         s.begin=static_cast<std::size_t>(rich->selection.data()-rich->context.data());
         s.end=s.begin+rich->selection.size();
     }
-    static_cast<Profile&>(s)=profile(*input,input->convert({},stop));
+    static_cast<Profile&>(s)=profile(*input,input->convert(limits,stop),limits);
     if (stop.stop_requested()) return std::unexpected(ClipboardError::Cancelled);
     return s;
 }
 
-Profile profile(const SelectionInput& input, const Conversion& result) noexcept {
+Profile profile(const SelectionInput& input, const Conversion& result,const Limits& limits) noexcept {
     Profile s;
+    s.writer=limits.wps;
+    s.slides=limits.wpp;
     if (const auto& rich=input.rich) {
         const auto part=rich->selection;
         s.html=true;
-        s.layout=layout(part);
+        classify(part,s);
         s.route=InputPath::Rich;
-        const bool math=part.contains("<math");
-        const bool attr=has_math_attribute(part);
-        if (math && part.contains("katex-html")) s.structure=Structure::KaTeX;
-        else if (math && attr) s.structure=Structure::Mixed;
-        else if (math) s.structure=Structure::MathML;
-        else if (attr) s.structure=Structure::Attribute;
     }
     if (result) {
         s.published_candidate=true;
@@ -94,6 +120,9 @@ Profile profile(const SelectionInput& input, const Conversion& result) noexcept 
         s.displays=result->display_count();
         s.preserved=result->report().preserved;
         s.literal=result->report().literal;
+        s.native_count=result->report().wps_count;
+        s.native_literal=result->report().wps_literal;
+        s.first_native=result->report().first_wps_issue;
     }
     const auto* issue=!result ? &result.error() :
         result->report().first_issue ? &*result->report().first_issue : nullptr;
@@ -184,7 +213,10 @@ std::optional<Snapshot> synthesize(const Profile& s,std::stop_token stop) {
         if (!packet) return {};
         sample.html_backup=std::move(*packet);
     }
-    const auto replay=inspect(sample,stop);
+    Limits limits;
+    limits.wps=s.writer;
+    limits.wpp=s.slides;
+    const auto replay=inspect(sample,stop,limits);
     if (!replay || expectation(*replay)!=expectation(s)) return {};
     return sample;
 }

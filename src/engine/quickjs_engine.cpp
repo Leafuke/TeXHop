@@ -201,7 +201,10 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
         if (const auto why = control.interruption()) throw JsFailure{*why};
         js.load(scripts[i], &compiled[i]);
     }
-    if (control.times) control.times->load = Clock::now() - loading;
+    if (control.times) {
+        control.times->load=Clock::now()-loading;
+        control.times->rendering=true;
+    }
     JSContext* ctx = js.ctx();
     const auto entry = js.function("convert");
     const Value input(ctx, JS_NewStringLen(ctx, markdown.data(), markdown.size()));

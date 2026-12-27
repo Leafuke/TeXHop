@@ -42,7 +42,8 @@ private:
 class Scheduler {
 public:
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
-        std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {}, bool wps=false, bool wpp=false);
+        std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {}, bool wps=false, bool wpp=false,
+        std::weak_ptr<CaptureTicket> ticket={},bool* replaced=nullptr);
     void cancel() noexcept;
     void request_warmup() noexcept;
     [[nodiscard]] std::optional<std::stop_token> take_warmup();

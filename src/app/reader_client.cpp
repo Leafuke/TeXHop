@@ -98,12 +98,17 @@ void Client::warm() noexcept try {
 
 std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::time_point deadline) try {
     using enum ClipboardError;
+    if (req.read_detail) *req.read_detail=ReadDetail::None;
+    auto fail=[&](ReadDetail why, ClipboardError error=ReaderFailed) {
+        if (req.read_detail) *req.read_detail=why;
+        return std::unexpected(error);
+    };
     if (req.stop.stop_requested()) return std::unexpected(Cancelled);
     if (Clock::now()<retry_) return std::unexpected(ServicePaused);
     if (Clock::now()>=deadline) return std::unexpected(ReadTimeout);
     if (!start()) {
         fault();
-        return std::unexpected(ReaderFailed);
+        return fail(ReadDetail::Start);
     }
     if (Clock::now()>=deadline) return std::unexpected(ReadTimeout);
     auto& wire=*channel_;
@@ -112,17 +117,18 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
                     static_cast<std::uint32_t>(timeout.count())};
     // Only the MathML eligibility bit crosses into the read-only process.
     h.wps=req.native_math();
+    h.collect=req.collect;
     if (req.sources) {
         h.scope=unsigned(req.sources->scope);
         for (const auto& name:req.sources->names) {
-            if (h.names==max_names || name.size()>=256) return std::unexpected(SourceDenied);
+            if (h.names==max_names || name.size()>=256) return fail(ReadDetail::PolicyInvalid,SourceDenied);
             std::copy_n(name.c_str(),name.size()+1,wire.names[h.names++]);
         }
     }
     wire.request=h;
     wire.reply={};
     ResetEvent(cancel_.get());
-    if (!SetEvent(request_.get())) { fault(); return std::unexpected(ReaderFailed); }
+    if (!SetEvent(request_.get())) { fault(); return fail(ReadDetail::Signal); }
     bool cancelled=false;
     auto wait=[&]() -> DWORD {
         std::stop_callback on_stop(req.stop,[&]{SetEvent(cancel_.get());});
@@ -147,20 +153,28 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
     if (code!=WAIT_OBJECT_0 || !valid(wire.reply,h)) {
         if (req.stop.stop_requested()) { close(); return std::unexpected(Cancelled); }
         fault();
-        return std::unexpected(code==WAIT_TIMEOUT ? ReadTimeout : ReaderFailed);
+        if (code==WAIT_TIMEOUT) return std::unexpected(ReadTimeout);
+        return fail(code==WAIT_OBJECT_0 ? ReadDetail::Protocol :
+                    code==WAIT_OBJECT_0+1 ? ReadDetail::Exit : ReadDetail::Wait);
     }
     const auto& r=wire.reply;
     const auto length=r.text_units*sizeof(wchar_t)+r.html_bytes;
     auto wipe=wil::scope_exit([&]{
         SecureZeroMemory(wire.payload,length);
+        SecureZeroMemory(wire.formats,r.format_units*sizeof(wchar_t));
         SecureZeroMemory(&wire.reply,sizeof(wire.reply));
         SecureZeroMemory(wire.names,sizeof(wire.names[0])*h.names);
     });
     failures_=0;
     if (req.stop.stop_requested()) return std::unexpected(Cancelled);
     if (Clock::now()>=deadline || r.status==unsigned(Expired)) return std::unexpected(ReadTimeout);
-    if (r.status) return std::unexpected(static_cast<ClipboardError>(r.status));
+    if (r.status) return fail(static_cast<ReadDetail>(r.detail),static_cast<ClipboardError>(r.status));
     Snapshot s;
+    s.text_present=!r.no_text;
+    s.skipped=static_cast<ClipboardError>(r.skipped);
+    s.dedicated=r.dedicated!=0;
+    s.format_names.incomplete=r.incomplete!=0;
+    s.format_names.names.assign(wire.formats,r.format_units);
     s.job_id=req.job_id;
     s.request_seq=req.request_seq;
     s.snapshot_seq=r.seq;
@@ -174,5 +188,9 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
     s.html_backup.assign(wire.payload+r.text_units*sizeof(wchar_t),wire.payload+length);
     s.source_exe=r.source;
     return s;
-} catch (...) { fault(); return std::unexpected(ClipboardError::ReaderFailed); }
+} catch (...) {
+    if (req.read_detail) *req.read_detail=ReadDetail::Internal;
+    fault();
+    return std::unexpected(ClipboardError::ReaderFailed);
+}
 } // namespace texhop::reader

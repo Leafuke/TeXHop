@@ -222,7 +222,7 @@ void capture(HWND dialog, const char* name) {
         // A fully off-screen window can have an empty compositor surface.
         // Settings controls can also paint only partially through DWM.
         // Use synchronous painting while the off-screen window is visible.
-        if (GetDlgItem(dialog,IDC_WPS) || attempt==3) {
+        if (GetDlgItem(dialog,IDC_WPS) || GetDlgItem(dialog,IDC_EXPORT_SUMMARY) || attempt==3) {
             SendMessageW(dialog,WM_ERASEBKGND,reinterpret_cast<WPARAM>(dc),0);
             SendMessageW(dialog,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
             for (auto item=GetWindow(dialog,GW_CHILD);item;item=GetWindow(item,GW_HWNDNEXT)) {
@@ -259,6 +259,99 @@ void capture(HWND dialog, const char* name) {
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);
+}
+
+void original_report(Language lang) {
+    using namespace diagnostics;
+    Snapshot source;
+    source.original=LR"(样例 $x$ 和 $\phantom{x}+a$)";
+    source.html_backup=encode_cf_html(R"(<p>样例 $x$ 和 $\phantom{x}+a$</p>)").value();
+    source.format_names.append(L"CF_UNICODETEXT");
+    source.format_names.append(L"HTML Format");
+    const auto input=prepare_selection(source).value();
+    Limits limits;
+    limits.wps=limits.wpp=true;
+    const auto result=input.convert(limits);
+    CHECK(result && result->report().first_wps_issue==2);
+    Report r;
+    r.commit.job_id=1;
+    r.commit.state=CommitState::Published;
+    r.read_attempted=r.render_attempted=r.publish_attempted=true;
+    r.commit.has_text=r.commit.has_new_html=r.commit.has_wps=r.commit.has_wpp=true;
+    r.wps_requested=r.wpp_requested=true;
+    r.conversion=result->report();
+    r.profile=inspection::profile(input,result,limits);
+    CaptureSession session;
+    auto now=Clock::now();
+    CHECK(session.arm(1,now));
+    session.observe(2,false,now);
+    auto ticket=session.bind(Mode::Manual,2,now).lock();
+    ticket->data.input(source);
+    ticket->data.output(*result);
+    ticket->finish(r);
+    auto data=session.original(Clock::now());
+    CHECK(data);
+    ExportDialog dialog(session);
+    wil::unique_hwnd view(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_RAW_EXPORT),
+        nullptr,ExportDialog::dispatch,reinterpret_cast<LPARAM>(&dialog)));
+    CHECK(view && !IsWindowEnabled(GetDlgItem(view.get(),IDOK)));
+    auto check=[&](int id) {SendDlgItemMessageW(view.get(),id,BM_CLICK,0,0);};
+    for (int i=0;i<static_cast<int>(part_count);++i) {
+        const int id=IDC_RAW_CHOICE+i;
+        CHECK(IsDlgButtonChecked(view.get(),id)==BST_UNCHECKED && IsWindowEnabled(GetDlgItem(view.get(),id)));
+        check(id);
+        CHECK(IsDlgButtonChecked(view.get(),id)==BST_CHECKED);
+        CHECK(GetWindowTextLengthW(GetDlgItem(view.get(),IDC_EXPORT_PREVIEW))>0);
+    }
+    check(IDC_RAW_CONFIRM);
+    CHECK(IsWindowEnabled(GetDlgItem(view.get(),IDOK)));
+    check(IDC_RAW_CHOICE+1);
+    CHECK(!IsWindowEnabled(GetDlgItem(view.get(),IDOK)) && IsDlgButtonChecked(view.get(),IDC_RAW_CONFIRM)==BST_UNCHECKED);
+    check(IDC_RAW_CHOICE+1);
+    measure(view.get());
+    capture(view.get(),lang==Language::Chinese?"raw.bmp":"raw-en.bmp");
+    ui::appearance.theme=Theme::Dark;
+    ui::refresh(view.get());
+    capture(view.get(),lang==Language::Chinese?"raw-dark.bmp":"raw-en-dark.bmp");
+    ui::appearance.theme=Theme::Light;
+    if (lang==Language::Chinese) {
+        Choices selected{};
+        selected.fill(true);
+        CHECK(RawPackage(data,selected,Target::Wps,Symptom::Literal).save("raw.zip"));
+        selected[1]=false;
+        CHECK(RawPackage(data,selected,Target::Wps,Symptom::Literal).save("partial.zip"));
+        selected.fill(false);
+        CHECK(RawPackage(data,selected,Target::Wps,Symptom::Literal).save("summary-only.zip"));
+        selected[0]=selected[1]=true;
+        CHECK(RawPackage(data,selected,Target::Wps,Symptom::Literal).save("input-only.zip"));
+        auto plain=std::make_shared<Original>();
+        Snapshot unrecognized{};
+        unrecognized.original=L"synthetic plain text";
+        unrecognized.skipped=input_status(unrecognized,false);
+        plain->input(unrecognized);
+        plain->event.clipboard=unrecognized.skipped;
+        plain->event.read_ms=0;
+        selected[1]=false;
+        CHECK(RawPackage(plain,selected,Target::Word,Symptom::Skipped).save("no-math.zip"));
+        std::vector<Event> events(200,data->event);
+        ExportDialog bulk(std::move(events));
+        wil::unique_hwnd many(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_EXPORT),
+            nullptr,ExportDialog::dispatch,reinterpret_cast<LPARAM>(&bulk)));
+        CHECK(many);
+        const auto edit=GetDlgItem(many.get(),IDC_EXPORT_PREVIEW);
+        CHECK(GetWindowTextLengthW(edit)>100000);
+        SendMessageW(edit,EM_SETSEL,81,82);
+        const auto start=Clock::now();
+        for (int i=0;i<50;++i) {
+            SendDlgItemMessageW(many.get(),IDC_EXPORT_TARGET,CB_SETCURSEL,1+i%3,0);
+            SendMessageW(many.get(),WM_COMMAND,MAKEWPARAM(IDC_EXPORT_TARGET,CBN_SELCHANGE),0);
+        }
+        CHECK(SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(81,82));
+        const auto ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        std::printf("200 entries, 50 changes, average_ms=%.4f\n",ms/50);
+        SendMessageW(edit,EM_SETSEL,0,0);
+        capture(many.get(),"large.bmp");
+    }
 }
 }
 
@@ -486,12 +579,20 @@ int main(int argc, char** argv) try {
         capture(detail.get(),lang==Language::English ? "tech-en.bmp":"tech.bmp");
         SendDlgItemMessageW(detail.get(),IDC_DETAIL_TECH,BM_CLICK,0,0);
         diagnostics::History log;
-        DiagnosticsDialog center(log);
+        original_report(lang);
+        diagnostics::CaptureSession demo;
+        DiagnosticsDialog center(log,&demo,[]{return false;});
         wil::unique_hwnd diag(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CENTER),
             nullptr,DiagnosticsDialog::dispatch,reinterpret_cast<LPARAM>(&center)));
         CHECK(diag && !log.active(Clock::now()));
         measure(diag.get());
         SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
+        log.activity.listening=true;
+        log.activity.reader_online=true;
+        log.activity.mode=Mode::Auto;
+        log.activity.notifications=3;
+        log.activity.ignored=1;
+        log.activity.submitted=2;
         auto record=sample;
         record.started=Clock::now();
         CHECK(log.record(record,Clock::now()));

@@ -32,7 +32,7 @@ T69–T71 覆盖正负号和脚标冲突、重复公式及部分转换序号。T
 
 交互构建的 `texhop_settings_test.exe --hidden` 使用临时状态，对离屏窗口切换语言并检查真实控件文字。按 96、144、192 逻辑 DPI 测量字体和可用空间，并在当前目录生成设置与详情截图。建议在 `out/verify/` 下的测试目录运行。此检查不改变系统缩放，真实跨屏移动需另测。
 
-T88–T92 使用伪剪贴板、可控时钟和临时目录检查受保护输入、缺失阶段、限时记录、脱敏与降级、写入失败清理、取消和 200 条上限。离屏测试在当前目录额外生成诊断中心、技术详情和预览截图及两个合成 ZIP，务必使用独立的 out/verify/ 子目录。核对 ZIP 每个条目的内容和 CRC，解压后用下方的重放命令检查 cases/case-001。若存在 expected.json，工具逐字节比对本版本生成的结构化预期，差异返回 8。此项不涉及真实剪贴板。
+T88–T92 使用伪剪贴板、可控时钟和临时目录检查受保护输入、缺失阶段、限时记录、脱敏与降级、写入失败清理、取消和 200 条上限。离屏测试在当前目录额外生成诊断中心、技术详情和预览截图及两个合成 ZIP，务必使用独立的 out/verify/ 子目录。核对 ZIP 每个条目的内容和 CRC，解压后用下方的重放命令检查 cases/case-001。若存在 expected.json，工具逐字段比较本版本生成的结构化预期，差异返回 8。此项不涉及真实剪贴板。
 
 T93–T96 对照同组六式的四种输入、整段与局部复制、三模式回读恢复、带数学角色的属性和嵌套 KaTeX。已结构化的单独 MathML 允许免写，使用混排样例检查输出树。当前范围见[兼容性矩阵](COMPATIBILITY.md)。
 
@@ -152,3 +152,19 @@ T201–T216 覆盖演示数据包、向量积分、逐式回退、列表、链�
 遵守[真实剪贴板规则](#再验证真实粘贴)。在仅安装 WPS 的 Windows 测试环境，从空白配置启动单文件版，验证默认关闭，再开启并应用。用临时文档在手动、单次、自动三种模式分别转换同一组正文，在普通正文只粘贴一次。对照 [WPS 验收样例](WPS.md)，逐式检查分母、上下限、指数、空位、向量与对齐点。保存重开后继续编辑，检查零图片。对照开关两态，并在已授权的独立 Word 文档、可丢弃 OneNote 测试页中复核同一份剪贴板。
 
 `texhop_isolated_test.exe --private` 还会在新窗口站检查 WPS 二进制、HTML、原文和恢复结果。窗口站创建失败时该项未验，不可将模拟测试计作系统端口实测。性能参数见[性能验证](PERFORMANCE.md)。
+
+## 单次捕获和诊断重放
+
+T217–T228 覆盖授权失效、迟到结果、三模式无公式输入、保护标志零正文读取、WPS 第二式回退、来源冲突、仅网页、确认复核、独立数学格式、自写、进程协议、零任务导出、标签大小写和分页边界。使用伪剪贴板和注入样例。授权捕获功能本身不代表允许测试者读取真实剪贴板。
+
+按[开发指南](DEVELOPMENT.md)构建后执行以下离线检查。离屏工具生成含合成原件的 ZIP，校验脚本只改独立副本。检查中英文、明暗两套原件预览截图，核对未勾选的文件、单独选择、勾选变更复位同意、单次状态计时和 200 条预览切换。完整包应重放到 WPS 第 2 式保留源码。只附输入、缺原网页、无公式、字段变化、文件损坏等结果见[重放说明](DIAGNOSTICS.md)。
+
+```powershell
+cmake --preset interactive
+cmake --build --preset interactive --target texhop_settings_test texhop_selection_test --parallel
+$dir = New-Item -ItemType Directory -Path ("out/verify/diag-" + (Get-Date -Format yyyyMMdd-HHmmss))
+$ui = (Resolve-Path out/interactive/Release/texhop_settings_test.exe).Path
+Push-Location $dir.FullName
+try { & $ui --hidden } finally { Pop-Location }
+pwsh -NoProfile -File tests/integration/Test-DiagnosticReplay.ps1 -Fixtures $dir.FullName
+```

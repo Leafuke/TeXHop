@@ -10,11 +10,28 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace texhop {
 
 enum class Mode { Manual, Once, Auto, Restore };
+
+// Set only while executing read(), never retained by the scheduler.
+enum class ReadDetail { None, SourceUnknown, Excluded, NotListed, PolicyInvalid,
+                        Start, Signal, Exit, Wait, Protocol, Internal };
+struct CaptureTicket;
+constexpr std::size_t max_format_units=16384;
+struct FormatNames {
+    std::wstring names; // bounded sequence of NUL-terminated names, in enumeration order
+    bool incomplete{};
+    void append(std::wstring_view name) noexcept {
+        if (incomplete) return;
+        if (name.empty() || names.size()+name.size()+1>max_format_units) { incomplete=true; return; }
+        try { names.reserve(names.size()+name.size()+1); names.append(name); names.push_back(0); }
+        catch (...) { incomplete=true; }
+    }
+};
 
 // Immutable rules travel with the job. A settings change cancels old jobs.
 struct SourcePolicy {
@@ -33,6 +50,9 @@ struct Request {
     std::shared_ptr<const SourcePolicy> sources{};
     std::chrono::steady_clock::time_point submitted{};
     bool wps{}, wpp{};
+    std::weak_ptr<CaptureTicket> ticket{};
+    bool collect{};
+    ReadDetail* read_detail{};
     bool native_math() const noexcept {return wps || wpp;}
 };
 
@@ -58,10 +78,16 @@ struct Snapshot {
     std::uintptr_t owner{};
     std::uint32_t format_mask{};
     FormatRisk risk{};
+    ClipboardError skipped{}; // An authorized input may be readable but ineligible for conversion.
+    FormatNames format_names;
+    bool text_present{true}, dedicated{};
     [[nodiscard]] bool limited_backup() const noexcept;
     [[nodiscard]] bool needs_confirmation() const noexcept {return risk!=FormatRisk::None;}
     [[nodiscard]] bool has_html() const noexcept { return !html_backup.empty(); }
 };
+
+// Shared by the reader and offline replay, after the source and format checks.
+ClipboardError input_status(const Snapshot& snapshot,bool native_math) noexcept;
 
 enum class CommitState { Unchanged, Published, Restored, TextOnly, Unconfirmed };
 struct CommitResult {
@@ -77,7 +103,7 @@ struct CommitResult {
     bool close_failed{};
     bool has_new_html{};
     std::chrono::steady_clock::duration preparation{};
-    bool has_wps{}, has_wpp{};
+    bool has_wps{}, has_wpp{}, prepared{};
     bool native_published() const noexcept {return has_wps || has_wpp;}
 };
 

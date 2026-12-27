@@ -119,6 +119,12 @@ std::wstring describe(const Report& result) {
     }
     if (result.limited_restore && result.commit.state==CommitState::Restored)
         return tr(result.commit.error==ClipboardError::None ? Msg::BackupRestored : Msg::BackupWriteFailed);
+    if (result.commit.error==ClipboardError::SourceDenied) {
+        const auto id=result.read_detail==ReadDetail::SourceUnknown ? Msg::SourceUnknown :
+            result.read_detail==ReadDetail::Excluded ? Msg::SourceExcluded :
+            result.read_detail==ReadDetail::NotListed ? Msg::SourceNotListed : Msg::Denied;
+        return result.mode==Mode::Once ? message_text(Msg::OnceConsumed,tr(id)) : std::wstring(tr(id));
+    }
     if (result.mode==Mode::Once && result.commit.state==CommitState::Unchanged &&
         result.commit.error!=ClipboardError::Expired)
         return message_text(Msg::OnceConsumed,result.conversion_error ?
