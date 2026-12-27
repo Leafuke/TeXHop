@@ -1,5 +1,6 @@
 #pragma once
 #include "app/theme.hpp"
+#include "app/interaction.hpp"
 #include "app/language.hpp"
 #include "ids.h"
 
@@ -28,6 +29,9 @@ struct Guide {
             try { ui::attach(dialog,IDD_GUIDE); } catch (...) { DestroyWindow(dialog); }
             return TRUE;
         }
+        // Quick start is modeless. Do not replay a queued hotkey after a
+        // mode was just chosen, or after the user closed the guide.
+        if (message==WM_NCDESTROY) ui::discard_shortcuts();
         if (message==WM_CLOSE) {DestroyWindow(dialog);return TRUE;}
         if (message==WM_COMMAND && HIWORD(w)==BN_CLICKED) {
             const auto id=LOWORD(w);

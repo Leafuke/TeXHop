@@ -10,8 +10,8 @@ inline thread_local HWND shortcut_owner{};
 inline thread_local Access access=Access::Normal;
 inline thread_local HWND editing_key{};
 
-inline bool allowed(int action) noexcept {
-    return action>=0 && action<shortcut_count && !editing_key && access!=Access::Blocked;
+inline bool allowed(int action,bool guide_open=false) noexcept {
+    return action>=0 && action<shortcut_count && !guide_open && !editing_key && access!=Access::Blocked;
 }
 inline void discard_shortcuts() noexcept {
     if (!shortcut_owner) return;

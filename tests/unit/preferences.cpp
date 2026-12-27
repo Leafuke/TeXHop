@@ -272,6 +272,7 @@ TEST(T105) {
     ui::shortcut_owner=window.get();
     const auto cleanup=wil::scope_exit([&]{ui::shortcut_owner=nullptr;ui::editing_key=nullptr;});
     CHECK(!ui::allowed(-1) && !ui::allowed(shortcut_count));
+    for (int i=0;i<shortcut_count;++i) CHECK(!ui::allowed(i,true));
     for(int i=0;i<shortcut_count;++i) CHECK(ui::allowed(i));
     {
         ui::ShortcutScope settings(ui::Access::Settings);

@@ -36,7 +36,7 @@ constexpr UINT_PTR stage_timer = 6;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
 enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide,
-                      Skip, CancelSkip };
+                      Skip, CancelSkip, CancelArm };
 
 class Tray final {
 public:
@@ -433,10 +433,10 @@ private:
         disarm();
         return false;
     }
-    void arm() {
-        const bool was_armed = gate_.armed();
-        invalidate(!was_armed);
-        if (was_armed) { set_status(Msg::OnceCanceled); return; }
+    void arm(bool enable) {
+        if (automatic_ || paused_ || gate_.armed()==enable) return;
+        invalidate(enable);
+        if (!enable) { set_status(Msg::OnceCanceled); return; }
         listening_ = watch();
         if (!arm_next()) {
             capture_.cancel_pending();
@@ -452,8 +452,15 @@ private:
         set_status(status,status!=Msg::SkipDone || ui::appearance.notice!=Notice::Issues);
         update_diagnostics();
     }
-    void expire_skip(Clock::time_point now) {
-        if (skipping() && now>=gate_.deadline()) finish_skip(Msg::SkipExpired);
+    void expire_wait(Clock::time_point now) {
+        if (!gate_.armed() || now<gate_.deadline()) return;
+        if (automatic_) finish_skip(Msg::SkipExpired);
+        else {
+            capture_.cancel_pending();
+            stop_listening();
+            set_status(Msg::OnceExpired);
+            update_guide();
+        }
     }
     void skip_next(bool enable) {
         if (!automatic_ || paused_ || !listening_ || skipping()==enable) return;
@@ -536,7 +543,7 @@ private:
         const bool own = owner && worker_->window() == owner && GetClipboardOwner() == owner;
         self=own;
         if (automatic_) {
-            expire_skip(now);
+            expire_wait(now);
             const bool captured=current_ && !own && worker_->captured_version(current_,seq);
             const auto decision=auto_gate_.observe(seq,own,captured,gate_,now);
             switch (decision) {
@@ -617,11 +624,11 @@ private:
     }
     void choose_guide(WPARAM chosen) {
         if (quitting_ || paused_) return;
-        if (chosen==IDC_GUIDE_ONCE && !automatic_ && !gate_.armed()) arm();
+        if (chosen==IDC_GUIDE_ONCE) arm(true);
         if (chosen==IDC_GUIDE_AUTO && !automatic_) toggle();
         if (chosen==IDC_GUIDE_MANUAL) {
             if (automatic_) toggle();
-            else if (gate_.armed()) arm();
+            else arm(false);
         }
         update_guide();
     }
@@ -630,7 +637,7 @@ private:
     }
     void menu(POINT at) {
         if (quitting_ || !worker_ || menu_open_) return;
-        expire_skip(Clock::now());
+        expire_wait(Clock::now());
         expire_summary(GetClipboardSequenceNumber());
         if (at.x == -1 && at.y == -1) GetCursorPos(&at);
         wil::unique_hmenu popup(CreatePopupMenu());
@@ -647,10 +654,11 @@ private:
         };
         item(flag | (automatic_?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
         item(flag,Convert,Msg::MenuConvert,0);
-        // Separate commands keep a menu opened before expiry from rearming a skip.
+        // A copy or timeout can consume the pending operation inside TrackPopupMenuEx.
+        // Never interpret a stale Cancel command as a fresh authorization.
         if (automatic_) item(flag | (skipping() ? MF_CHECKED : 0),skipping() ? CancelSkip : Skip,
                              skipping() ? Msg::MenuCancelSkip : Msg::MenuSkip,skip_shortcut);
-        else AppendMenuW(m, flag | (gate_.armed() ? MF_CHECKED : 0), Arm,
+        else AppendMenuW(m, flag | (gate_.armed() ? MF_CHECKED : 0), gate_.armed()?CancelArm:Arm,
                          gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Details, tr(Msg::MenuDetails));
@@ -668,7 +676,7 @@ private:
         AppendMenuW(m, MF_STRING, Exit, tr(Msg::MenuExit));
         SetMenuDefaultItem(m, Convert, FALSE);
         if (restricted()) {
-            for (auto id:{Settings,Details,Diagnostics,About,StartGuide,Exit,Toggle,Arm,Skip,CancelSkip,Restore,Convert})
+            for (auto id:{Settings,Details,Diagnostics,About,StartGuide,Exit,Toggle,Arm,CancelArm,Skip,CancelSkip,Restore,Convert})
                 EnableMenuItem(m,id,MF_BYCOMMAND|MF_GRAYED);
         }
         auto target=windows_.front();
@@ -698,7 +706,7 @@ private:
             windows_.open(hwnd_,IDD_DETAILS,DetailsDialog::dispatch,&details_);
             break;
         case Convert: if (!paused_) submit(Mode::Manual, GetClipboardSequenceNumber()); break;
-        case Arm: if (!paused_ && !automatic_) arm(); break;
+        case Arm: case CancelArm: arm(cmd==Arm); break;
         case Skip: case CancelSkip: skip_next(cmd==Skip); break;
         case Toggle: if (!paused_) toggle(); break;
         case Restore: restore(); break;
@@ -826,8 +834,8 @@ private:
                 constexpr int commands[]{Convert, Restore, Pause, Toggle, Skip};
                 static_assert(std::size(commands)==shortcut_count && commands[skip_shortcut]==Skip);
                 const auto action = hotkeys_->action(static_cast<int>(w), l);
-                if (ui::allowed(action)) {
-                    expire_skip(Clock::now());
+                if (ui::allowed(action,windows_.find(IDD_GUIDE)!=nullptr)) {
+                    expire_wait(Clock::now());
                     command(action==skip_shortcut && skipping() ? CancelSkip : commands[action]);
                 }
             }
@@ -846,10 +854,8 @@ private:
             } else if (w==stage_timer) update_stage();
             else if (w == show_timer) show_progress();
             else if (w == hide_timer) { KillTimer(hwnd_, hide_timer); toast_.hide(); }
-            else if (w == arm_timer && gate_.armed() && Clock::now() >= gate_.deadline()) {
-                if (automatic_) finish_skip(Msg::SkipExpired);
-                else { capture_.cancel_pending(); stop_listening(); set_status(Msg::OnceExpired); }
-            } else if (w == shell_timer && !quitting_) add_icon();
+            else if (w==arm_timer) expire_wait(Clock::now());
+            else if (w == shell_timer && !quitting_) add_icon();
             return 0;
         case results_message: results(); return 0;
         case WM_CLOSE: command(Exit); return 0;
