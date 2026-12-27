@@ -42,13 +42,13 @@ struct Entry {
 };
 
 struct Activity {
-    bool listening{},paused{},reader_online{},listener_failed{};
+    bool listening{},paused{},reader_online{},listener_failed{},skip_pending{};
     Mode mode{};
     unsigned notifications{}, ignored{}, submitted{}, replaced{}, completed{}, evicted{};
-    unsigned self{}, duplicate{}, inactive{}, unavailable{}, lost{};
+    unsigned self{}, duplicate{}, inactive{}, unavailable{}, skipped{}, lost{};
     void reset() noexcept {
         notifications=ignored=submitted=replaced=completed=evicted=0;
-        self=duplicate=inactive=unavailable=lost=0;
+        self=duplicate=inactive=unavailable=skipped=lost=0;
     }
     bool available() const noexcept { return notifications || submitted || completed || ignored || replaced || lost; }
 };

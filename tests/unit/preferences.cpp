@@ -41,6 +41,7 @@ TEST(T40) {
         CHECK(!load_config(path));
         CHECK(!load_config(path).value_or(Preferences{}).automatic);
     }
+    CHECK(std::filesystem::remove(folder/L"skip-key.v1"));
     CHECK(std::filesystem::remove(path));
     CHECK(std::filesystem::remove(folder));
 }
@@ -87,8 +88,17 @@ TEST(T42) {
             return key != chord('Z') && held.try_emplace(id, key).second;
         }, [&](int id) { if (!held.erase(id)) duplicate = true; });
         CHECK(hotkeys.apply({}) && held.empty());
-        CHECK(hotkeys.apply(recommended) && held.size() == 4);
+        CHECK(hotkeys.apply(recommended) && held.size() == shortcut_count);
         const auto first = held;
+        const auto [skip_id,skip]=*held.rbegin();
+        const auto trigger=MAKELPARAM(Hotkeys::modifiers(skip), LOBYTE(skip));
+        CHECK(skip==chord('S') && hotkeys.action(skip_id,trigger)==skip_shortcut);
+        auto changed=recommended;
+        changed[skip_shortcut]=recommended[0];
+        CHECK(!hotkeys.apply(changed) && held==first);
+        changed[skip_shortcut]=chord('Z');
+        CHECK(!hotkeys.apply(changed) && held==first);
+        CHECK(hotkeys.action(skip_id,trigger)==skip_shortcut);
         auto failed = recommended;
         failed[0] = chord('T');
         failed[1] = chord('Z');
@@ -100,7 +110,10 @@ TEST(T42) {
         auto swap = recommended;
         std::swap(swap[0], swap[2]);
         swap[3] = 0;
-        CHECK(hotkeys.apply(swap) && hotkeys.action(id, msg) == 2 && held.size() == 3);
+        CHECK(hotkeys.apply(swap) && hotkeys.action(id, msg) == 2 && held.size() == shortcut_count-1);
+        CHECK(hotkeys.action(skip_id,trigger)==skip_shortcut);
+        swap[skip_shortcut]=chord(VK_F9,HOTKEYF_ALT);
+        CHECK(hotkeys.apply(swap) && hotkeys.action(skip_id,trigger)==-1);
         CHECK(hotkeys.apply({}) && held.empty() && hotkeys.action(id, msg) == -1);
         CHECK(hotkeys.apply(recommended));
     }
@@ -138,6 +151,7 @@ TEST(T76) {
     CHECK(std::filesystem::remove(side) && std::filesystem::create_directory(side));
     CHECK(!save_language(file,Language::English) && load_config(file)==old);
     CHECK(std::filesystem::remove(side));
+    CHECK(std::filesystem::remove(dir/L"skip-key.v1"));
     CHECK(std::filesystem::remove(file));
     CHECK(std::filesystem::remove(dir));
 }
@@ -181,7 +195,7 @@ TEST(T103) {
     const auto path=dir/L"settings.v1",appearance=dir/L"appearance.v1";
     const auto cleanup=wil::scope_exit([&]{
         std::error_code ec;
-        for (auto file:{path,appearance,dir/L"language.v1",dir}) fs::remove(file,ec);
+        for (auto file:{path,appearance,dir/L"language.v1",dir/L"skip-key.v1",dir}) fs::remove(file,ec);
     });
     CHECK(load_appearance(path)==Appearance{} && should_introduce(path,false));
     CHECK(!should_introduce(path,true) && !should_introduce({},false));
@@ -217,7 +231,8 @@ TEST(T107) {
     std::ofstream(config,std::ios::binary) << "TeXHop-1\n1 1 1869 1874 1872 1857\n1\nCode.exe\n1\nNotes.exe\nend\n";
     std::ofstream(languagePath,std::ios::binary) << "en";
     std::ofstream(appearance,std::ios::binary) << "TH1211";
-    const Preferences saved{true, Scope::Exclude, {L"Code.exe"}, {L"Notes.exe"}, recommended};
+    const Preferences saved{true, Scope::Exclude, {L"Code.exe"}, {L"Notes.exe"},
+        {chord('M'),chord('R'),chord('P'),chord('A')}};
     const Appearance style{Theme::Dark, Notice::Each, true};
     CHECK(load_config(config) == saved);
     CHECK(load_language(config) == Language::English);
@@ -230,6 +245,7 @@ TEST(T107) {
 TEST(T106) {
     CHECK(shortcut_name(0).empty());
     CHECK(shortcut_name(recommended[0])==L"Ctrl+Alt+Shift+M");
+    CHECK(shortcut_name(recommended[skip_shortcut])==L"Ctrl+Alt+Shift+S");
     CHECK(shortcut_name(chord(VK_F11,HOTKEYF_CONTROL))==L"Ctrl+F11");
     CHECK(shortcut_name(chord('8',HOTKEYF_ALT))==L"Alt+8");
 }
@@ -238,24 +254,24 @@ TEST(T105) {
     CHECK(window);
     ui::shortcut_owner=window.get();
     const auto cleanup=wil::scope_exit([&]{ui::shortcut_owner=nullptr;ui::editing_key=nullptr;});
-    CHECK(!ui::allowed(-1) && !ui::allowed(4));
-    for(int i=0;i<4;++i) CHECK(ui::allowed(i));
+    CHECK(!ui::allowed(-1) && !ui::allowed(shortcut_count));
+    for(int i=0;i<shortcut_count;++i) CHECK(ui::allowed(i));
     {
         ui::ShortcutScope settings(ui::Access::Settings);
-        CHECK(ui::allowed(3) && ui::allowed(2) && ui::allowed(1) && ui::allowed(0));
+        for(int i=0;i<shortcut_count;++i) CHECK(ui::allowed(i));
         ui::editing_key=window.get();
-        for(int i=0;i<4;++i) CHECK(!ui::allowed(i));
+        for(int i=0;i<shortcut_count;++i) CHECK(!ui::allowed(i));
         ui::editing_key=nullptr;
         {
             ui::ShortcutScope blocked;
-            for(int i=0;i<4;++i) CHECK(!ui::allowed(i));
+            for(int i=0;i<shortcut_count;++i) CHECK(!ui::allowed(i));
             CHECK(PostMessageW(window.get(),WM_HOTKEY,101,0));
             CHECK(PostMessageW(window.get(),WM_APP,0,0));
         }
         MSG message{};
         CHECK(!PeekMessageW(&message,window.get(),WM_HOTKEY,WM_HOTKEY,PM_REMOVE));
         CHECK(PeekMessageW(&message,window.get(),WM_APP,WM_APP,PM_REMOVE));
-        CHECK(ui::allowed(3) && ui::allowed(0));
+        CHECK(ui::allowed(skip_shortcut) && ui::allowed(3) && ui::allowed(0));
     }
     CHECK(ui::allowed(3));
 }
@@ -313,4 +329,43 @@ TEST(T216) {
         CHECK(!load_wpp(path) && load_wps(path));
     }
     CHECK(std::filesystem::remove(slides) && std::filesystem::remove(dir/L"wps.v1") && std::filesystem::remove(dir));
+}
+
+TEST(T232) {
+    namespace fs=std::filesystem;
+    const auto dir=fs::temp_directory_path()/std::format(L"TeXHop-skip-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    CHECK(fs::create_directory(dir));
+    const auto path=dir/L"settings.v1", side=dir/L"skip-key.v1";
+    const auto cleanup=wil::scope_exit([&]{
+        std::error_code ec;
+        for (const auto& file:{path,side,dir}) fs::remove(file,ec);
+    });
+    const Preferences old{true,Scope::Exclude,{L"Code.exe"},{},{chord('M'),chord('R'),chord('P'),chord('A')}};
+    CHECK(save_config(path,old) && !fs::exists(side));
+    auto expected=old;
+    expected.keys[skip_shortcut]=chord(VK_F9,HOTKEYF_ALT);
+    CHECK(save_config(path,expected) && load_config(path)==expected);
+    {
+        std::ifstream f(path,std::ios::binary);
+        const std::string bytes(std::istreambuf_iterator<char>(f),{});
+        CHECK(bytes=="TeXHop-1\n1 1 1869 1874 1872 1857\n1\nCode.exe\n0\nend\n");
+    }
+    auto bad=expected;
+    bad.keys[skip_shortcut]=chord('C',HOTKEYF_CONTROL);
+    CHECK(!save_config(path,bad) && load_config(path)==expected);
+    bad.keys[skip_shortcut]=old.keys[0];
+    CHECK(!save_config(path,bad) && load_config(path)==expected);
+    // Denying replacement of the main file must roll back the fifth chord.
+    {
+        wil::unique_hfile lock(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
+                                          OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+        CHECK(lock && !save_config(path,old) && load_config(path)==expected);
+    }
+    CHECK(save_config(path,old) && load_config(path)==old);
+    for (auto bytes:{"","THK1","THK2S\x07","THK1S\x07!","THK1M\x07","THK1C\x02","THK1S\xff"}) {
+        { std::ofstream out(side,std::ios::binary); out<<bytes; }
+        CHECK(load_config(path)==old);
+    }
+    CHECK(fs::remove(side) && fs::create_directory(side));
+    CHECK(!save_config(path,expected) && load_config(path)==old);
 }

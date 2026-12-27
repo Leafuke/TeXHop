@@ -121,3 +121,31 @@ TEST(T135) {
     CHECK(scheduler.submit(Mode::Auto,13)!=id);
     CHECK(r->stop.stop_requested() && !scheduler.captured_version(id,12));
 }
+
+TEST(T229) {
+    using D=AutoGate::Decision;
+    AutoGate automatic;
+    OnceGate skip;
+    const auto t=Clock::time_point{};
+    CHECK(automatic.start(17) && skip.arm(17,t));
+    CHECK(automatic.observe(17,false,false,skip,t)==D::Ignore);
+    CHECK(automatic.observe(18,true,false,skip,t)==D::Ignore);
+    CHECK(automatic.observe(18,false,false,skip,t)==D::Ignore);
+    CHECK(automatic.observe(19,false,true,skip,t)==D::Ignore);
+    CHECK(automatic.observe(19,false,false,skip,t)==D::Ignore && skip.armed());
+    CHECK(automatic.observe(37,false,false,skip,t+29999ms)==D::Skip && !skip.armed());
+    CHECK(automatic.observe(37,false,false,skip,t+29999ms)==D::Ignore);
+    CHECK(automatic.observe(38,false,false,skip,t+29999ms)==D::Convert);
+    // Expiry is checked even if the timer hasn't been dispatched yet.
+    CHECK(skip.arm(38,t));
+    CHECK(automatic.observe(39,false,false,skip,t+30s)==D::Convert && !skip.armed());
+    CHECK(skip.arm(39,t));
+    skip.reset();
+    CHECK(automatic.observe(40,false,false,skip,t)==D::Convert);
+    CHECK(skip.arm(40,t));
+    CHECK(automatic.observe(0,false,false,skip,t)==D::Unavailable && !skip.armed());
+    CHECK(automatic.observe(41,false,false,skip,t)==D::Convert);
+    CHECK(automatic.start(UINT32_MAX) && skip.arm(UINT32_MAX,t));
+    CHECK(automatic.observe(1,false,false,skip,t)==D::Skip);
+    CHECK(automatic.observe(2,false,false,skip,t)==D::Convert);
+}

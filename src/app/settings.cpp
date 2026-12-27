@@ -9,6 +9,7 @@
 #include <utility>
 
 namespace texhop {
+static_assert(IDC_HOTKEY5-IDC_HOTKEY1+1==shortcut_count && IDC_CLEAR5-IDC_CLEAR1+1==shortcut_count);
 namespace {
 // The native hotkey field uses the Windows language for its empty value.
 // Draw inactive fields in the active palette. Keep editing in the native control.
@@ -64,7 +65,7 @@ bool SettingsDialog::dirty() const {
     current.wpp=IsDlgButtonChecked(hwnd_,IDC_WPP)==BST_CHECKED;
     current.wps=IsDlgButtonChecked(hwnd_,IDC_WPS)==BST_CHECKED;
     current.automatic=IsDlgButtonChecked(hwnd_,IDC_AUTO)==BST_CHECKED;
-    for (int i=0;i<4;++i)
+    for (int i=0;i<shortcut_count;++i)
         current.keys[i]=static_cast<WORD>(SendDlgItemMessageW(hwnd_,IDC_HOTKEY1+i,HKM_GETHOTKEY,0,0));
     return login_touched_ || current!=saved_ || appearance_!=ui::appearance ||
         SendDlgItemMessageW(hwnd_,IDC_LANGUAGE,CB_GETCURSEL,0,0)!=static_cast<int>(language);
@@ -99,14 +100,17 @@ void SettingsDialog::init() {
     CheckRadioButton(hwnd_,IDC_THEME_SYSTEM,IDC_THEME_DARK,IDC_THEME_SYSTEM+int(appearance_.theme));
     translate();
     SendDlgItemMessageW(hwnd_, IDC_PROCESS, CB_LIMITTEXT, 255, 0);
-    for(int i=0;i<4;++i) SetWindowSubclass(GetDlgItem(hwnd_,IDC_HOTKEY1+i),hotkey_hint,1,0);
+    for(int i=0;i<shortcut_count;++i) SetWindowSubclass(GetDlgItem(hwnd_,IDC_HOTKEY1+i),hotkey_hint,1,0);
     put_keys(draft_.keys);
     ui::attach(hwnd_,IDD_SETTINGS);
 }
 
 void SettingsDialog::translate() {
     SetWindowTextW(hwnd_,tr(Msg::SettingsTitle));
-    for(int i=0;i<4;++i) InvalidateRect(GetDlgItem(hwnd_,IDC_HOTKEY1+i),nullptr,TRUE);
+    for(int i=0;i<shortcut_count;++i) {
+        InvalidateRect(GetDlgItem(hwnd_,IDC_HOTKEY1+i),nullptr,TRUE);
+        SetDlgItemTextW(hwnd_,IDC_CLEAR1+i,tr(Msg::Clear));
+    }
     static constexpr std::pair<int,Msg> labels[]{
         {IDC_GENERAL,Msg::General},{IDC_APPS,Msg::Apps},{IDC_KEYS,Msg::Keys},
         {IDC_WPS,Msg::EnableWps},{IDC_WPP,Msg::EnableWpp},{IDC_WPS_HINT,Msg::WpsHint},
@@ -117,7 +121,7 @@ void SettingsDialog::translate() {
         {IDC_LANGUAGE_LABEL,Msg::Language},{410,Msg::SourcesTitle},{412,Msg::SourcesHint},
         {IDC_ADD,Msg::Add},{IDC_BROWSE,Msg::Browse},{IDC_REMOVE,Msg::Remove},
         {420,Msg::KeyHint},{421,Msg::KeyConvert},{422,Msg::KeyRestore},{423,Msg::KeyPause},
-        {424,Msg::KeyToggle},{429,Msg::Clear},{430,Msg::Clear},{431,Msg::Clear},{432,Msg::Clear},
+        {424,Msg::KeyToggle},{IDC_SKIP_LABEL,Msg::KeySkip},
         {IDC_SUGGEST,Msg::Suggested},{434,Msg::KeyGuide},{IDOK,Msg::OK},{IDCANCEL,Msg::Cancel},
         {IDC_APPLY,Msg::Apply}
     };
@@ -242,7 +246,7 @@ void SettingsDialog::browse() {
 }
 
 void SettingsDialog::put_keys(const Keys& keys) {
-    for (int i = 0; i < 4; ++i) SendDlgItemMessageW(hwnd_, IDC_HOTKEY1+i, HKM_SETHOTKEY, keys[i], 0);
+    for (int i = 0; i < shortcut_count; ++i) SendDlgItemMessageW(hwnd_, IDC_HOTKEY1+i, HKM_SETHOTKEY, keys[i], 0);
 }
 
 void SettingsDialog::apply(bool close) {
@@ -250,7 +254,7 @@ void SettingsDialog::apply(bool close) {
     draft_.wpp = IsDlgButtonChecked(hwnd_, IDC_WPP) == BST_CHECKED;
     draft_.wps = IsDlgButtonChecked(hwnd_, IDC_WPS) == BST_CHECKED;
     draft_.automatic = IsDlgButtonChecked(hwnd_, IDC_AUTO) == BST_CHECKED;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < shortcut_count; ++i) {
         const auto key = SendDlgItemMessageW(hwnd_, IDC_HOTKEY1+i, HKM_GETHOTKEY, 0, 0);
         draft_.keys[i] = static_cast<WORD>(key);
     }
@@ -304,8 +308,8 @@ bool SettingsDialog::command(int id, int event) {
         return true;
     }
     if (id >= IDC_GENERAL && id <= IDC_STYLE && event == BN_CLICKED) { page(id); return true; }
-    if (id >= 429 && id <= 432 && event == BN_CLICKED) {
-        SendDlgItemMessageW(hwnd_, IDC_HOTKEY1 + (id-429), HKM_SETHOTKEY, 0, 0);
+    if (id >= IDC_CLEAR1 && id <= IDC_CLEAR5 && event == BN_CLICKED) {
+        SendDlgItemMessageW(hwnd_, IDC_HOTKEY1 + (id-IDC_CLEAR1), HKM_SETHOTKEY, 0, 0);
         return true;
     }
     switch (id) {

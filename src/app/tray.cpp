@@ -35,7 +35,8 @@ constexpr UINT_PTR diagnostic_timer = 5;
 constexpr UINT_PTR stage_timer = 6;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
-enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide };
+enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide,
+                      Skip, CancelSkip };
 
 class Tray final {
 public:
@@ -137,6 +138,11 @@ private:
         icon.uID = 1;
         return icon;
     }
+    bool skipping() const noexcept { return automatic_ && gate_.armed(); }
+    // Reports from an earlier copy may arrive while the next copy is armed.
+    const wchar_t* tray_status() const noexcept {
+        return skipping() ? tr(Msg::SkipReady) : status_.c_str();
+    }
     void update_icon(NOTIFYICONDATAW& icon) const noexcept {
         icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
         icon.uCallbackMessage = tray_message;
@@ -145,7 +151,7 @@ private:
         icon.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id),
             IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
         StringCchPrintfW(icon.szTip, std::size(icon.szTip), L"TeXHop · %s · %s",
-            paused_ ? tr(Msg::Paused) : automatic_ ? tr(Msg::Auto) : tr(Msg::Manual), status_.c_str());
+            paused_ ? tr(Msg::Paused) : automatic_ ? tr(Msg::Auto) : tr(Msg::Manual), tray_status());
     }
     void add_icon() noexcept {
         auto icon = data();
@@ -199,7 +205,8 @@ private:
         }
     }
     bool arm_capture() {
-        if (quitting_ || paused_ || current_ || !SetTimer(hwnd_,diagnostic_timer,1000,nullptr) || !watch()) return false;
+        if (quitting_ || paused_ || current_ || skipping() ||
+            !SetTimer(hwnd_,diagnostic_timer,1000,nullptr) || !watch()) return false;
         const bool ok=capture_.arm(GetClipboardSequenceNumber(),Clock::now());
         sync_watcher();
         return ok;
@@ -207,6 +214,7 @@ private:
     void update_status() noexcept {
         history_.activity.listening=listening_;
         history_.activity.paused=paused_;
+        history_.activity.skip_pending=skipping();
         history_.activity.mode=automatic_?Mode::Auto:gate_.armed()?Mode::Once:Mode::Manual;
         history_.activity.reader_online=worker_ && worker_->reader_pid()!=0;
     }
@@ -224,11 +232,15 @@ private:
         details_.refresh();
         sync_watcher();
     }
+    void disarm() noexcept {
+        gate_.reset();
+        KillTimer(hwnd_, arm_timer);
+        history_.activity.skip_pending=false;
+    }
     void stop_listening() noexcept {
         listening_ = false;
         sync_watcher();
-        gate_.reset();
-        KillTimer(hwnd_, arm_timer);
+        disarm();
     }
     void dismiss() noexcept {
         KillTimer(hwnd_,stage_timer);
@@ -402,13 +414,19 @@ private:
         if (left.count() <= 0) show_progress();
         else SetTimer(hwnd_, show_timer, static_cast<UINT>(left.count()), nullptr);
     }
+    bool arm_next() noexcept {
+        constexpr auto timeout=std::chrono::duration_cast<std::chrono::milliseconds>(OnceGate::timeout);
+        if (listening_ && gate_.arm(GetClipboardSequenceNumber(),Clock::now()) &&
+            SetTimer(hwnd_,arm_timer,static_cast<UINT>(timeout.count()),nullptr)) return true;
+        disarm();
+        return false;
+    }
     void arm() {
         const bool was_armed = gate_.armed();
         invalidate(!was_armed);
         if (was_armed) { set_status(Msg::OnceCanceled); return; }
         listening_ = watch();
-        if (!listening_ || !gate_.arm(GetClipboardSequenceNumber(), Clock::now()) ||
-            !SetTimer(hwnd_, arm_timer, 30000, nullptr)) {
+        if (!arm_next()) {
             capture_.cancel_pending();
             stop_listening();
             set_status(Msg::ListenFailed);
@@ -417,11 +435,38 @@ private:
         worker_->prewarm();
         set_status(Msg::OnceReady);
     }
+    void finish_skip(Msg status) {
+        disarm();
+        set_status(status,status!=Msg::SkipDone || ui::appearance.notice!=Notice::Issues);
+        update_diagnostics();
+    }
+    void expire_skip(Clock::time_point now) {
+        if (skipping() && now>=gate_.deadline()) finish_skip(Msg::SkipExpired);
+    }
+    void skip_next(bool enable) {
+        if (!automatic_ || paused_ || !listening_ || skipping()==enable) return;
+        if (!enable) { finish_skip(Msg::SkipCanceled); return; }
+        // Leave the current conversion and the automatic listener running.
+        if (!arm_next()) { set_status(Msg::SkipFailed,true,true); return; }
+        const bool cancel_capture=capture_.watching();
+        if (cancel_capture) capture_.cancel_pending();
+        set_status(cancel_capture ? Msg::SkipCaptureCanceled : Msg::SkipReady);
+        update_diagnostics();
+    }
     void submit(Mode mode, DWORD seq, std::optional<Clock::time_point> until = {}) {
         if (!automatic_ && listening_) stop_listening();
         dismiss();
-        if (automatic_ && mode == Mode::Manual && seq) auto_gate_.start(seq);
         const auto now=Clock::now();
+        if (automatic_ && mode == Mode::Manual && seq) {
+            // A manual hotkey can beat the clipboard notification. Do not let
+            // a request for that new version roll over to a later copy.
+            if (skipping() && gate_.observe(seq,worker_->window() && GetClipboardOwner()==worker_->window(),now)
+                !=OnceGate::Decision::Ignore) {
+                disarm();
+                update_diagnostics();
+            }
+            auto_gate_.start(seq);
+        }
         if (capture_.state()==diagnostics::CaptureSession::State::Running) capture_.cancel_pending();
         if (mode==Mode::Manual && capture_.watching())
             capture_.observe(seq,worker_->window() && GetClipboardOwner()==worker_->window(),now);
@@ -451,7 +496,7 @@ private:
         const bool tracing=history_.active(now);
         const auto before=history_.activity.submitted;
         const bool inactive=paused_ || !listening_;
-        bool self=false,unavailable=!seq;
+        bool self=false,unavailable=!seq,skipped=false;
         if (tracing) ++history_.activity.notifications;
         auto tally=wil::scope_exit([&] {
             if (!tracing || history_.activity.submitted!=before) return;
@@ -460,6 +505,7 @@ private:
             if (inactive) ++a.inactive;
             else if (unavailable) ++a.unavailable;
             else if (self) ++a.self;
+            else if (skipped) ++a.skipped;
             else ++a.duplicate;
         });
         if (capture_.watching()) {
@@ -478,15 +524,27 @@ private:
         const bool own = owner && worker_->window() == owner && GetClipboardOwner() == owner;
         self=own;
         if (automatic_) {
-            if (!seq) {
+            expire_skip(now);
+            const bool captured=current_ && !own && worker_->captured_version(current_,seq);
+            const auto decision=auto_gate_.observe(seq,own,captured,gate_,now);
+            switch (decision) {
+            case AutoGate::Decision::Ignore: break;
+            case AutoGate::Decision::Convert: submit(Mode::Auto,seq); break;
+            case AutoGate::Decision::Skip:
+            case AutoGate::Decision::Unavailable:
+                // No replacement job will otherwise cancel the stale request.
                 current_ = 0;
                 worker_->cancel();
                 dismiss();
-                set_status(Msg::VersionLost, false);
-            } else if (auto_gate_.take(seq,own) && !worker_->captured_version(current_,seq)) {
-                // A delayed render can legitimately notify for the version
-                // already captured by this job, including a pending approval.
-                submit(Mode::Auto,seq);
+                capture_.cancel_pending();
+                skipped=decision==AutoGate::Decision::Skip;
+                if (skipped) finish_skip(Msg::SkipDone);
+                else {
+                    disarm();
+                    set_status(Msg::VersionLost,false);
+                    update_diagnostics();
+                }
+                break;
             }
             return;
         }
@@ -560,12 +618,13 @@ private:
     }
     void menu(POINT at) {
         if (quitting_ || !worker_ || menu_open_) return;
+        expire_skip(Clock::now());
         expire_summary(GetClipboardSequenceNumber());
         if (at.x == -1 && at.y == -1) GetCursorPos(&at);
         wil::unique_hmenu popup(CreatePopupMenu());
         if (!popup) return;
         const auto m = popup.get();
-        AppendMenuW(m, MF_GRAYED, 0, status_.c_str());
+        AppendMenuW(m, MF_GRAYED, 0, tray_status());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         const UINT flag = paused_ ? MF_GRAYED : MF_STRING;
         const auto item=[&](UINT flags,Command cmd,Msg key,int shortcut) {
@@ -575,8 +634,11 @@ private:
         };
         item(flag | (automatic_?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
         item(flag,Convert,Msg::MenuConvert,0);
-        AppendMenuW(m, flag | (automatic_ ? MF_GRAYED : 0) | (gate_.armed() ? MF_CHECKED : 0), Arm,
-                    gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
+        // Separate commands keep a menu opened before expiry from rearming a skip.
+        if (automatic_) item(flag | (skipping() ? MF_CHECKED : 0),skipping() ? CancelSkip : Skip,
+                             skipping() ? Msg::MenuCancelSkip : Msg::MenuSkip,skip_shortcut);
+        else AppendMenuW(m, flag | (gate_.armed() ? MF_CHECKED : 0), Arm,
+                         gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Details, tr(Msg::MenuDetails));
         const bool restore_available=can_restore();
@@ -593,7 +655,7 @@ private:
         AppendMenuW(m, MF_STRING, Exit, tr(Msg::MenuExit));
         SetMenuDefaultItem(m, Convert, FALSE);
         if (restricted()) {
-            for (auto id:{Settings,Details,Diagnostics,About,StartGuide,Exit,Toggle,Arm,Restore,Convert})
+            for (auto id:{Settings,Details,Diagnostics,About,StartGuide,Exit,Toggle,Arm,Skip,CancelSkip,Restore,Convert})
                 EnableMenuItem(m,id,MF_BYCOMMAND|MF_GRAYED);
         }
         auto target=windows_.front();
@@ -624,6 +686,7 @@ private:
             break;
         case Convert: if (!paused_) submit(Mode::Manual, GetClipboardSequenceNumber()); break;
         case Arm: if (!paused_ && !automatic_) arm(); break;
+        case Skip: case CancelSkip: skip_next(cmd==Skip); break;
         case Toggle: if (!paused_) toggle(); break;
         case Restore: restore(); break;
         case Pause: pause(); break;
@@ -747,9 +810,13 @@ private:
             return 0;
         case WM_HOTKEY:
             if (!quitting_ && hotkeys_) {
-                constexpr int commands[]{Convert, Restore, Pause, Toggle};
+                constexpr int commands[]{Convert, Restore, Pause, Toggle, Skip};
+                static_assert(std::size(commands)==shortcut_count && commands[skip_shortcut]==Skip);
                 const auto action = hotkeys_->action(static_cast<int>(w), l);
-                if (ui::allowed(action)) command(commands[action]);
+                if (ui::allowed(action)) {
+                    expire_skip(Clock::now());
+                    command(action==skip_shortcut && skipping() ? CancelSkip : commands[action]);
+                }
             }
             return 0;
         case parsed_message: math_found(w); return 0;
@@ -767,7 +834,8 @@ private:
             else if (w == show_timer) show_progress();
             else if (w == hide_timer) { KillTimer(hwnd_, hide_timer); toast_.hide(); }
             else if (w == arm_timer && gate_.armed() && Clock::now() >= gate_.deadline()) {
-                capture_.cancel_pending(); stop_listening(); set_status(Msg::OnceExpired);
+                if (automatic_) finish_skip(Msg::SkipExpired);
+                else { capture_.cancel_pending(); stop_listening(); set_status(Msg::OnceExpired); }
             } else if (w == shell_timer && !quitting_) add_icon();
             return 0;
         case results_message: results(); return 0;

@@ -50,10 +50,10 @@ std::string summary_json(Target target,Symptom symptom,std::size_t count,bool ex
             R"(,"session":{{"listening":{},"paused":{},"reader_online":{},"mode":"{}",)"
             R"("notifications":{},"ignored":{},"submitted":{},)"
             R"("replaced_in_queue":{},"completed":{},"evicted":{},"inbox_lost":{},"listener_failed":{},)"
-            R"("ignored_self":{},"ignored_duplicate":{},"ignored_inactive":{},"ignored_unavailable":{}}})",
+            R"("ignored_self":{},"ignored_duplicate":{},"ignored_inactive":{},"ignored_unavailable":{},"ignored_skip":{}}})",
             a.listening,a.paused,a.reader_online,a.mode==Mode::Auto?"auto":a.mode==Mode::Once?"once":"manual",
             a.notifications,a.ignored,a.submitted,a.replaced,a.completed,a.evicted,a.lost,a.listener_failed,
-            a.self,a.duplicate,a.inactive,a.unavailable);
+            a.self,a.duplicate,a.inactive,a.unavailable,a.skipped);
     }
     return text+"}";
 }

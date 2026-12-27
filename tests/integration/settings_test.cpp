@@ -438,7 +438,7 @@ int main(int argc, char** argv) try {
     }
     auto click = [&](int id){ SendDlgItemMessageW(dialog, id, BM_CLICK, 0, 0); };
     auto visible = [&](int id){ return (GetWindowLongPtrW(GetDlgItem(dialog,id), GWL_STYLE) & WS_VISIBLE) != 0; };
-    CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1));
+    CHECK(visible(IDC_AUTO) && !visible(IDC_SCOPE) && !visible(IDC_HOTKEY1) && !visible(IDC_HOTKEY5));
     CHECK(visible(IDC_LANGUAGE) && visible(IDC_WPS) && visible(IDC_WPP) && visible(IDC_WPS_HINT));
     CHECK(IsDlgButtonChecked(dialog,IDC_WPP)==BST_UNCHECKED);
     click(IDC_WPP);
@@ -485,20 +485,30 @@ int main(int argc, char** argv) try {
     CHECK(SendDlgItemMessageW(dialog, IDC_NAMES, LB_GETCOUNT, 0, 0) == 1);
     capture(dialog, "sources.bmp");
     click(IDC_KEYS);
-    CHECK(visible(IDC_HOTKEY1) && !visible(IDC_SCOPE) && !visible(IDC_AUTO));
+    CHECK(visible(IDC_HOTKEY1) && visible(IDC_HOTKEY5) && visible(IDC_CLEAR5) && visible(IDC_SKIP_LABEL));
+    CHECK(!visible(IDC_SCOPE) && !visible(IDC_AUTO));
+    auto skip_key=[&]{return SendDlgItemMessageW(dialog,IDC_HOTKEY5,HKM_GETHOTKEY,0,0);};
+    CHECK(skip_key()==0);
     click(IDC_SUGGEST);
+    CHECK(skip_key()==recommended[skip_shortcut]);
+    measure(dialog);
     capture(dialog, "hotkeys.bmp");
     CHECK(count == 0);
     click(IDC_APPLY);
     CHECK(applied.wps && applied.wpp && !visible(IDC_WPS) && !visible(IDC_WPP));
     CHECK(count == 1 && login.value_or(false) && applied.keys == recommended && applied.automatic);
     CHECK(applied.scope == Scope::Exclude && applied.excluded == std::vector<std::wstring>{L"Code.exe"});
-    click(429);
+    click(IDC_CLEAR5);
+    CHECK(skip_key()==0 && applied.keys[skip_shortcut]!=0 && view.dirty());
+    SendDlgItemMessageW(dialog,IDC_HOTKEY5,HKM_SETHOTKEY,chord(VK_F9,HOTKEYF_ALT),0);
+    CHECK(skip_key()==chord(VK_F9,HOTKEYF_ALT) && view.dirty());
+    click(IDC_CLEAR1);
     click(IDC_APPS);
     SendDlgItemMessageW(dialog, IDC_NAMES, LB_SETCURSEL, 0, 0);
     click(IDC_REMOVE);
     click(IDC_APPLY);
     CHECK(count == 2 && !login && applied.keys[0] == 0 && applied.excluded.empty());
+    CHECK(applied.keys[skip_shortcut]==chord(VK_F9,HOTKEYF_ALT) && !view.dirty());
     CHECK(!IsWindowVisible(dialog));
     CHECK(!visible(IDC_LANGUAGE));
     click(IDC_GENERAL);
@@ -524,6 +534,11 @@ int main(int argc, char** argv) try {
     capture(dialog,"sources-en.bmp");
     click(IDC_KEYS);
     CHECK(IsDlgButtonChecked(dialog,IDC_KEYS)==BST_CHECKED);
+    CHECK(skip_key()==chord(VK_F9,HOTKEYF_ALT));
+    wchar_t skip_text[64]{};
+    GetDlgItemTextW(dialog,IDC_SKIP_LABEL,skip_text,64);
+    CHECK(std::wstring_view(skip_text)==L"Skip next copy");
+    measure(dialog);
     capture(dialog,"hotkeys-en.bmp");
     click(IDC_STYLE);
     click(IDC_THEME_DARK);
@@ -585,6 +600,13 @@ int main(int argc, char** argv) try {
         wil::unique_hwnd diag(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CENTER),
             nullptr,DiagnosticsDialog::dispatch,reinterpret_cast<LPARAM>(&center)));
         CHECK(diag && !log.active(Clock::now()));
+        log.activity.skip_pending=true;
+        center.refresh();
+        CHECK(!IsWindowEnabled(GetDlgItem(diag.get(),IDC_CAPTURE_ACTION)));
+        measure(diag.get());
+        log.activity.skip_pending=false;
+        center.refresh();
+        CHECK(IsWindowEnabled(GetDlgItem(diag.get(),IDC_CAPTURE_ACTION)));
         measure(diag.get());
         SendDlgItemMessageW(diag.get(),IDC_RECORD_TOGGLE,BM_CLICK,0,0);
         log.activity.listening=true;

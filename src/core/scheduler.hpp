@@ -6,22 +6,26 @@
 namespace texhop {
 
 using Clock = std::chrono::steady_clock;
+class OnceGate;
 
 // WM_CLIPBOARDUPDATE signals a change, not a FIFO entry. Always sample the
 // current sequence, including changes that are eventually rejected by policy.
 class AutoGate {
     std::uint32_t seen_{};
 public:
+    enum class Decision { Ignore, Convert, Skip, Unavailable };
     bool start(std::uint32_t baseline) noexcept { seen_ = baseline; return baseline != 0; }
     bool take(std::uint32_t seq, bool own) noexcept {
         if (!seq || seq == seen_) return false;
         seen_ = seq;
         return !own;
     }
+    Decision observe(std::uint32_t seq, bool own, bool captured, OnceGate& skip,
+                     Clock::time_point now) noexcept;
 };
 
-// Only the UI thread owns the one-shot listener. Consuming it does not
-// cancel the separate job that was created from that observation.
+// The UI thread arms this for one conversion in manual mode or one skip
+// in automatic mode. Mode changes always disarm it.
 class OnceGate {
 public:
     static constexpr auto timeout = std::chrono::seconds(30);

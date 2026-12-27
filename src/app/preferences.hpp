@@ -18,11 +18,14 @@ Appearance load_appearance(const std::filesystem::path& config) noexcept;
 bool save_appearance(const std::filesystem::path& config,Appearance value) noexcept;
 bool should_introduce(const std::filesystem::path& config,bool quiet) noexcept;
 
-using Keys = std::array<WORD, 4>;
+// The first four slots are part of the fixed settings.v1 format.
+inline constexpr int skip_shortcut = 4;
+inline constexpr int shortcut_count = skip_shortcut + 1;
+using Keys = std::array<WORD, shortcut_count>;
 inline constexpr WORD chord(BYTE key, BYTE mods = HOTKEYF_ALT | HOTKEYF_CONTROL | HOTKEYF_SHIFT) {
     return MAKEWORD(key, mods);
 }
-inline constexpr Keys recommended{chord('M'), chord('R'), chord('P'), chord('A')};
+inline constexpr Keys recommended{chord('M'), chord('R'), chord('P'), chord('A'), chord('S')};
 using Scope = SourcePolicy::Scope;
 struct Preferences {
     bool automatic{};
@@ -61,7 +64,7 @@ public:
     int action(int id, LPARAM message) const noexcept;
     static UINT modifiers(WORD key) noexcept;
 private:
-    std::array<Binding, 4> active_{};
+    std::array<Binding, shortcut_count> active_{};
     Acquire acquire_;
     Release release_;
 };

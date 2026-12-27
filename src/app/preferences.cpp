@@ -11,6 +11,7 @@ namespace texhop {
 namespace {
 constexpr std::size_t max_apps = 256;
 constexpr DWORD max_bytes = 1u << 20;
+constexpr wchar_t skip_file[] = L"skip-key.v1";
 constexpr wchar_t run_key[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t run_value[] = L"TeXHop";
 
@@ -34,7 +35,7 @@ std::optional<std::string> encode(const Preferences& prefs) {
     std::wstring s = L"TeXHop-1\n";
     s += prefs.automatic ? L"1 " : L"0 ";
     s += std::to_wstring(static_cast<int>(prefs.scope));
-    for (auto key : prefs.keys) s += L" " + std::to_wstring(key);
+    for (int i=0; i<skip_shortcut; ++i) s += L" " + std::to_wstring(prefs.keys[i]);
     s += L"\n";
     for (const auto* list : {&prefs.excluded, &prefs.included}) {
         s += std::to_wstring(list->size()) + L"\n";
@@ -58,7 +59,7 @@ std::optional<Preferences> decode(std::string_view data) {
         return {};
     p.automatic = automatic != 0;
     p.scope = static_cast<Scope>(scope);
-    for (auto& key : p.keys) if (!(in >> key)) return {};
+    for (int i=0; i<skip_shortcut; ++i) if (!(in >> p.keys[i])) return {};
     for (auto* list : {&p.excluded, &p.included}) {
         std::size_t count{};
         if (!(in >> count) || count > max_apps || in.get() != L'\n') return {};
@@ -129,6 +130,17 @@ std::filesystem::path user_config() {
     return std::filesystem::path(folder.get()) / L"TeXHop" / L"settings.v1";
 }
 
+static WORD load_skip_key(const std::filesystem::path& config) noexcept try {
+    const auto path=config.parent_path()/skip_file;
+    wil::unique_hfile file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+        nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+    char data[7]{};
+    DWORD n{};
+    if (!file || !ReadFile(file.get(),data,sizeof(data),&n,nullptr) || n!=6 ||
+        std::string_view(data,4)!="THK1") return 0;
+    return MAKEWORD(data[4],data[5]);
+} catch (...) { return 0; }
+
 std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept try {
     if (path.empty()) return {};
     wil::unique_hfile file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
@@ -144,7 +156,13 @@ std::optional<Preferences> load_config(const std::filesystem::path& path) noexce
     DWORD n{};
     if (!ReadFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &n, nullptr) ||
         n != bytes.size()) return {};
-    return decode(bytes);
+    auto prefs=decode(bytes);
+    if (prefs) {
+        prefs->keys[skip_shortcut]=load_skip_key(path);
+        // An older version may have reused this chord for one of its four actions.
+        if (!valid_keys(prefs->keys)) prefs->keys[skip_shortcut]=0;
+    }
+    return prefs;
 } catch (...) { return {}; }
 
 static bool replace_file(const std::filesystem::path& path, std::string_view data) noexcept try {
@@ -165,12 +183,23 @@ static bool replace_file(const std::filesystem::path& path, std::string_view dat
     return false;
 } catch (...) { return false; }
 
-bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
-    auto data=encode(prefs);
-    return data && replace_file(path,*data);
+// Separate from settings.v1, which legacy versions round-trip byte for byte.
+static bool save_skip_key(const std::filesystem::path& config, WORD key) noexcept try {
+    const char data[]{'T','H','K','1',static_cast<char>(LOBYTE(key)),static_cast<char>(HIBYTE(key))};
+    return replace_file(config.parent_path()/skip_file,{data,sizeof(data)});
 } catch (...) { return false; }
 
-// Separate from settings.v1, which legacy versions round-trip byte for byte.
+bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
+    if (path.empty()) return false;
+    const auto data=encode(prefs);
+    if (!data) return false;
+    const WORD before=load_skip_key(path), next=prefs.keys[skip_shortcut];
+    if (before!=next && !save_skip_key(path,next)) return false;
+    if (replace_file(path,*data)) return true;
+    if (before!=next) save_skip_key(path,before);
+    return false;
+} catch (...) { return false; }
+
 static bool read_flag(const std::filesystem::path& config,const wchar_t* name,std::string_view on) noexcept try {
     if (config.empty()) return false;
     const auto path=config.parent_path()/name;
@@ -223,7 +252,8 @@ bool should_introduce(const std::filesystem::path& config,bool quiet) noexcept t
     const auto folder=config.parent_path();
     return !std::filesystem::exists(config) && !std::filesystem::exists(folder/L"language.v1") &&
         !std::filesystem::exists(folder/L"appearance.v1") &&
-        !std::filesystem::exists(folder/L"wps.v1") && !std::filesystem::exists(folder/L"wpp.v1");
+        !std::filesystem::exists(folder/L"wps.v1") && !std::filesystem::exists(folder/L"wpp.v1") &&
+        !std::filesystem::exists(folder/skip_file);
 } catch (...) { return false; }
 
 Language load_language(const std::filesystem::path& config) noexcept try {
@@ -271,7 +301,7 @@ Hotkeys::~Hotkeys() {
 
 bool Hotkeys::apply(const Keys& keys) {
     if (!valid_keys(keys)) return false;
-    std::array<Binding, 4> next{};
+    decltype(active_) next{};
     auto present = [](const auto& list, int id) {
         return std::ranges::any_of(list, [&](Binding b){ return b.id == id; });
     };
@@ -295,7 +325,7 @@ bool Hotkeys::apply(const Keys& keys) {
 }
 
 int Hotkeys::action(int id, LPARAM message) const noexcept {
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < shortcut_count; ++i) {
         const auto b = active_[i];
         if (b.key && id == b.id && HIWORD(message) == LOBYTE(b.key) &&
             (static_cast<UINT>(LOWORD(message)) & ~static_cast<UINT>(MOD_NOREPEAT)) == modifiers(b.key)) return i;

@@ -1,4 +1,5 @@
 #pragma once
+#include "app/preferences.hpp"
 #include <windows.h>
 
 namespace texhop::ui {
@@ -10,7 +11,7 @@ inline thread_local Access access=Access::Normal;
 inline thread_local HWND editing_key{};
 
 inline bool allowed(int action) noexcept {
-    return action>=0 && action<4 && !editing_key && access!=Access::Blocked;
+    return action>=0 && action<shortcut_count && !editing_key && access!=Access::Blocked;
 }
 inline void discard_shortcuts() noexcept {
     if (!shortcut_owner) return;

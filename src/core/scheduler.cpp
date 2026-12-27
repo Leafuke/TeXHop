@@ -2,6 +2,19 @@
 #include <utility>
 
 namespace texhop {
+AutoGate::Decision AutoGate::observe(std::uint32_t seq, bool own, bool captured,
+                                     OnceGate& skip, Clock::time_point now) noexcept {
+    if (!seq) {
+        skip.reset();
+        return Decision::Unavailable;
+    }
+    // Remember the version even when skipping. Delayed rendering of a snapshot
+    // already bound to the current job must not use the next-copy request.
+    if (!take(seq,own) || captured) return Decision::Ignore;
+    if (skip.observe(seq,false,now)==OnceGate::Decision::Take) return Decision::Skip;
+    return Decision::Convert;
+}
+
 bool OnceGate::arm(std::uint32_t baseline, Clock::time_point now) noexcept {
     baseline_ = baseline;
     deadline_ = now + timeout;

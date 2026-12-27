@@ -110,6 +110,66 @@ TEST(T34) {
     CHECK(gate.take(1, false));    // Sequences may wrap.
 }
 
+TEST(T230) {
+    Pipeline p;
+    AutoGate automatic;
+    OnceGate skip;
+    using D=AutoGate::Decision;
+    const auto now=Clock::now();
+    CHECK(automatic.start(p.port.seq));
+    auto notify=[&] {
+        const auto decision=automatic.observe(p.port.seq,p.port.owner,false,skip,now);
+        if (decision==D::Convert) CHECK(p.run().commit.state==State::Published);
+        if (decision==D::Skip) p.worker.cancel();
+        return decision;
+    };
+    for (int sample=0;sample<5;++sample) {
+        CHECK(skip.arm(p.port.seq,now));
+        CHECK(notify()==D::Ignore && skip.armed());
+        p.port.replace(sample==1?L"普通文字":L"$x$");
+        if (sample==0) {
+            p.port.at(F::Html)=encode_cf_html("<p>$x$</p>").value();
+            p.port.at(F::Rtf)=bytes(R"({\rtf1\ansi $x$})");
+            p.port.extra.unknown=true;
+        }
+        if (sample==2) p.port.extra.files=true;
+        if (sample==3) p.port.source.clear();
+        if (sample==4) p.port.extra.excluded=true;
+        const auto original=p.port.contents;
+        const auto opens=p.port.opens,reads=p.port.reads,empties=p.port.empties;
+        CHECK(notify()==D::Skip && !skip.armed() && notify()==D::Ignore);
+        CHECK(p.port.opens==opens && p.port.reads==reads && p.port.empties==empties);
+        CHECK(p.port.contents==original && !p.port.owner);
+        p.port.source=L"ChatGPT.exe";
+        p.port.extra={};
+        p.port.replace(L"$x$"); // Same text, new external version.
+        CHECK(notify()==D::Convert && p.port.empties==empties+1);
+        CHECK(notify()==D::Ignore);
+    }
+}
+
+TEST(T231) {
+    Pipeline p;
+    p.port.extra.unknown=true;
+    const auto pending=p.run(Mode::Manual);
+    CHECK(pending.awaiting_confirmation);
+    AutoGate automatic;
+    OnceGate skip;
+    const auto now=Clock::now();
+    CHECK(automatic.start(p.port.seq) && skip.arm(p.port.seq,now));
+    p.port.replace(L"$b$");
+    const auto opens=p.port.opens;
+    CHECK(automatic.observe(p.port.seq,false,false,skip,now)==AutoGate::Decision::Skip);
+    p.worker.cancel();
+    const auto job=pending.commit.job_id;
+    CHECK(p.wait(job).commit.error==Error::ConfirmationExpired && !p.worker.decide(job,true));
+    CHECK(p.port.opens==opens && !p.port.empties && p.port.at(F::Text)==unicode(L"$b$"));
+    p.port.extra={};
+    p.port.replace(L"$c$");
+    CHECK(automatic.observe(p.port.seq,false,false,skip,now)==AutoGate::Decision::Convert);
+    CHECK(p.run().commit.state==State::Published);
+}
+
 TEST(T35) {
     Scheduler scheduler;
     auto active = scheduler.submit(Mode::Auto, 30);

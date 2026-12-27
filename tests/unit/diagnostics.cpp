@@ -128,11 +128,13 @@ TEST(T227) {
     h.start(Clock::now());
     h.activity.notifications=4;
     h.activity.ignored=4;
-    h.activity.duplicate=3;
+    h.activity.duplicate=2;
+    h.activity.skipped=1;
     h.activity.self=1;
     Package p({},false,{},h.activity);
     CHECK(p.preview().contains(L"\"events\":0") && p.preview().contains(L"\"ignored\":4"));
-    CHECK(p.preview().contains(L"\"ignored_duplicate\":3") && p.preview().contains(L"\"ignored_self\":1"));
+    CHECK(p.preview().contains(L"\"ignored_duplicate\":2") && p.preview().contains(L"\"ignored_self\":1"));
+    CHECK(p.preview().contains(L"\"ignored_skip\":1"));
     Report r;
     r.started=Clock::now();
     r.commit.job_id=8;
@@ -141,7 +143,7 @@ TEST(T227) {
     CHECK(*event.relative_ms>=45 && event.ordinal==1);
     CHECK(details(event).contains("\"confirmation_ms\":null"));
     h.clear(Clock::now());
-    CHECK(!h.activity.notifications && h.entries().empty());
+    CHECK(!h.activity.notifications && !h.activity.skipped && h.entries().empty());
 }
 TEST(T228) {
     using namespace texhop;
