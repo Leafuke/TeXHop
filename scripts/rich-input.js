@@ -449,6 +449,20 @@
 
   }
 
+  // HTML text can wrap at a space even when the same equation also has
+  // real line breaks. Keep the comparison one-to-one, including TeX spaces.
+  function sameWrappedText(source, printed, breaks) {
+    if (source === printed) return true;
+    if (source.length !== printed.length || printed.includes("%")) return false;
+    for (let i = 0; i < source.length; ++i) {
+      if (source[i] === printed[i]) continue;
+      if (source[i] !== " ") return false;
+      if (printed[i] === "\u00a0") continue;
+      if (printed[i] !== "\n" || breaks?.has(i)) return false;
+    }
+    return true;
+  }
+
   // Cross-check the selection in document order. Do not search for a
   // convenient match elsewhere or merge the two clipboard representations.
   class Correspondence {
@@ -476,7 +490,7 @@
       const next = this.input.slice(this.pos, this.pos+12);
       return /^(?:[•◦▪*-]|\d{1,9}[.)])/.exec(next)?.[0];
     }
-    formula(t) {
+    formula(t, breaks, joined = false) {
       // Include the exact source delimiter when it is available. Do not add
       // one to an HTML-only source which had none.
       const start = this.pos;
@@ -517,19 +531,26 @@
         const key = folded(value);
         if (!key || !this.input.startsWith(key, start)) continue;
         const left = this.offset(start);
-        const match = this.original.slice(left, this.offset(start+key.length)).trimStart();
+        const right = this.offset(start+key.length);
+        const match = this.original.slice(left, right).trimStart();
+        if (joined) {
+          // A standalone paragraph must not swallow adjacent Unicode prose.
+          if (left && !/[\r\n]/.test(this.original.slice(left,right-match.length))) mismatch();
+          let after = right;
+          while (this.original[after] === " " || this.original[after] === "\t") ++after;
+          if (after < this.original.length && !/[\r\n]/.test(this.original[after])) mismatch();
+        }
         const raw = unpack(match);
         if (raw.wrapped && t.literal) {
           if (raw.display !== t.display) mismatch();
-          // An HTML producer can wrap a line or use a nonbreaking space
-          // where Unicode has a space. Keep every TeX token boundary and
-          // use Unicode only for literal runs, never for a math attribute.
+          // Include delimiters when checking hard breaks. Trimming the
+          // body would hide a missing first or last paragraph boundary.
           const htmlTex = normalize(t.content);
-          if (raw.tex !== htmlTex) {
-            if (t.visible !== undefined || htmlTex.includes("%") ||
-                raw.tex !== htmlTex.replace(/[\n\u00a0]/g," ")) mismatch();
-            t.content = raw.tex;
-          }
+          if (breaks) {
+            if (!sameWrappedText(normalize(match),t.literal,breaks)) mismatch();
+          } else if (raw.tex !== htmlTex && (t.visible !== undefined ||
+                     !sameWrappedText(raw.tex,htmlTex))) mismatch();
+          if (raw.tex !== htmlTex) t.content = raw.tex;
         }
         if (raw.wrapped) {
           t.confirmedLiteral=true;
@@ -645,16 +666,19 @@
     }
     // A delimiter can cross spans (e.g. a browser colors a variable).
     // Locate it once on the joined run, then redistribute only the prose
-    // to its original styles. Never cross a code, link or block boundary.
+    // to its original styles. Block boundaries normally end the run. The
+    // only exception is a complete display from alignedParagraphs below.
     let pending = [];
-    function flush() {
+    function flush(joined = false) {
       if (!pending.length) return;
       const segments = pending;
       pending = [];
       const string = segments.map(e => e.str).join("");
       let cursor = 0, index = 0, offset = 0;
-      function take(length, prose, initialScript) {
-        const until = cursor + length;
+      function take(length, prose) {
+        const initialScript = segments[index]?.s.script;
+        let breaks;
+        const start = cursor, until = start + length;
         while (cursor < until) {
           const segment = segments[index];
           if (!segment) fail();
@@ -662,25 +686,36 @@
           if (prose) {
             if (segment.br) events.push({br:true});
             else addText(segment.str.slice(offset,offset+size),segment.s);
+          } else if (segment.br) {
+            (breaks ??= new Set()).add(cursor - start);
           } else if (segment.s.script !== initialScript &&
                      segment.str.slice(offset,offset+size).trim()) {
             // A script change *inside* delimited TeX would be silently
             // flattened. Uniform styling around an entire formula is fine.
             const script = segment.s.script || initialScript;
-            conflict(doc.formulas.length,script==="sup" ? "Exponent" : "Subscript");
+            conflict(doc.formulas.length+1,script==="sup" ? "Exponent" : "Subscript");
           }
           cursor += size;
           offset += size;
           if (offset === segment.str.length) { ++index; offset = 0; }
         }
+        return breaks;
       }
       const match = (s) => { seen.match(s); take(s.length,true); };
       if (segments[0].s.code || !/[$\\]/.test(string)) match(string);
       else scanText(md,string,match,t => {
         const token = { display:t.type === "math_display", content:t.content, literal:t.literal };
-        seen.formula(token);
-        addEquation(token,segments[index].s);
-        take(t.literal.length,false,segments[index].s.script);
+        if (joined) {
+          const env = /^\\begin\{aligned\}([\s\S]*)\\end\{aligned\}$/.exec(t.content.trim());
+          if (!token.display || token.literal !== string || !env || !env[1].trim() ||
+              /%|\\(?:begin|end)\b/.test(env[1])) fail("UnclosedDelimiter");
+        }
+        const style = segments[index].s;
+        const breaks = take(t.literal.length,false);
+        seen.formula(token,breaks,joined);
+        if (breaks && !token.confirmedLiteral) mismatch();
+        if (joined && bytes(token.literal) > doc.options.maxFormulaBytes + 4) limit();
+        addEquation(token,style);
       });
       if (cursor !== string.length) fail();
     }
@@ -718,6 +753,70 @@
         parts.push("margin-"+side+":"+(pt===0 ? 0 : pt<=6 ? 4 : 8)+"pt");
       }
       return parts.length ? ' style="'+parts.join(";")+'"' : "";
+    }
+    // A OneNote display can occupy several complete sibling paragraphs.
+    // Probe only inert text and spans. Never consume a partial paragraph,
+    // substitute hidden text, or walk past a structural or object boundary.
+    const canJoin = text === doc.source && text.includes("\\[") && text.includes("\\begin{aligned}");
+    function alignedParagraphs(nodes, first, s) {
+      const parts = [];
+      function collect(n) {
+        if (n.nodeName === "#text") {
+          if (n.value) parts.push({str:n.value,s});
+          return true;
+        }
+        const loc = n.sourceCodeLocation;
+        if (!loc || loc.startOffset < begin || loc.endOffset > end ||
+            n.namespaceURI !== htmlNS || mathElement(n) || has(n,"hidden") ||
+            has(n,"role") || attr(n,"aria-hidden") === "true" ||
+            /url\s*\(/i.test(attr(n,"style") || "")) return false;
+        const css = declarations(n);
+        if (css.display === "none" || css.visibility === "hidden" || css["mso-hide"] === "all" ||
+            scriptStyle(n,css)) return false;
+        if (n.tagName === "br") {
+          parts.push({str:"\n",br:true,s});
+          return true;
+        }
+        return (n.tagName === "p" || n.tagName === "span") && loc.endTag && n.childNodes.every(collect);
+      }
+      let previous = last, size = 0;
+      for (let i = first; i < nodes.length; ++i) {
+        const p = nodes[i];
+        if (p.nodeName === "#text" && /^[ \t\r\n]*$/.test(p.value)) continue;
+        if (p.tagName !== "p" || p.sourceCodeLocation?.startOffset < previous) return;
+        const start = parts.length;
+        if (!collect(p)) return;
+        const line = parts.slice(start).map(e => e.str).join("");
+        if (!line.trim()) return;
+        if (i === first) {
+          if (line !== "\\[") return;
+          for (let a = p.parentNode; a?.tagName; a = a.parentNode)
+            if (!containers.has(a.tagName) || a.tagName === "p") return;
+        } else if (line === "\\]") {
+          boundary();
+          pending = parts;
+          flush(true);
+          boundary();
+          last = p.sourceCodeLocation.endOffset;
+          seen.canReflow = false;
+          return i;
+        } else if (line === "\\[") return;
+        previous = p.sourceCodeLocation.endOffset;
+        size += line.length + 1;
+        if (size > doc.options.maxFormulaBytes + 4) limit();
+        parts.push({str:"\n",br:true,s});
+      }
+    }
+    function walkChildren(parent, s) {
+      const nodes = parent.childNodes;
+      for (let i = 0; i < nodes.length; ++i) {
+        const child = nodes[i];
+        if (canJoin && child.tagName === "p" && !s.code && !s.link && !s.cell && !s.heading && !s.script) {
+          const close = alignedParagraphs(nodes,i,s);
+          if (close !== undefined) { i = close; continue; }
+        }
+        walk(child,s);
+      }
     }
     function walk(n, s) {
       const loc = n.sourceCodeLocation;
@@ -845,12 +944,12 @@
         fallback = true; boundary();
       }
       if (group === "a") flush();
-      for (const child of n.childNodes) walk(child,next);
+      walkChildren(n,next);
       if (group === "a") flush();
       if (structural.has(group)) boundary("/"+group);
       else if (containers.has(group) || !transparent.has(group)) boundary();
     }
-    for (const child of root.childNodes) walk(child,{});
+    walkChildren(root,{});
     flush();
     if (seen.pos !== seen.input.length) mismatch();
     if (fallback) {

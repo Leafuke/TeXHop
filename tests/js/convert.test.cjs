@@ -433,6 +433,100 @@ test("T109. Office paragraph markers and HTML line wrapping retain the Unicode T
     assert.equal(selected(text,page(" ")+extra).html,undefined);
 });
 
+// OneNote separates the hard lines into paragraphs and wraps long HTML
+// text nodes independently. The two folds below replace spaces, not TeX \\.
+const derivation = ["\\[", "\\begin{aligned}", "v_{入口}", "&=\\alpha x+1\\\\",
+                    "&=\\beta y+2\\\\", "&=\\boxed{z}", "\\end{aligned}", "\\]"];
+function paragraphs(rows) {
+  return rows.map(row => "<p style='margin:0in'>" + row.replaceAll("&","&amp;") + "</p>").join("\r\n\r\n");
+}
+const wrapped = paragraphs(derivation).replace("alpha x","alpha\r\nx").replace("beta y","beta\ny");
+
+test("T241. Reconstruct only the selected aligned display, retaining source, position and formatting", () => {
+  const body = wrapped.replace("v_{入口}",'<span lang="zh">v_{入</span>口}');
+  const page = "<html><body><p>外 $w$</p><div>" + body + "</div><p>尾</p></body></html>";
+  for (const eol of ["\r\n","\n","\r"]) {
+    const src = derivation.join(eol);
+    const plain = convert(src, {wps:true});
+    const begin = page.indexOf(body);
+    const r = convert(src, {html:page,begin,end:begin+body.length,wps:true});
+    assert.equal(r.html,plain.html);
+    assert.equal(r.wpsHtml,plain.wpsHtml);
+    assert.equal(r.sources[0].source,src);
+    assert.deepEqual([r.route,r.displayCount,r.literal,r.hasObjects],[1,1,0,0]);
+    assert.equal(r.html.match(/<maligngroup \/>/g).length,3);
+    assert.match(r.html, /<menclose notation="box">/);
+  }
+  const tex = derivation.join("\n");
+  const gap = tex.replace("1\\\\","1\\\\[6pt]");
+  const split = body.replace("1\\\\","1\\\\[6pt]").replace("\\[","<span>\\</span>[");
+  assert.equal(selected(gap,split).html,success(gap,0,1));
+  const withBreak = body.replace("</p>\r\n\r\n<p style='margin:0in'>&amp;=\\beta","<br>&amp;=\\beta");
+  assert.notEqual(withBreak,body);
+  assert.equal(selected(tex,withBreak).html,success(tex,0,1));
+  const text = "开头 $q$\n"+tex+"\n"+tex+"\n结束";
+  const html = "<p><b>开头</b> $q$</p>"+body+body+"<p>结束</p>";
+  const r = selected(text,html);
+  assert.deepEqual([r.inlineCount,r.displayCount,r.route],[1,2,1]);
+  assert.match(r.html,/^<p><strong>开头<\/strong> .*<\/math><p>结束<\/p>$/);
+  const different = html.replace(body+body,body+body.replace("+2","-2"));
+  assert.equal(selected(text,different).code,"SourceMismatch");
+  const opts = {html,begin:0,end:html.length};
+  assert.equal(convert(text,{...opts,maxFormulas:2}).code,"LimitExceeded");
+  assert.equal(convert(text,{...opts,maxFormulaBytes:32}).code,"LimitExceeded");
+  assert.equal(convert(text,{...opts,maxOutputBytes:50}).code,"LimitExceeded");
+});
+
+test("T242. Check each literal wrap independently without removing a mandatory break", () => {
+  const src = "\\[\r\n\\alpha x\r\n+ \\beta y\r\n\\]";
+  const mixed = "<p>\\[<br>\\alpha\r\nx<br>+ \\beta&nbsp;y<br>\\]</p>";
+  assert.equal(selected(src,mixed).html,success(src,0,1));
+  assert.equal(selected(src,mixed.replace("x<br>","x\n")).html,success(src,0,1));
+  assert.equal(selected(src,mixed.replace("alpha\r\n","alpha<br>")).code,"SourceMismatch");
+  assert.equal(selected(src,mixed.replace("alpha\r\n","alpha")).code,"SourceMismatch");
+  assert.equal(selected(src.replace("alpha x","alphax"),mixed).code,"SourceMismatch");
+  assert.equal(selected(src.replace("x\r\n+","x +"),mixed).code,"SourceMismatch");
+  assert.equal(selected(src,mixed.replace("+","-")).code,"SourceMismatch");
+  const after = "<p>🧲 $q$<br>\\[x\n+ y<br>+ z\\]</p>";
+  assert.equal(selected("🧲 $q$\n\\[x + y\n+ z\\]",after).displayCount,1);
+  assert.equal(selected("🧲 $q$\n\\[x + y + z\\]",after).code,"SourceMismatch");
+  assert.equal(selected("\\[a % b\n+c\\]","<p>\\[a %\nb<br>+c\\]</p>").code,"SourceMismatch");
+  assert.equal(selected("\\[\\text{a b}\\]","<p>\\[\\text{ab}\\]</p>").code,"SourceMismatch");
+  const attr = '<span data-math-source="x\n+ y" data-math-display="true">\\[x + y\\]</span>';
+  assert.equal(selected("\\[x + y\\]",attr).code,"SourceMismatch");
+});
+
+test("T243. Truncation, non-text content and ambiguous paragraphs cannot join a display", () => {
+  const src = derivation.join("\n");
+  for (const node of ['<a href="https://example.invalid">x</a>',"<code>x</code>","<sup>x</sup>",
+    "<span style='vertical-align:sub'>x</span>","<span hidden></span>x","<img>x","<object></object>x",
+    "<span style='display:none'></span>x","<span data-math-source='x'>x</span>",
+    "<math><mi>x</mi></math>","<span style='background:url(x)'>x</span>"]) {
+    assert.equal(selected(src,wrapped.replace("x+1",node+"+1")).html,undefined,node);
+  }
+  for (const page of [
+    "<ol><li>"+wrapped+"</li></ol>", "<table><tr><td>"+wrapped+"</td></tr></table>",
+    wrapped.replace("</p>","</p><p></p>"), wrapped.replace("</p>","</p><hr>"),
+    "<div>"+wrapped.replace("</p>","</p></div><div>")+"</div>",
+    wrapped.replace("\\end{aligned}","\\end{cases}"), wrapped.replace("\\]",""),
+    wrapped.replace("x+1","x+3"), wrapped.replace("\\[","前\\[")
+  ]) assert.equal(selected(src,page).html,undefined);
+  assert.equal(selected(src,wrapped,wrapped.slice(wrapped.indexOf("\\["))).html,undefined);
+  assert.equal(selected(src,wrapped,wrapped.slice(0,-4)).html,undefined);
+  for (const rows of [
+    ["\\[","see note","\\]"], ["\\[","v_甲","\\]"], ["\\(","x","\\)"],
+    ["\\[","\\begin{aligned}","x","\\end{cases}","\\]"],
+    ["\\[","\\begin{aligned}","a","\\end{aligned}","note","\\begin{aligned}","b","\\end{aligned}","\\]"]
+  ]) assert.equal(selected(rows.join("\n"),paragraphs(rows)).html,undefined);
+  assert.equal(selected(src.replace("\n"," "),wrapped).html,undefined);
+  assert.equal(selected(src.replace("1\\\\\n","1\\\\ "),wrapped).html,undefined);
+  assert.equal(selected("前文"+src,"<p>前文</p>"+wrapped).code,"SourceMismatch");
+  assert.equal(selected(src+"结论",wrapped+"<p>结论</p>").code,"SourceMismatch");
+  assert.equal(selected(src.replace("x+1","x%+1"),wrapped.replace("x+1","x%+1")).html,undefined);
+  const unsafe = src.replace("v_{入口}","\\htmlClass{x}{a}");
+  assert.equal(selected(unsafe,wrapped.replace("v_{入口}","\\htmlClass{x}{a}")).code,"ForbiddenCommand");
+});
+
 test("T109. Image evidence is scoped to the selection and never copied into its output", () => {
   const line="<p>$x$</p>";
   const image='<img src="https://example.invalid/hidden" hidden>';

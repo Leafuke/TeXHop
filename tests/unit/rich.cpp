@@ -81,6 +81,36 @@ TEST(T240) {
     const auto& issue=partial->report().first_issue;
     CHECK(issue && issue->code==ConvertCode::ParseFailed && issue->formula_number==2);
 }
+TEST(T241) {
+    constexpr auto text="\\[\r\n\\begin{aligned}\r\nv_{入口}\r\n&=\\alpha x+1\\\\\r\n"
+                        "&=\\beta y+2\\\\\r\n&=\\boxed{z}\r\n\\end{aligned}\r\n\\]"sv;
+    constexpr auto body="<p>\\[</p>\r\n\r\n<p>\\begin{aligned}</p><p><span lang='zh'>v_{入口}</span></p>"
+                        "<p>&amp;=\\alpha\r\nx+1\\\\</p><p>&amp;=\\beta\r\ny+2\\\\</p>"
+                        "<p>&amp;=\\boxed{z}</p><p>\\end{aligned}</p><p>\\]</p>"sv;
+    const auto page="<div><p>外🧲 $a$</p>"s+std::string(body)+"<p>尾 $b$</p></div>";
+    const auto r=rich(text,page,body,{.wps=true,.wpp=true});
+    CHECK(r && r->report().path==InputPath::Rich && r->display_count()==1 && !r->report().literal);
+    CHECK(r->html()==math(text) && occurrences(r->html(),"<maligngroup />")==3);
+    CHECK(r->html().contains("<mtext>入口</mtext>") && r->html().contains("<menclose"));
+    CHECK(r->report().wps_count==1 && !r->report().wps_literal);
+    for (const auto xml:{r->wps(),r->wpp()})
+        CHECK(occurrences(xml,"<m:oMath>")==1 && xml.contains("入口") && xml.contains("<m:borderBox>"));
+    CHECK(!rich(text,page,body.substr(3)));
+    CHECK(!rich(text,page,body.substr(0,body.size()-4)));
+    const auto capped=rich(text,page,body,{.max_formula_bytes=text.size()-5});
+    CHECK(!capped && capped.error().code==ConvertCode::LimitExceeded);
+}
+TEST(T242) {
+    constexpr auto text="\\[\r\n\\alpha x\r\n+ \\beta y\r\n\\]"sv;
+    const auto html=converted(text,"<p>\\[<br>\\alpha\r\nx<br>+ \\beta&nbsp;y<br>\\]</p>");
+    CHECK(html==math(text));
+    for (auto bad:{"<p>\\[<br>\\alpha<br>x<br>+ \\beta y<br>\\]</p>",
+                   "<p>\\[<br>\\alphax<br>+ \\beta y<br>\\]</p>",
+                   "<p>\\[<br>\\alpha\r\nx<br>- \\beta y<br>\\]</p>"}) {
+        const auto r=rich(text,bad);
+        CHECK(!r && r.error().code==ConvertCode::SourceMismatch);
+    }
+}
 TEST(T45) {
     const auto raw = resource(IDR_LECTURE_TEXT);
     auto result = rich(raw,resource(IDR_LECTURE_HTML));

@@ -739,6 +739,43 @@ TEST(T109_OneNote) {
     }
 }
 
+TEST(T243) {
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        Pipeline p;
+        p.port.source=L"ONENOTE.EXE";
+        classify_registered(p.port.extra,L"OneNote 2016 Internal");
+        CHECK(classify_standard(p.port.extra,CF_ENHMETAFILE));
+        CHECK(classify_standard(p.port.extra,CF_METAFILEPICT));
+        constexpr auto source=L"前文 $w$\r\n\\[\r\n\\begin{aligned}\r\nx&=\\alpha y\\\\\r\n"
+                              L"&=z\r\n\\end{aligned}\r\n\\]\r\n结论";
+        const auto page=[](std::string_view middle) {
+            return encode_cf_html("<p><b>前文</b> $w$</p><p>\\[</p><p>\\begin{aligned}</p>"+
+                std::string(middle)+"<p>&amp;=z</p><p>\\end{aligned}</p><p>\\]</p><p>结论</p>").value();
+        };
+        p.port.replace(source);
+        p.port.at(F::Html)=page("<p>x&amp;=\\alpha\r\ny\\\\</p>");
+        const auto original=p.port.contents;
+        const auto converted=p.run(mode);
+        CHECK(converted.commit.state==State::Published && converted.formulas==2);
+        CHECK(converted.conversion.path==InputPath::Rich && !converted.plain_fallback);
+        CHECK(converted.limited_restore && p.port.at(F::Text)==unicode(source));
+        const auto html=decode_cf_html(p.port.at(F::Html)).value().fragment;
+        CHECK(html.contains("<strong>前文</strong>") && html.contains("<maligngroup />") &&
+              html.ends_with("<p>结论</p>"));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==original);
+        const auto clears=p.port.empties;
+        for (auto bad:{"<p>x&amp;=\\alpha\r\nq\\\\</p>", "<p>x&amp;=\\alpha <sup>y</sup>\\\\</p>",
+                       "<p>x&amp;=\\alpha <img>y\\\\</p>", "<p><code>x&amp;=\\alpha y\\\\</code></p>"}) {
+            p.port.replace(source);
+            p.port.at(F::Html)=page(bad);
+            const auto before=p.port.contents;
+            const auto r=p.run(mode);
+            CHECK(r.commit.state==State::Unchanged && !r.awaiting_confirmation && r.conversion_error);
+            CHECK(p.port.empties==clears && p.port.contents==before);
+        }
+    }
+}
+
 TEST(T109_Word) {
     Pipeline p;
     p.port.source=L"WINWORD.EXE";
