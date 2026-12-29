@@ -32,6 +32,8 @@ Open **π → Settings → General** in the Windows tray. Select **Enable WPS Wr
 
 On the first regular launch, a tray notification can take you to **Quick start**. You can always open it from the π menu. **Try once** prepares the next copy for 30 seconds. You can also choose automatic or manual mode. Closing the page leaves your mode unchanged. Silent startup skips the guide. People upgrading without saved preferences may see one invitation.
 
+With **Start when I log in to Windows** and **Automatic conversion** enabled, TeXHop can convert your first copy after sign-in. If the tray says it is retrying clipboard monitoring, your setting stays on. You can use **Convert current clipboard** in the meantime. Once monitoring resumes, automatic conversion starts with the next copy and leaves earlier content alone.
+
 ## Try your first conversion
 
 1. Save the standalone EXE in a permanent folder or extract the ZIP. Run `TeXHop.exe`. If another version is running, exit it from its tray menu first. Exiting clears its in-memory restore copy.
@@ -123,7 +125,17 @@ Appearance, notification preferences and the guide flag are stored in `appearanc
 
 **Aligning equals signs in OneNote.** Put all the steps in one `aligned` environment and place `&` before each equals sign you want to align, as in `\[\begin{aligned}I&=a+b\\&=c\end{aligned}\]`. If a previous version centered each row separately, copy from the original source and paste again after updating. Existing notes stay unchanged.
 
+**Copying a derivation across OneNote paragraphs.** If each line is a separate paragraph, put `\[` and `\]` in their own paragraphs and select both along with the entire `aligned` environment. TeXHop checks consecutive plain paragraphs against the original text to distinguish line breaks from automatic wrapping. Keep blank paragraphs, code, links, images and existing Office equations outside the formula. Avoid spanning list items or table cells. If the selection cannot be verified, TeXHop leaves the clipboard unchanged.
+
 TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
+
+### Equation labels and numbers
+
+Starting with 0.12.1, you can copy the following examples with their equation delimiters.
+
+- `\(v_{入口}+v_{a出口}\)` keeps Chinese characters in subscripts. Use `\text{…}` for prose elsewhere in an equation.
+- `\[a+b=c\quad\text{①}\]` keeps the circled number. Use ① through ⑳ inside `\text{…}`.
+- `\[A\underset{\text{back}}{\overset{\text{forward}}{\rightleftharpoons}}B\]` puts “forward” above the arrow and “back” below it. You can also use `\overset`, `\underset` or `\stackrel` for a single label.
 
 ## Copying from AI conversations
 

@@ -2,6 +2,25 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.12.1 · 2026-12-29
+
+This release fixes two issues. Automatic conversion could turn off at Windows sign-in, and TeXHop could report a missing delimiter when you copied a complete **multi-line equation from OneNote**. It also improves support for arrow labels, Chinese subscripts and circled equation numbers.
+
+### Windows sign-in
+
+- `Fixed` When automatic conversion was enabled at sign-in, TeXHop could report that clipboard monitoring was unavailable and switch to manual mode before the first copy. It now keeps your setting, waits for the first copy and retries if Windows cannot register the listener.
+
+### Copying from OneNote
+
+- `Fixed` OneNote can split a single derivation into several paragraphs. When `\[` and `\]` each occupy their own paragraph around a complete `aligned` environment, TeXHop checks consecutive plain paragraphs against the original text line by line and converts them into one equation. The alignment points marked with `&` stay in place.
+- `Fixed` When a formula contains both manual line breaks and automatic wrapping, TeXHop restores spaces at verified wrap points and keeps the original line breaks and LaTeX `\\` row separators.
+
+### Equation labels and numbers
+
+- `Fixed` Labels on arrows or equals signs could prevent the entire selection from converting. TeXHop now preserves upper and lower labels, individually or together, when you use `\overset`, `\underset` or `\stackrel`.
+- `Improved` You can write Chinese subscripts directly, as in `v_{入口}` and `v_{a出口}`. Chinese characters, letters and digits stay in the subscript.
+- `Fixed` Equations numbered with `\text{①}` and `\text{②}` now convert with their circled numbers intact, including references to earlier steps. TeXHop supports ① through ⑳.
+
 ## 0.12.0 · 2026-12-27
 
 This release adds **Skip next copy**. Keep pictures, formatting or app-specific objects for a single paste while automatic conversion stays on. Settings and Diagnostics now use compact native Windows controls.

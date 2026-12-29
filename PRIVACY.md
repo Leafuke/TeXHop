@@ -1,6 +1,6 @@
 # 随式贴隐私声明
 
-适用于 Windows 桌面版 TeXHop v0.12.0
+适用于 Windows 桌面版 TeXHop v0.12.1
 
 ## 剪贴板
 

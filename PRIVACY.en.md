@@ -1,6 +1,6 @@
 # TeXHop privacy statement
 
-Applies to TeXHop v0.12.0 for Windows
+Applies to TeXHop v0.12.1 for Windows
 
 ## Clipboard
 
