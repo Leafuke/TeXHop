@@ -18,6 +18,7 @@
 #include <shellapi.h>
 #include <strsafe.h>
 #include "app/inbox.hpp"
+#include <algorithm>
 #include <memory>
 #include <string>
 
@@ -33,6 +34,7 @@ constexpr UINT_PTR arm_timer = 1;
 constexpr UINT_PTR shell_timer = 2;
 constexpr UINT_PTR diagnostic_timer = 5;
 constexpr UINT_PTR stage_timer = 6;
+constexpr UINT_PTR auto_retry_timer = 7;
 constexpr wchar_t window_class[] = L"TeXHop.Tray";
 
 enum Command : UINT { Convert = 1, Arm, Pause, About, Exit, Toggle, Restore, Settings, Details, Diagnostics, StartGuide,
@@ -73,22 +75,17 @@ public:
             prefs_.wpp=load_wpp(config_);
         }
         sources_ = std::make_shared<SourcePolicy>(prefs_.policy());
-        automatic_ = prefs_.automatic;
         status_ = tr(status_key_);
+        startup_.config_ms=elapsed_ms(config_start,Clock::now());
+        if (prefs_.automatic) start_auto();
         const auto before_icon=Clock::now();
-        startup_.config_ms=elapsed_ms(config_start,before_icon);
         add_icon();
         startup_.shell_ms=elapsed_ms(before_icon,Clock::now());
-        const bool ready = !automatic_ || start_auto();
-        if (!ready) {
-            prefs_.automatic=false;
-            mode_unsaved_=true;
-        }
         if (config_invalid_) {
             set_status(Msg::Unreadable, true, true);
         } else if (!hotkeys_->register_available(prefs_.keys)) {
             set_status(Msg::HotkeyLost, true, true);
-        } else if (has_icon_ && !quiet && ready) {
+        } else if (has_icon_ && !quiet && (!prefs_.automatic || listening_)) {
             if (should_introduce(config_,quiet)) {
                 if (notify(tr(Msg::GuideIntro),false)) {
                     guide_tip_=true;
@@ -96,7 +93,7 @@ public:
                     save_appearance(config_,ui::appearance);
                 }
             } else if (!ui::appearance.introduced)
-                notify(automatic_ ? tr(Msg::AutoIntro) : tr(Msg::ManualIntro),false);
+                notify(prefs_.automatic ? tr(Msg::AutoIntro) : tr(Msg::ManualIntro),false);
         }
 
         PostMessageW(hwnd_,startup_message,0,0);
@@ -141,9 +138,12 @@ private:
         icon.uID = 1;
         return icon;
     }
-    bool skipping() const noexcept { return automatic_ && gate_.armed(); }
+    bool skipping() const noexcept { return prefs_.automatic && gate_.armed(); }
+    bool auto_unavailable() const noexcept { return prefs_.automatic && !paused_ && !listening_; }
     // Reports from an earlier copy may arrive while the next copy is armed.
     const wchar_t* tray_status() const noexcept {
+        if (auto_unavailable() && !working_ && !error_)
+            return tr(retry_delay_ms_ ? Msg::ListenRetry : Msg::ListenFailed);
         return gate_.armed() ? armed_status_.c_str() : status_.c_str();
     }
     void update_deadline() {
@@ -157,11 +157,11 @@ private:
         icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
         icon.uCallbackMessage = tray_message;
         const int id = paused_ ? IDI_PAUSED : gate_.armed() ? IDI_ARMED : working_ ? IDI_WORKING :
-            error_ ? IDI_TEXHOP_WARNING : automatic_ ? IDI_AUTO : IDI_HOP;
+            (error_ || auto_unavailable()) ? IDI_TEXHOP_WARNING : prefs_.automatic ? IDI_AUTO : IDI_HOP;
         icon.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id),
             IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
         StringCchPrintfW(icon.szTip, std::size(icon.szTip), L"TeXHop · %s · %s",
-            paused_ ? tr(Msg::Paused) : automatic_ ? tr(Msg::Auto) : tr(Msg::Manual), tray_status());
+            paused_ ? tr(Msg::Paused) : prefs_.automatic ? tr(Msg::Auto) : tr(Msg::Manual), tray_status());
     }
     void add_icon() noexcept {
         auto icon = data();
@@ -189,20 +189,45 @@ private:
         result_status_=false;
         display(tr(key),announce,warning);
     }
+    void refresh_icon() noexcept {
+        if (!has_icon_) return;
+        auto icon = data();
+        update_icon(icon);
+        Shell_NotifyIconW(NIM_MODIFY, &icon);
+    }
     void display(std::wstring status, bool announce, bool warning) {
         error_ = warning;
         status_ = std::move(status);
-        auto icon = data();
-        update_icon(icon);
-        if (has_icon_) Shell_NotifyIconW(NIM_MODIFY, &icon);
+        refresh_icon();
         if (announce) notify(status_.c_str(), warning);
     }
-    // A paused/manual session still discards its one in-memory result on
-    // the next external change. This watcher never dispatches a read.
+    void cancel_auto_retry() noexcept {
+        if (retry_delay_ms_) KillTimer(hwnd_,auto_retry_timer);
+        retry_delay_ms_=0;
+    }
+    void schedule_auto_retry() noexcept {
+        const UINT delay=retry_delay_ms_ ? std::min(2u*retry_delay_ms_,15000u) : 1000u;
+        if (SetTimer(hwnd_,auto_retry_timer,delay,nullptr)) retry_delay_ms_=delay;
+        else cancel_auto_retry();
+    }
+    void enable_auto_listener() noexcept {
+        cancel_auto_retry();
+        // A zero baseline leaves the gate waiting for the first nonzero update.
+        // Never submit the contents present at registration or recovery.
+        auto_gate_.start(GetClipboardSequenceNumber());
+        listening_=true;
+        worker_->prewarm();
+    }
+    // Manual and paused sessions also use this watcher to expire old results.
     bool watch() noexcept {
         if (!registered_) {
             registered_ = AddClipboardFormatListener(hwnd_) != FALSE;
             history_.activity.listener_failed=!registered_;
+        }
+        // A manual job or capture may restore the shared watcher before the timer.
+        if (registered_ && retry_delay_ms_ && auto_unavailable()) {
+            enable_auto_listener();
+            refresh_icon();
         }
         return registered_;
     }
@@ -225,7 +250,7 @@ private:
         history_.activity.listening=listening_;
         history_.activity.paused=paused_;
         history_.activity.skip_pending=skipping();
-        history_.activity.mode=automatic_?Mode::Auto:gate_.armed()?Mode::Once:Mode::Manual;
+        history_.activity.mode=prefs_.automatic?Mode::Auto:gate_.armed()?Mode::Once:Mode::Manual;
         history_.activity.reader_online=worker_ && worker_->reader_pid()!=0;
     }
     void update_diagnostics() {
@@ -240,7 +265,7 @@ private:
     void expire_summary(DWORD seq) {
         if (!recent_.expire(seq)) return;
         if (result_status_ && !working_) {
-            set_status(paused_ ? Msg::PauseStatus : automatic_ ? Msg::AutoReady : Msg::ManualReady,false);
+            set_status(paused_ ? Msg::PauseStatus : prefs_.automatic ? Msg::AutoReady : Msg::ManualReady,false);
             toast_.hide();
         }
         details_.refresh();
@@ -252,6 +277,8 @@ private:
         history_.activity.skip_pending=false;
     }
     void stop_listening() noexcept {
+        if (retry_delay_ms_) history_.activity.listener_failed=false;
+        cancel_auto_retry();
         listening_ = false;
         sync_watcher();
         disarm();
@@ -275,24 +302,18 @@ private:
         dismiss();
         if (worker_) worker_->cancel();
     }
-    bool start_auto() {
-        listening_ = watch();
-        if (!listening_ || !auto_gate_.start(GetClipboardSequenceNumber())) {
-            stop_listening();
-            automatic_ = false;
-            set_status(Msg::ListenFailed, true, true);
-            return false;
-        }
-        worker_->prewarm();
+    void start_auto() {
+        if (watch()) enable_auto_listener();
+        else schedule_auto_retry();
+        // tray_status() covers the idle text with the retry warning until connected.
         set_status(Msg::AutoReady, false);
-        return true;
     }
     bool settings_current() const noexcept {
         return !config_invalid_ && !mode_unsaved_ && hotkeys_->active_keys()==prefs_.keys;
     }
     void sync_settings(bool saved) {
         mode_unsaved_=!saved;
-        if (settings_) settings_->sync_automatic(automatic_,settings_current());
+        if (settings_) settings_->sync_automatic(prefs_.automatic,settings_current());
     }
     void toggle() {
         if (config_invalid_) {
@@ -300,10 +321,9 @@ private:
             return;
         }
         invalidate();
-        automatic_ = !automatic_;
-        if (automatic_) start_auto();
+        prefs_.automatic = !prefs_.automatic;
+        if (prefs_.automatic) start_auto();
         else set_status(Msg::NowManual, false);
-        prefs_.automatic = automatic_;
         const bool saved=save_config(config_,prefs_);
         sync_settings(saved);
         if (!saved) set_status(Msg::ModeNotSaved, true, true);
@@ -324,7 +344,7 @@ private:
             return rolled_back ? tr(Msg::SaveFailed) :
                 tr(Msg::KeyRollback);
         }
-        const bool changed = writer_changed || slides_changed || automatic_ != next.automatic || *sources_ != *policy;
+        const bool changed = writer_changed || slides_changed || prefs_.automatic != next.automatic || *sources_ != *policy;
         config_invalid_ = false;
         mode_unsaved_=false;
         prefs_ = next;
@@ -332,16 +352,9 @@ private:
             // Don't let an already queued copy survive a scope change.
             invalidate();
             sources_ = std::move(policy);
-            automatic_ = prefs_.automatic;
             if (paused_) set_status(Msg::PausedSettings, false);
-            else if (automatic_) {
-                if (!start_auto()) {
-                    prefs_.automatic = false;
-                    const bool saved=save_config(config_,prefs_);
-                    sync_settings(saved);
-                    return tr(Msg::ListenReset);
-                }
-            } else set_status(Msg::ManualReady, false);
+            else if (prefs_.automatic) start_auto();
+            else set_status(Msg::ManualReady, false);
         }
         update_guide();
         if (login && !change_login(*login))
@@ -383,7 +396,7 @@ private:
             windows_.visit([](int id,HWND h){if (id!=IDD_SETTINGS) ui::refresh(h);});
             return true;
         });
-        settings_->sync_automatic(automatic_,settings_current());
+        settings_->sync_automatic(prefs_.automatic,settings_current());
         if (!windows_.open(hwnd_,IDD_SETTINGS,SettingsDialog::dispatch,settings_.get()))
             set_status(Msg::SettingsFailed,true,true);
     }
@@ -391,12 +404,7 @@ private:
         invalidate();
         paused_ = !paused_;
         if (paused_) set_status(Msg::PauseStatus, false);
-        else if (automatic_) {
-            if (!start_auto()) {
-                prefs_.automatic=false;
-                sync_settings(false);
-            }
-        }
+        else if (prefs_.automatic) start_auto();
         else set_status(Msg::ResumeManual, false);
     }
     bool can_restore() const noexcept {
@@ -450,7 +458,7 @@ private:
         return false;
     }
     void arm(bool enable) {
-        if (automatic_ || paused_ || gate_.armed()==enable) return;
+        if (prefs_.automatic || paused_ || gate_.armed()==enable) return;
         invalidate(enable);
         if (!enable) { set_status(Msg::OnceCanceled); return; }
         listening_ = watch();
@@ -470,7 +478,7 @@ private:
     }
     void expire_wait(Clock::time_point now) {
         if (!gate_.armed() || now<gate_.deadline()) return;
-        if (automatic_) finish_skip(Msg::SkipExpired);
+        if (prefs_.automatic) finish_skip(Msg::SkipExpired);
         else {
             capture_.cancel_pending();
             stop_listening();
@@ -479,7 +487,7 @@ private:
         }
     }
     void skip_next(bool enable) {
-        if (!automatic_ || paused_ || !listening_ || skipping()==enable) return;
+        if (!prefs_.automatic || paused_ || !listening_ || skipping()==enable) return;
         if (!enable) { finish_skip(Msg::SkipCanceled); return; }
         // Leave the current conversion and the automatic listener running.
         if (!arm_next()) { set_status(Msg::SkipFailed,true,true); return; }
@@ -489,10 +497,10 @@ private:
         update_diagnostics();
     }
     void submit(Mode mode, DWORD seq, std::optional<Clock::time_point> until = {}) {
-        if (!automatic_ && listening_) stop_listening();
+        if (!prefs_.automatic && listening_) stop_listening();
         dismiss();
         const auto now=Clock::now();
-        if (automatic_ && mode == Mode::Manual && seq) {
+        if (prefs_.automatic && mode == Mode::Manual && seq) {
             // A manual hotkey can beat the clipboard notification. Do not let
             // a request for that new version roll over to a later copy.
             if (skipping() && gate_.observe(seq,worker_->window() && GetClipboardOwner()==worker_->window(),now)
@@ -558,7 +566,7 @@ private:
         const auto owner = GetClipboardOwner();
         const bool own = owner && worker_->window() == owner && GetClipboardOwner() == owner;
         self=own;
-        if (automatic_) {
+        if (prefs_.automatic) {
             expire_wait(now);
             const bool captured=current_ && !own && worker_->captured_version(current_,seq);
             const auto decision=auto_gate_.observe(seq,own,captured,gate_,now);
@@ -626,24 +634,24 @@ private:
     }
     void update_guide() {
         if (const auto guide=windows_.find(IDD_GUIDE)) {
-            EnableWindow(GetDlgItem(guide,IDC_GUIDE_ONCE),!automatic_ && !paused_ && !gate_.armed());
-            EnableWindow(GetDlgItem(guide,IDC_GUIDE_AUTO),!paused_ && !automatic_);
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_ONCE),!prefs_.automatic && !paused_ && !gate_.armed());
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_AUTO),!paused_ && !prefs_.automatic);
             EnableWindow(GetDlgItem(guide,IDC_GUIDE_MANUAL),!paused_);
             SetDlgItemTextW(guide,IDC_GUIDE_PRIVACY,tr(paused_?Msg::GuidePaused:Msg::GuidePrivacy));
         }
     }
     void quick_start() {
         if (quitting_) return;
-        Guide state{!automatic_ && !paused_ && !gate_.armed(),automatic_,paused_};
+        Guide state{!prefs_.automatic && !paused_ && !gate_.armed(),prefs_.automatic,paused_};
         windows_.open(hwnd_,IDD_GUIDE,Guide::dispatch,&state);
         update_guide();
     }
     void choose_guide(WPARAM chosen) {
         if (quitting_ || paused_) return;
         if (chosen==IDC_GUIDE_ONCE) arm(true);
-        if (chosen==IDC_GUIDE_AUTO && !automatic_) toggle();
+        if (chosen==IDC_GUIDE_AUTO && !prefs_.automatic) toggle();
         if (chosen==IDC_GUIDE_MANUAL) {
-            if (automatic_) toggle();
+            if (prefs_.automatic) toggle();
             else arm(false);
         }
         update_guide();
@@ -668,12 +676,12 @@ private:
             if (auto chord=active[shortcut]) title+=L"\t"+shortcut_name(chord);
             AppendMenuW(m,flags,cmd,title.c_str());
         };
-        item(flag | (automatic_?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
+        item(flag | (prefs_.automatic?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
         item(flag,Convert,Msg::MenuConvert,0);
         // A copy or timeout can consume the pending operation inside TrackPopupMenuEx.
         // Never interpret a stale Cancel command as a fresh authorization.
-        if (automatic_) item(flag | (skipping() ? MF_CHECKED : 0),skipping() ? CancelSkip : Skip,
-                             skipping() ? Msg::MenuCancelSkip : Msg::MenuSkip,skip_shortcut);
+        if (prefs_.automatic) item((listening_ ? flag : MF_GRAYED) | (skipping() ? MF_CHECKED : 0),
+                                   skipping() ? CancelSkip : Skip,skipping() ? Msg::MenuCancelSkip : Msg::MenuSkip,skip_shortcut);
         else AppendMenuW(m, flag | (gate_.armed() ? MF_CHECKED : 0), gate_.armed()?CancelArm:Arm,
                          gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -780,7 +788,7 @@ private:
                 expire_summary(GetClipboardSequenceNumber());
                 details_.refresh();
                 if (!warning && (report.sequence!=seq || !seq || (recorded && !recent_.get()))) {
-                    set_status(automatic_ ? Msg::AutoReady : Msg::Stale,false);
+                    set_status(prefs_.automatic ? Msg::AutoReady : Msg::Stale,false);
                     continue;
                 }
                 if (automatic && !warning && !success && ((report.conversion_error &&
@@ -793,7 +801,7 @@ private:
                     const bool formula_error = automatic && report.conversion_error.has_value() &&
                         report.conversion_error->code != ConvertCode::Cancelled;
                     result_status_=recorded;
-                    status_key_=automatic_ ? Msg::AutoReady : paused_ ? Msg::PauseStatus : Msg::ManualReady;
+                    status_key_=prefs_.automatic ? Msg::AutoReady : paused_ ? Msg::PauseStatus : Msg::ManualReady;
                     display(describe(report), !automatic || warning, warning || formula_error ||
                             report.commit.error==ClipboardError::WpsFailed || report.conversion.wps_literal);
                 }
@@ -859,7 +867,10 @@ private:
         case parsed_message: math_found(w); return 0;
         case WM_CLIPBOARDUPDATE: clipboard_event(); update_guide(); return 0;
         case WM_TIMER:
-            if (w == diagnostic_timer) {
+            if (w==auto_retry_timer) {
+                if (retry_delay_ms_ && !quitting_ && auto_unavailable() && !watch())
+                    schedule_auto_retry();
+            } else if (w == diagnostic_timer) {
                 const auto now=Clock::now();
                 update_diagnostics();
                 if (!capture_.watching() && !listening_ && registered_) sync_watcher();
@@ -891,7 +902,7 @@ private:
     Toast toast_;
     Mode mode_{Mode::Manual};
     std::shared_ptr<const SourcePolicy> sources_{std::make_shared<SourcePolicy>()};
-    bool automatic_{}, working_{}, error_{}, config_invalid_{}, mode_unsaved_{}, menu_open_{}, modern_{};
+    bool working_{}, error_{}, config_invalid_{}, mode_unsaved_{}, menu_open_{}, modern_{};
     ui::WindowManager windows_;
     std::unique_ptr<SettingsDialog> settings_;
     Preferences prefs_;
@@ -901,6 +912,7 @@ private:
     std::wstring status_,armed_status_;
     Msg status_key_{Msg::Initial};
     bool result_status_{}, registered_{};
+    UINT retry_delay_ms_{};
     diagnostics::History history_;
     diagnostics::CaptureSession capture_;
     DiagnosticsDialog center_{history_,&capture_,[this]{return arm_capture();}};

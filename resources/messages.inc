@@ -17,7 +17,7 @@ TEXHOP_STRING(KeyConflict, L"快捷键已被占用，原绑定未更改。请调
 TEXHOP_STRING(SaveFailed, L"无法保存设置。请检查当前用户的本地应用数据目录。", L"Could not save settings. Check access to your local app data folder.")
 TEXHOP_STRING(KeyRollback, L"无法保存设置，旧快捷键已被占用。请重新设置快捷键。", L"Settings were not saved and the old hotkeys are in use. Set new shortcuts.")
 TEXHOP_STRING(PausedSettings, L"已暂停 · 新设置将在恢复后生效", L"Paused · New settings take effect when you resume")
-TEXHOP_STRING(ListenReset, L"无法启用剪贴板监听，已切换到手动模式。请稍后再试。", L"Could not monitor the clipboard. Switched to manual mode. Try again later.")
+TEXHOP_STRING(ListenRetry, L"剪贴板监听暂不可用 · 正在自动重试", L"Clipboard monitoring is unavailable. Retrying automatically.")
 TEXHOP_STRING(ManualReady, L"手动模式已就绪", L"Manual conversion is ready")
 TEXHOP_STRING(LoginSave, L"其他设置已保存。无法修改登录启动项，请检查程序路径和系统权限。", L"Other settings were saved. Check the app path and permissions for startup at sign-in.")
 TEXHOP_STRING(SettingsFailed, L"无法显示设置窗口", L"Could not open Settings")
