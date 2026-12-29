@@ -226,12 +226,89 @@ test("T19, T20. Private macros, deliberate color, denied commands and strict dia
   assert.match(html, /mathcolor="red"/);
 });
 
+test("T238. Relation labels retain the base and both limits, in either nesting order", () => {
+  const top = "\\text{上}", bottom = "\\text{下}", arrow = "\\rightleftharpoons";
+  for (const expr of [
+    "\\underset{"+bottom+"}{\\overset{"+top+"}{"+arrow+"}}",
+    "\\overset{"+top+"}{\\underset{"+bottom+"}{"+arrow+"}}"
+  ]) {
+    const block = "\\boxed{u"+expr+"v}";
+    const text = "$q$ \\[" + block + "\\]";
+    const html = success(text, 1, 1);
+    assert.match(html, /<menclose notation="box">.*<mi>u<\/mi><munderover><mo>⇌<\/mo><mtext>下<\/mtext><mtext>上<\/mtext><\/munderover><mi>v<\/mi>/);
+    const clip = '<p>$q$ </p><span data-math-source="'+block+'" data-math-display="true">\\['+block+'\\]</span>';
+    const rich = selected(text, clip);
+    assert.equal(rich.html,html);
+    assert.equal(rich.literal,0);
+  }
+  const inline = success("$\\overset{a}{=}$ $\\underset{b}{x}$ $\\stackrel{c}{\\to}$",3,0);
+  assert.match(inline, /<mover><mo>=<\/mo><mi>a<\/mi><\/mover>/);
+  assert.match(inline, /<munder><mi>x<\/mi><mi>b<\/mi><\/munder>/);
+  assert.match(inline, /<mover><mo>→<\/mo><mi>c<\/mi><\/mover>/);
+  assert.match(success("$\\overset{k}{x+y}$",1,0), /<mover><mrow><mi>x<\/mi><mo>\+<\/mo><mi>y<\/mi><\/mrow>/);
+  assert.match(success("$\\overset{a}{\\vec{x}}$",1,0), /<mover><mover accent="true">/);
+  failure("$\\overset{a}{}$", "InvalidStructure");
+  failure("$\\overset{a}{\\href{https://example.invalid}{x}}$", "ForbiddenCommand");
+  failure("$\\overset{a}{=}+\\mathop{x}\\limits^y$", "InvalidStructure");
+  // When verifying a native tree, adapt the locally rendered reference only.
+  const tex = "\\underset{b}{\\overset{a}{\\rightleftharpoons}}";
+  for (const displayMode of [false,true]) {
+    const src = displayMode ? "\\["+tex+"\\]" : "\\("+tex+"\\)";
+    const page = ctx.katex.renderToString(tex,{displayMode});
+    assert.equal(selected(src,page).code,"UnsupportedRich");
+    const tree = "<mrow><munderover><mo>⇌</mo><mi>b</mi><mi>a</mi></munderover></mrow>";
+    const verified = page.replace(/<semantics>.*?<annotation /,"<semantics>"+tree+"<annotation ");
+    assert.equal(selected(src,verified).preserved,1);
+    assert.equal(selected(src,verified.replace("<mi>b</mi>","<mi>c</mi>")).code,"SourceMismatch");
+  }
+});
+
+test("T239. Literal Han subscripts survive alongside numbers and explicit text", () => {
+  const input = "\\[\\begin{aligned}v_{a入口}&=v_甲+v_{乙2}^3\\\\&=\\text{值}\\end{aligned}\\]";
+  const explicit = input.replace("入口","\\text{入口}").replace("_甲","_{\\text{甲}}").replace("乙2","\\text{乙}2");
+  const html = success(input,0,1);
+  assert.equal(html,success(explicit,0,1));
+  assert.match(html, /<msub><mi>v<\/mi><mrow><mi>a<\/mi><mtext>入口<\/mtext><\/mrow><\/msub>/);
+  assert.match(html, /<msubsup>.*<mtext>乙<\/mtext><mn>2<\/mn>.*<mn>3<\/mn><\/msubsup>/);
+  assert.match(success("$v_{\\alpha左}$",1,0), /<mi>α<\/mi><mtext>左<\/mtext>/);
+  assert.match(success("$v_{\\mathrm{入口}}$",1,0), /<mtext>入口<\/mtext>/);
+  for (const expr of ["甲","x^甲","x_甲+甲","x_{\\text{甲}}+甲","x_{甲}%+y","x_{é}","x_{y^甲}","x\\_甲"])
+    failure("$"+expr+"$", "ParseFailed");
+});
+
+test("T240. Circled numbers are text labels, not a general exemption for unknown symbols", () => {
+  const cases = "\\begin{cases}a=1\\quad\\text{①}\\\\[4pt]b=2\\quad\\text{②}\\end{cases}";
+  const text = "$z$ \\["+cases+"\\] $\\text{①}\\times u+\\text{②}\\times v$";
+  const html = success(text,2,1);
+  assert.equal(html.match(/<mtext>①<\/mtext>/g).length,2);
+  assert.equal(html.match(/<mtext>②<\/mtext>/g).length,2);
+  assert.match(success("$\\text{步骤⑳}$",1,0), /<mtext>步骤⑳<\/mtext>/);
+  for (const expr of ["①","\\text{①}+②","\\text{①☃}","\\text{①}%+x","\\text{①}+\\unknown"])
+    failure("$"+expr+"$", "ParseFailed");
+  const partial = convert("$\\text{①}$ $\\text{☃}$ $v_{入口}$");
+  assert.deepEqual([partial.inlineCount,partial.literal,partial.firstIssue.formulaNumber],[2,1,2]);
+  failure("$\\text{①}\\htmlClass{a}{b}$","ForbiddenCommand");
+  const render = ctx.katex.renderToString;
+  try {
+    for (const alter of [
+      raw => raw.replace("①①","①"), raw => raw.replace("入","出"),
+      raw => raw.replaceAll("msub","msup")
+    ]) {
+      ctx.katex.renderToString = (tex,opts) => alter(render(tex,opts));
+      failure("$x_入+\\text{①①}$","InvalidStructure");
+    }
+  } finally {
+    ctx.katex.renderToString = render;
+  }
+});
+
 test("T21. Reject damaged renderer output and propagate runtime faults to the host", () => {
   const render = ctx.katex.renderToString;
   try {
     for (const alter of [
       raw => raw + raw, raw => raw.replace("xmlns", "bad"),
       raw => raw.replace("<mi>x</mi>", ""), raw => raw.replace("<mi>x</mi>", "<merror>x</merror>"),
+      raw => raw.replace("<mi>x</mi>", "<mo><mover><mo>x</mo><mi>y</mi></mover></mo>"),
       raw => raw.replace("<mi>x</mi>", "<mtext>\\href</mtext>"),
       raw => raw.replace("<mi>", '<mi onclick="bad">'),
       raw => raw.replace("<mi>x</mi>", "<mfrac><mi>x</mi></mfrac>"),

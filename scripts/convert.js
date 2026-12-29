@@ -20,7 +20,7 @@
   // Recognize only the fixed MathML serialization emitted by this KaTeX
   // version. Verify each formula separately, before counting it. The native
   // XmlLite pass independently checks the entire assembled XHTML fragment.
-  function validTree(tree) {
+  function validTree(tree, labels) {
     const tag = /<(\/?)(m[a-z]+)((?: [a-z]+="[a-zA-Z0-9 +.#%_-]*")*)(\/?)>/y;
     const stack = [];
     let i = 0;
@@ -33,6 +33,18 @@
         const text = tree.slice(i, end);
         if (/&(?!amp;|gt;|lt;|quot;|#x27;)/.test(text) ||
             /^\\(?:href|url|includegraphics|html[A-Z][a-z]*)$/.test(text)) return false;
+        // A tolerated diagnostic must still produce the corresponding text.
+        // The second child of a script/limit is the lower argument.
+        if (labels?.size && parent.name === "mtext") {
+          const lower = stack.some(n => n.children === 2 &&
+            (n.name === "msub" || n.name === "msubsup" || n.name === "munder" || n.name === "munderover"));
+          for (const c of text) {
+            const count = labels.get(c);
+            if (!count || (!lower && !circled.test(c))) continue;
+            if (count === 1) labels.delete(c);
+            else labels.set(c, count - 1);
+          }
+        }
         parent.visible = /[^\s\u200b-\u200f\u2061-\u2064]/.test(text);
         i = end;
         continue;
@@ -47,7 +59,7 @@
         if (arity[name] && parent.children !== arity[name]) return false;
         stack.pop();
         const visible = parent.visible && name !== "mphantom";
-        if (!stack.length) return i === tree.length && visible;
+        if (!stack.length) return i === tree.length && visible && !labels?.size;
         const outer = stack.at(-1);
         // Empty nodes occur in aligned equations and blank matrix cells.
         // A fraction with an empty operand would lose mathematical meaning.
@@ -72,19 +84,101 @@
     return false;
   }
 
+  const han = /^[\u4e00-\u9fff]$/;
+  const circled = /^[①-⑳]$/;
+
+  // Only inspect the original input when KaTeX actually reports a candidate.
+  // Track the argument of _, ^ and \text through groups. An escaped marker
+  // or one in a comment cannot start a label. Never expand user macros here.
+  function labelOffsets(tex) {
+    const offsets = new Set();
+    const groups = [];
+    let next;
+    for (const match of tex.matchAll(/\\(?:[a-zA-Z]+|.)|%[^\r\n]*|\S/gs)) {
+      const word = match[0];
+      if (word.startsWith("%")) continue;
+      const context = next ?? groups.at(-1);
+      next = undefined;
+      if (word === "{") groups.push(context);
+      else if (word === "}") groups.pop();
+      else if (word === "_") next = han;
+      else if (word === "^") next = false;
+      else if (word === "\\text") next = circled;
+      else if (word === "$") return new Set(); // Nested math changes the text context.
+      else if (context && context.test(word)) offsets.add(match.index);
+    }
+    return offsets;
+  }
+
+  // KaTeX 0.19.1 wraps these annotations in a math-class token and the
+  // base in an operator token. Both would illegally contain child elements.
+  // Work only on the pinned renderer's own tree, never on clipboard MathML.
+  function renderAnnotated(tex, options, dual) {
+    const output = globalThis.katex.__renderToDomTree(tex, options);
+    const katex = dual && options.displayMode ? output.children[0] : output;
+    const math = dual ? katex.children[0].children[0] : katex.children[0];
+    const semantics = math.children[0];
+    if (math.type !== "math" || semantics.type !== "semantics") return output.toMarkup();
+    const repaired = new Set();
+    function visit(node, depth) {
+      if (!node.children || depth >= 128) return node;
+      const children = node.children;
+      for (let i = 0; i < children.length; ++i) children[i] = visit(children[i], depth + 1);
+      if ((node.type !== "mo" && node.type !== "mi") || children.length !== 1 ||
+          Object.keys(node.attributes).some(k => k !== "lspace" && k !== "rspace")) return node;
+      const limit = children[0];
+      if ((limit.type !== "mover" && limit.type !== "munder") || limit.children.length !== 2 ||
+          Object.keys(limit.attributes).length) return node;
+      const [op, label] = limit.children;
+      if (op.type !== "mo" || Object.keys(op.attributes).length ||
+          !op.children.length || !op.children.every(child => child.type)) return node;
+      let base = op.children[0];
+      if (op.children.length > 1) {
+        op.type = "mrow";
+        base = op;
+      }
+      if (base.type === "mo") Object.assign(base.attributes, node.attributes);
+      // Merge only two wrappers we recognized, never accents or existing limits.
+      if (repaired.has(base) && base.type !== limit.type) {
+        const [symbol, other] = base.children;
+        limit.children = limit.type === "munder" ? [symbol, label, other] : [symbol, other, label];
+        limit.type = "munderover";
+      } else {
+        limit.children[0] = base;
+        repaired.add(limit);
+      }
+      return limit;
+    }
+    semantics.children[0] = visit(semantics.children[0], 0);
+    return output.toMarkup();
+  }
+
   function renderFormula(doc, token, location) {
     const tex = globalThis.officeMath.prepare(token.content, location.display);
     const dual = token.native && token.evidence?.dual;
     let blocked = false;
     let strictIssue = false;
-    let raw, visual;
+    let raw, visual, offsets, labels;
     try {
-      raw = globalThis.katex.renderToString(tex, {
+      const options = {
         output: dual ? "htmlAndMathml" : "mathml", displayMode: location.display, throwOnError: true,
         maxExpand: 800, maxSize: 100, macros: {},
         trust() { blocked = true; return false; },
-        strict(code) { if (code === "htmlExtension") blocked = true; strictIssue = true; return "ignore"; }
-      });
+        strict(code, _message, symbol) {
+          if (code === "htmlExtension") blocked = true;
+          const c = symbol?.text;
+          if (((code === "unicodeTextInMathMode" && han.test(c)) ||
+               (code === "unknownSymbol" && circled.test(c))) &&
+              symbol.loc?.lexer?.input === tex && tex[symbol.loc.start] === c &&
+              (offsets ??= labelOffsets(tex)).has(symbol.loc.start)) {
+            labels ??= new Map();
+            labels.set(c, (labels.get(c) || 0) + 1);
+          } else strictIssue = true;
+          return "ignore";
+        }
+      };
+      raw = /\\(?:overset|underset|stackrel)(?![a-zA-Z])/.test(tex)
+        ? renderAnnotated(tex, options, dual) : globalThis.katex.renderToString(tex, options);
     } catch (error) {
       // Never suppress a QuickJS allocation/stack failure or interruption.
       if (!(error instanceof globalThis.katex.ParseError)) throw error;
@@ -112,7 +206,7 @@
       doc.fail("InvalidStructure", location);
     }
     const tree = raw.slice(before.length, -after.length);
-    if (!validTree(tree)) doc.fail("InvalidStructure", location);
+    if (!validTree(tree, labels)) doc.fail("InvalidStructure", location);
     // Keep a rendered visual copy only for the duration of its comparison.
     return { markup:root + tree + "</math>", visual };
   }

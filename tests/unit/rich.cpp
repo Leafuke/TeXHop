@@ -38,6 +38,49 @@ std::string math(View body) {
     return std::string(result->html());
 }
 
+TEST(T238) {
+    constexpr auto text=R"($t$ \[\boxed{u\underset{\text{下}}{\overset{\text{上}}{\rightleftharpoons}}v}\])";
+    constexpr auto page=R"(<p>$t$ </p><span data-math-display="true"
+        data-math-source="\boxed{u\underset{\text{下}}{\overset{\text{上}}{\rightleftharpoons}}v}">\[\boxed{u\underset{\text{下}}{\overset{\text{上}}{\rightleftharpoons}}v}\]</span>)";
+    auto result=rich(text,page,{},{.wps=true,.wpp=true});
+    CHECK(result && result->converted()==2 && result->report().literal==0);
+    CHECK(result->html().contains(R"(<menclose notation="box">)"));
+    CHECK(result->html().contains("<munderover><mo>⇌</mo><mtext>下</mtext><mtext>上</mtext></munderover>"));
+    CHECK(result->report().wps_count==2 && !result->report().wps_literal);
+    for (const auto package:{result->wps(),result->wpp()}) {
+        CHECK(package.contains("<m:limUpp><m:e><m:limLow>"));
+        CHECK(package.find(">⇌</m:t>")<package.find(">下</m:t>"));
+        CHECK(package.find(">下</m:t>")<package.find(">上</m:t>") && package.contains(">上</m:t>"));
+    }
+    CHECK(math(R"($\stackrel{a}{=}$)").contains("<mover><mo>=</mo><mi>a</mi></mover>"));
+    CHECK(!rich("$x$",R"(<math><mo><mover><mo>x</mo><mi>y</mi></mover></mo></math>)"));
+}
+TEST(T239) {
+    constexpr auto text=R"(\[\begin{aligned}v_{a入口}&=v_甲\\&=v_{乙2}^3\end{aligned}\])";
+    constexpr auto page=R"(<span data-math-display="true"
+        data-math-source="\begin{aligned}v_{a入口}&amp;=v_甲\\&amp;=v_{乙2}^3\end{aligned}">\[\begin{aligned}v_{a入口}&amp;=v_甲\\&amp;=v_{乙2}^3\end{aligned}\]</span>)";
+    const auto html=converted(text,page);
+    CHECK(html==math(text) && occurrences(html,"<maligngroup />")==2);
+    CHECK(html.contains("<msub><mi>v</mi><mrow><mi>a</mi><mtext>入口</mtext></mrow></msub>"));
+    CHECK(html.contains("<msub><mi>v</mi><mtext>甲</mtext></msub>"));
+    CHECK(html.contains("<msubsup><mi>v</mi><mrow><mtext>乙</mtext><mn>2</mn></mrow><mn>3</mn></msubsup>"));
+    const auto conflict=rich("$v_{入口}$",R"(<span data-math-source="v_{出口}">$v_{入口}$</span>)");
+    CHECK(!conflict && conflict.error().code==ConvertCode::SourceMismatch);
+    const auto split=rich("\\[\nv_甲\n\\]","<p>\\[</p><p>v_甲</p><p>\\]</p>");
+    CHECK(!split && split.error().code==ConvertCode::UnclosedDelimiter);
+}
+TEST(T240) {
+    constexpr auto text=R"(\[\begin{cases}a=1\quad\text{①}\\[4pt]b=2\quad\text{②}\end{cases}\] $\text{①}+\text{②}$)";
+    const auto r=rich(text,text,{},{.wps=true,.wpp=true});
+    CHECK(r && r->converted()==2 && !r->report().literal && !r->report().first_issue);
+    CHECK(occurrences(r->html(),"<mtext>①</mtext>")==2 && occurrences(r->html(),"<mtext>②</mtext>")==2);
+    CHECK(r->report().wps_count==2 && !r->report().wps_literal);
+    CHECK(r->wps().contains(">①</m:t>") && r->wpp().contains(">②</m:t>"));
+    const auto partial=Converter{}.convert(R"($v_甲$ $\text{☃}$ $\text{⑳}$)");
+    CHECK(partial && partial->converted()==2 && partial->report().literal==1);
+    const auto& issue=partial->report().first_issue;
+    CHECK(issue && issue->code==ConvertCode::ParseFailed && issue->formula_number==2);
+}
 TEST(T45) {
     const auto raw = resource(IDR_LECTURE_TEXT);
     auto result = rich(raw,resource(IDR_LECTURE_HTML));
