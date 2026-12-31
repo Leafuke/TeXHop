@@ -112,7 +112,7 @@ if (!$ref) {
     $tree = Send-GitHubRequest "$fork/git/trees" @{ base_tree = $parent.commit.tree.sha; tree = $entries }
     $identity = @{ name = 'Leafuke'; email = '91834856+Leafuke@users.noreply.github.com' }
     $commit = Send-GitHubRequest "$fork/git/commits" @{
-        message = "chore(winget): 更新随式贴至 $version"
+        message = "Update Leafuke.TeXHop to $version"
         tree = $tree.sha; parents = @($parent.sha); author = $identity; committer = $identity
     }
     $ref = Send-GitHubRequest "$fork/git/refs" @{ ref = "refs/heads/$branch"; sha = $commit.sha }
