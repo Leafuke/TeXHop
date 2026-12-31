@@ -9,7 +9,8 @@
 </p>
 
 <h3 align="center">
-  <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">Download</a> ·
+  <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">Download EXE</a> ·
+  <a href="#download-and-install">WinGet</a> ·
   <a href="https://leafuke.github.io/TeXHop/en/">Website</a> ·
   <a href="docs/user/README.en.md">User guide</a> ·
   <a href="docs/user/CHANGELOG.en.md">Updates</a> ·
@@ -23,6 +24,24 @@ Turn on automatic conversion and use <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> as 
 | ⚡ Fast | 🪶 Light | 🔒 Offline |
 | :---: | :---: | :---: |
 | Six common equations took about **25 ms** in a local test after warm-up. | One file **under 3 MB**. No installation and minimal CPU use while idle. | TeXHop runs locally and never uploads your clipboard contents. |
+
+## Download and install
+
+On **Windows x64**, [download and run TeXHop.exe](https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe). For offline guides and licenses, choose the ZIP on the [download page](https://leafuke.github.io/TeXHop/en/download/) and extract it before running TeXHop.
+
+**Install with WinGet** by running the following command. Then open a new terminal and run `texhop` to start the app.
+
+```powershell
+winget install --id Leafuke.TeXHop --exact --source winget
+```
+
+**To update a WinGet installation**, exit TeXHop from the **π** tray menu first, then run the following command.
+
+```powershell
+winget upgrade --id Leafuke.TeXHop --exact --source winget
+```
+
+New releases may take a while to appear in the WinGet community source.
 
 ## Verified copy sources
 
@@ -47,7 +66,7 @@ Open **π → Settings → General**, choose the WPS options you need, click **A
 
 ## 📋 Try editing the denominator
 
-1. **Run TeXHop.** Open `TeXHop.exe` on Windows x64. In the notification area, open **π → Quick start → Try once**.
+1. **Run TeXHop.** In the notification area, open **π → Quick start → Try once**.
 2. **Copy both lines below.** Within 30 seconds, click the **copy button** in the upper-right corner of the code block. Selecting the block by hand can cause TeXHop to preserve it as code.
 
 ```text

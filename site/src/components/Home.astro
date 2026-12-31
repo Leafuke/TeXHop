@@ -23,8 +23,8 @@ const description = t(
   'Copy a whole derivation from an AI chat, a web page or Markdown. Paste it into Word, OneNote, PowerPoint or WPS and keep the equations editable.',
 );
 const steps = [
-  t('运行 TeXHop.exe，在任务栏找到 π 图标，选择「快速上手」里的「试用一次」。',
-    'Run TeXHop.exe. Open the π menu in the system tray and select Quick start → Try once.'),
+  t('启动随式贴，在任务栏找到 π 图标，选择「快速上手」里的「试用一次」。',
+    'Start TeXHop. Open the π menu in the system tray and select Quick start → Try once.'),
   t('在 30 秒内点击下方的「复制示例」。',
     'Click Copy example below within 30 seconds.'),
   t('等转换完成，在 Word 正文按 Ctrl+V。点进分母，把 d 改成 r。',
@@ -95,7 +95,10 @@ const questions = [
           {t('快速上手', 'Quick start')} <ArrowRight size={16} />
         </a>
       </div>
-      <p class="requirements">{t('Windows x64 · 免安装 · 本机离线转换', 'Windows x64 · Portable · Works offline')}</p>
+      <p class="requirements">
+        <span>{t('Windows x64 · 免安装 · 本机离线转换', 'Windows x64 · Portable · Works offline')}</span>
+        <a href={root + 'download/#winget'}>{t('用 WinGet 安装', 'Install with WinGet')}</a>
+      </p>
     </div>
     <Demo {en} />
   </section>

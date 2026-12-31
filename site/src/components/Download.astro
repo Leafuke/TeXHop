@@ -1,6 +1,7 @@
 ---
-import { Archive, ArrowRight, ArrowUpRight, Download, FileCheck, FileDown } from '@lucide/astro';
+import { Archive, ArrowRight, ArrowUpRight, Download, FileCheck, FileDown, SquareTerminal } from '@lucide/astro';
 import { release, rootFor, repository } from '../lib';
+import WinGetCommand from './WinGetCommand.astro';
 import Product from './Product.astro';
 interface Props {
   en: boolean;
@@ -10,8 +11,8 @@ const root = rootFor(en);
 const t = (zh: string, english: string) => (en ? english : zh);
 const title = t('下载随式贴', 'Download TeXHop');
 const description = t(
-  'Windows x64 便携版，下载后即可运行。',
-  'Portable edition for Windows x64. Run it straight from the download.',
+  '适用于 Windows x64。可以直接下载便携版，也可以用 WinGet 安装。',
+  'For Windows x64. Download the portable app or install it with WinGet.',
 );
 const date = new Intl.DateTimeFormat(en ? 'en-US' : 'zh-CN', {
   timeZone: 'Asia/Shanghai',
@@ -68,6 +69,15 @@ const packages = [
         </section>
       ))}
     </div>
+    <div class="winget" id="winget">
+      <h2><SquareTerminal size={26} />{t('用 WinGet 安装', 'Install with WinGet')}</h2>
+      <p>
+        {t('在终端运行以下命令。安装完成后，打开新的终端，输入 ', 'Run this command, then open a new terminal and enter ')}
+        <code>texhop</code>{t(' 启动随式贴。', ' to launch TeXHop.')}
+      </p>
+      <WinGetCommand {en} action="install" />
+      <small>{t('新版本发布后，WinGet 社区源可能稍晚同步。', 'New releases may take a while to appear in the WinGet community source.')}</small>
+    </div>
     <div class="checks">
       <FileCheck size={26} />
       <div>
@@ -88,13 +98,14 @@ const packages = [
         </details>
       </div>
     </div>
-    <h3>{t('从旧版升级', 'Updating TeXHop')}</h3>
+    <h3 id="upgrade">{t('从旧版升级', 'Updating TeXHop')}</h3>
     <p>
       {t(
-        '先在托盘菜单中退出旧版，再替换原目录下的 TeXHop.exe。',
-        'Exit TeXHop from the tray menu before replacing TeXHop.exe in its original folder.',
+        '先从托盘的 π 菜单退出随式贴。如果你下载了 EXE 或 ZIP，请替换原目录中的 TeXHop.exe。通过 WinGet 安装的用户请在终端运行以下命令。',
+        'Exit TeXHop from the π tray menu. For EXE or ZIP downloads, replace TeXHop.exe in its original folder. If you installed with WinGet, run the following command.',
       )}
     </p>
+    <WinGetCommand {en} action="upgrade" />
     <div class="links">
       <a class="text-link" href={root + 'docs/start/'}>
         {t('快速上手', 'Quick start')}
@@ -169,10 +180,33 @@ const packages = [
     flex: 1;
     margin-bottom: 32px;
   }
-  section small {
+  section small,
+  .winget small {
+    display: block;
     color: var(--muted);
     margin-top: 10px;
+  }
+  section small {
     word-break: break-all;
+  }
+  #winget, #upgrade {
+    scroll-margin-top: calc(var(--sl-nav-height) + 24px);
+  }
+  .winget {
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: clamp(22px, 3.2vw, 38px);
+    background: var(--soft);
+  }
+  .winget h2 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.35rem;
+    margin-top: 0;
+  }
+  .winget :global(svg) {
+    color: var(--teal);
   }
   .checks {
     display: flex;

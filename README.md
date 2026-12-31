@@ -9,7 +9,8 @@
 </p>
 
 <h3 align="center">
-  <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">下载应用</a> ·
+  <a href="https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe">下载 EXE</a> ·
+  <a href="#下载与安装">WinGet</a> ·
   <a href="https://leafuke.github.io/TeXHop/">项目网站</a> ·
   <a href="docs/user/README.md">使用指南</a> ·
   <a href="docs/user/CHANGELOG.md">更新记录</a> ·
@@ -23,6 +24,24 @@
 | ⚡ 快速 | 🪶 轻量 | 🔒 离线 |
 | :---: | :---: | :---: |
 | 本机实测，预热后转换一段含 6 个常用公式的富文本约需 **25 毫秒**。 | 单文件**不到 3 MB**，免安装，空闲时几乎不占用 CPU。 | 公式在本机转换，无需联网，不上传剪贴板内容。 |
+
+## 下载与安装
+
+在 **Windows x64** 上，可以直接[下载并运行 TeXHop.exe](https://github.com/Leafuke/TeXHop/releases/latest/download/TeXHop.exe)。需要离线指南和许可文件时，请在[下载页](https://leafuke.github.io/TeXHop/download/)选择 ZIP 包，解压后运行。
+
+**使用 WinGet 安装**时，在终端运行以下命令。安装完成后，打开新的终端，输入 `texhop` 启动随式贴。
+
+```powershell
+winget install --id Leafuke.TeXHop --exact --source winget
+```
+
+**通过 WinGet 安装的版本**可用以下命令升级。请先从托盘的 **π** 菜单退出随式贴。
+
+```powershell
+winget upgrade --id Leafuke.TeXHop --exact --source winget
+```
+
+新版本发布后，WinGet 社区源可能稍晚同步。
 
 ## 经过验证的复制来源
 
@@ -47,7 +66,7 @@
 
 ## 📋 试着改一改分母
 
-1. **运行随式贴。** 在 Windows x64 上打开 `TeXHop.exe`，从通知区域选择 **π → 快速上手 → 试用一次**。
+1. **运行随式贴。** 从任务栏通知区域选择 **π → 快速上手 → 试用一次**。
 2. **复制下面两行。** 在 30 秒内点击代码块右上角的**复制按钮**。直接框选可能会触发代码保护。
 
 ```text

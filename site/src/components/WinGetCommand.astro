@@ -1,0 +1,42 @@
+---
+import CopyButton from './CopyButton.astro';
+
+interface Props {
+  en: boolean;
+  action: 'install' | 'upgrade';
+}
+const { en, action } = Astro.props;
+const parts = [`winget ${action}`, '--id Leafuke.TeXHop', '--exact', '--source winget'];
+const label = action === 'install'
+  ? (en ? 'Copy install command' : '复制安装命令')
+  : (en ? 'Copy upgrade command' : '复制升级命令');
+---
+
+<div data-command={action}>
+  <pre>{parts.map((part, i) => <>{i > 0 && ' '}<span>{part}</span></>)}</pre>
+  <CopyButton {en} source={parts.join(' ')} {label} />
+</div>
+<style>
+  [data-command] {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  pre {
+    flex: 1 1 58ch;
+    min-width: 0;
+    white-space: pre-wrap;
+    font: .92rem/1.7 var(--sl-font-mono);
+    color: var(--ink);
+  }
+  /* Wrap between arguments so the double hyphens stay with their flags. */
+  span {
+    white-space: nowrap;
+  }
+</style>

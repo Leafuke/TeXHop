@@ -164,6 +164,12 @@ export function collectPages({ read, tag, lang }) {
     }
     if (key === 'diagnostics')
       parts.push('[' + (en ? 'Report an issue' : '反馈问题') + '](' + repository + '/issues/new/choose)');
+    if (key === 'updates' && !parts.some((part) => /winget/i.test(part))) {
+      const update = root + 'download/#upgrade';
+      parts.unshift(en
+        ? `**Installed with WinGet?** Exit TeXHop from the tray menu, then use the [WinGet upgrade command](${update}). To uninstall, first disable sign-in startup, exit TeXHop and run \`winget uninstall --id Leafuke.TeXHop --exact --source winget\`. The file replacement and deletion steps below apply to manual downloads.`
+        : `**通过 WinGet 安装的用户**请先从托盘退出随式贴，再运行 [WinGet 升级命令](${update})。卸载前先取消登录启动，退出随式贴，再运行 \`winget uninstall --id Leafuke.TeXHop --exact --source winget\`。下方替换和删除文件的步骤仅适用于手动下载的版本。`);
+    }
     page('docs/' + key, en ? english : zh, parts.join('\n\n'));
   }
   if (guide.size) throw new Error('Unmapped guide chapters: ' + [...guide.keys()].join(', '));

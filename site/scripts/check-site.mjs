@@ -40,6 +40,8 @@ for (const path of readdirSync('dist', { recursive: true })) {
   assert.ok($('meta[name="description"]').attr('content'), 'Missing description: ' + path);
   assert.ok(sitemap.includes('<loc>' + url.href + '</loc>'), 'Not in sitemap: ' + path);
   if (local === '' || local === 'en/') {
+    assert.equal($('.pitch a[href="' + release.exe.url + '"]').length, 1, 'Missing direct EXE: ' + path);
+    assert.equal($('.pitch a[href="' + url.pathname + 'download/#winget"]').length, 1, 'Missing WinGet link: ' + path);
     const expected = screenshots(release.tag, en).map((name) => base + 'screens/' + name + '.png');
     const gallery = $('.gallery');
     assert.deepEqual(gallery.find('[role=tabpanel] img').map((_, el) => $(el).attr('src')).get(), expected);
@@ -49,6 +51,12 @@ for (const path of readdirSync('dist', { recursive: true })) {
   if (/^(en\/)?download\/$/.test(local)) {
     for (const file of [release.exe, release.zip, release.checksums]) {
       assert.equal($('a[href="' + file.url + '"]').length, 1, 'Wrong asset: ' + file.name);
+    }
+    for (const action of ['install', 'upgrade']) {
+      const group = $('[data-command="' + action + '"]');
+      const command = 'winget ' + action + ' --id Leafuke.TeXHop --exact --source winget';
+      assert.equal(group.find('pre').text(), command, path);
+      assert.equal(group.find('button').attr('data-source'), command, path);
     }
   }
   $('[data-example]').each((_, el) => {

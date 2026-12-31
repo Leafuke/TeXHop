@@ -1,4 +1,4 @@
-/* The worked example and the only download action share the first screen. */
+/* The worked example and the download options share the first screen. */
 .mast, .tutorial {
   display: grid;
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
@@ -45,9 +45,18 @@
   padding-block: 9px;
 }
 .pitch .requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   font-size: .88rem;
   color: var(--muted);
   margin-top: 15px;
+}
+.pitch .requirements a {
+  color: var(--teal-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
 }
 .getting-started {
   background: var(--soft);
