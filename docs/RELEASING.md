@@ -49,7 +49,7 @@ gh workflow run winget.yml --ref main -f tag=v0.12.1 -f submit=true
 
 1. 下载公开发行的三个附件，核对 GitHub 摘要、SHA256SUMS、EXE 版本和 ZIP 内容。使用该标签的[模板](../packaging/winget/)生成四份 YAML，固定 ZIP 地址及其哈希。若社区仓库已有相同或更高版本则跳过。
 2. [Windows 验收](../tools/Test-WinGet.ps1)在一次性托管机器上验证清单、全新安装、命令别名、启动、退出、重启及卸载。另从社区源安装旧版，记录 EXE 哈希后卸载。WinGet 按来源区分便携包，因此原位升级测试使用同一来源的两套本地清单。先用微软仓库中的旧版清单安装，核对与社区源的 EXE 哈希相同，再执行 `winget upgrade --manifest`，复核路径、版本、文件哈希、语言偏好及卸载。若旧版尚未同步到源，待同步后重跑。通过后上传 `WinGet-vX.Y.Z`，保留 14 天。
-3. [提交脚本](../tools/Submit-WinGet.ps1)在另一台机器上复查发行附件和上游状态，从微软最新 master 新建 Fork 分支 `texhop-X.Y.Z`，核对差异仅为四份验收过的 YAML 后发起 PR。已有 PR 时不重复提交。发现其他待审版本或分支内容不同会停止，请先核查，勿强制推送。
+3. [提交脚本](../tools/Submit-WinGet.ps1)在另一台机器上复查发行附件和上游状态，在 Fork 新建分支 `texhop-X.Y.Z`。通常从微软最新 master 建分支。若上游的工作流文件有变化，先确认 Fork 的 master 是上游的祖先，再从 Fork 的 master 建分支。这样无需授予令牌修改工作流的权限。提交前对照微软 master，核对差异只有四份验收过的 YAML。已有 PR 时不重复提交。发现其他待审版本或分支内容不同会停止，请先核查，勿强制推送。
 4. 查看[社区提交规范](https://github.com/microsoft/winget-pkgs/blob/master/doc/Policies.md)及审核反馈。合并后用 `winget show --id Leafuke.TeXHop --exact --source winget --versions` 检查同步。在干净环境用 `winget install --id Leafuke.TeXHop --exact --source winget` 验证全新安装，再用社区源旧版验证 `winget upgrade --id Leafuke.TeXHop --exact --source winget`。
 
 ### 本地复核与补充测试

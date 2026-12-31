@@ -20,6 +20,21 @@ function Send-GitHubRequest([string]$Endpoint, [hashtable]$Data) {
     $Data | ConvertTo-Json -Depth 6 -Compress | gh api $Endpoint --method POST --input - | ConvertFrom-Json
 }
 
+function Get-SubmissionParent($UpstreamCommit, $ForkCommit) {
+    if ($UpstreamCommit.sha -eq $ForkCommit.sha) { return $UpstreamCommit }
+    # A public_repo token cannot introduce upstream workflow changes into the fork.
+    # In that case branch from the fork's unmodified ancestor. GitHub compares
+    # the PR from the merge base, so newer manifests on master stay untouched.
+    $select = '.[] | select(.name=="workflows") | .sha'
+    $current = gh api "$upstream/contents/.github?ref=$($UpstreamCommit.sha)" --jq $select
+    $known = gh api "$fork/contents/.github?ref=$($ForkCommit.sha)" --jq $select
+    if ($current -and $current -eq $known) { return $UpstreamCommit }
+    $comparison = gh api "$fork/compare/$($ForkCommit.sha)...$($UpstreamCommit.sha)?per_page=1" | ConvertFrom-Json
+    if ($comparison.status -ne 'ahead') { throw 'Fork has diverged. Review its master before submitting.' }
+    Write-Host "Keeping the fork's workflow files unchanged, branching from $($ForkCommit.sha)"
+    return $ForkCommit
+}
+
 $master = gh api "$upstream/branches/master" | ConvertFrom-Json
 $base = $master.commit.sha
 $versions = gh api "$upstream/contents/${root}?ref=$base" --jq '.[].name'
@@ -79,6 +94,8 @@ The Windows x64 ZIP keeps the portable command alias **texhop**.
 - [x] Tested with winget install --manifest
 - [x] Validated the manifest schema
 "@
+$forkMaster = gh api "$fork/branches/master" | ConvertFrom-Json
+$parent = Get-SubmissionParent $master.commit $forkMaster.commit
 if (!$PSCmdlet.ShouldProcess("microsoft/winget-pkgs via Leafuke:$branch", $title)) { return }
 if ((gh api user --jq '.login') -cne 'Leafuke') { throw 'Expected the owner of the TeXHop fork' }
 # GitHub can return 404 on a write to a public repository when a token is read-only.
@@ -92,11 +109,11 @@ if ((gh api $fork --jq '.permissions.push') -ne 'true') { throw 'No push access 
 $ref = gh api "$fork/git/matching-refs/heads/$branch" | ConvertFrom-Json |
     Where-Object ref -CEQ "refs/heads/$branch"
 if (!$ref) {
-    $tree = Send-GitHubRequest "$fork/git/trees" @{ base_tree = $master.commit.commit.tree.sha; tree = $entries }
+    $tree = Send-GitHubRequest "$fork/git/trees" @{ base_tree = $parent.commit.tree.sha; tree = $entries }
     $identity = @{ name = 'Leafuke'; email = '91834856+Leafuke@users.noreply.github.com' }
     $commit = Send-GitHubRequest "$fork/git/commits" @{
         message = "chore(winget): 更新随式贴至 $version"
-        tree = $tree.sha; parents = @($base); author = $identity; committer = $identity
+        tree = $tree.sha; parents = @($parent.sha); author = $identity; committer = $identity
     }
     $ref = Send-GitHubRequest "$fork/git/refs" @{ ref = "refs/heads/$branch"; sha = $commit.sha }
 }
