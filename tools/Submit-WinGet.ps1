@@ -16,6 +16,7 @@ $branch = "texhop-$version"
 $run = "https://github.com/Leafuke/TeXHop/actions/runs/$RunId"
 
 function Send-GitHubRequest([string]$Endpoint, [hashtable]$Data) {
+    Write-Host "POST $Endpoint"
     $Data | ConvertTo-Json -Depth 6 -Compress | gh api $Endpoint --method POST --input - | ConvertFrom-Json
 }
 
@@ -80,6 +81,12 @@ The Windows x64 ZIP keeps the portable command alias **texhop**.
 "@
 if (!$PSCmdlet.ShouldProcess("microsoft/winget-pkgs via Leafuke:$branch", $title)) { return }
 if ((gh api user --jq '.login') -cne 'Leafuke') { throw 'Expected the owner of the TeXHop fork' }
+# GitHub can return 404 on a write to a public repository when a token is read-only.
+$scopes = gh api user --include --silent | Where-Object { $_ -match '^X-OAuth-Scopes:' }
+if ($scopes -and $scopes -notmatch '\b(public_repo|repo)\b') {
+    throw 'WINGET_TOKEN lacks public_repo. Check the scope on the classic token saved in Actions.'
+}
+if ((gh api $fork --jq '.permissions.push') -ne 'true') { throw 'No push access to the WinGet fork' }
 
 # A retry may reuse a branch only when its entire diff matches the tested files.
 $ref = gh api "$fork/git/matching-refs/heads/$branch" | ConvertFrom-Json |
