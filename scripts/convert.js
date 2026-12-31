@@ -40,7 +40,7 @@
             (n.name === "msub" || n.name === "msubsup" || n.name === "munder" || n.name === "munderover"));
           for (const c of text) {
             const count = labels.get(c);
-            if (!count || (!lower && !circled.test(c))) continue;
+            if (!count || (han.test(c) && !lower)) continue;
             if (count === 1) labels.delete(c);
             else labels.set(c, count - 1);
           }
@@ -86,6 +86,9 @@
 
   const han = /^[\u4e00-\u9fff]$/;
   const circled = /^[①-⑳]$/;
+  // These literal marks survive as mtext. Fullwidth operators and fences
+  // would need mathematical structure and cannot use this exception.
+  const punctuation = /^[、，。；：！？]$/;
 
   // Only inspect the original input when KaTeX actually reports a candidate.
   // Track the argument of _, ^ and \text through groups. An escaped marker
@@ -105,7 +108,8 @@
       else if (word === "^") next = false;
       else if (word === "\\text") next = circled;
       else if (word === "$") return new Set(); // Nested math changes the text context.
-      else if (context && context.test(word)) offsets.add(match.index);
+      else if (word === "℃" || punctuation.test(word) || (context && context.test(word)))
+        offsets.add(match.index);
     }
     return offsets;
   }
@@ -167,8 +171,8 @@
         strict(code, _message, symbol) {
           if (code === "htmlExtension") blocked = true;
           const c = symbol?.text;
-          if (((code === "unicodeTextInMathMode" && han.test(c)) ||
-               (code === "unknownSymbol" && circled.test(c))) &&
+          if (((code === "unicodeTextInMathMode" && (han.test(c) || punctuation.test(c))) ||
+               (code === "unknownSymbol" && (circled.test(c) || c === "℃"))) &&
               symbol.loc?.lexer?.input === tex && tex[symbol.loc.start] === c &&
               (offsets ??= labelOffsets(tex)).has(symbol.loc.start)) {
             labels ??= new Map();

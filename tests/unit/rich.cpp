@@ -111,6 +111,50 @@ TEST(T242) {
         CHECK(!r && r.error().code==ConvertCode::SourceMismatch);
     }
 }
+TEST(T244) {
+    constexpr auto md="| 项目 | 甲 | 乙 |\r\n|---|:---:|---:|\r\n| 值 | \\(v\\) | \\(v_k\\) |"sv;
+    constexpr auto tsv="项目\t甲\t乙\r\n值\t\\(v\\)\t\\(v_k\\)"sv;
+    constexpr auto table="<table><thead><tr><th>项目</th>\t<th>甲</th>\t<th>乙</th></tr></thead>\n"
+        "<tbody><tr><td><b>值</b></td>\t<td><span data-math-source='v'>\\(v\\)</span></td>"
+        "\t<td><span data-math-source='v_k'>\\(v_k\\)</span></td></tr></tbody></table>"sv;
+    const auto page="<div>🧲 $u$"s+std::string(table)+"尾 $w$</div>";
+    const auto r=rich(md,page,table,{.wps=true,.wpp=true});
+    CHECK(r && r->inline_count()==2 && !r->report().literal && r->report().path==InputPath::Rich);
+    CHECK(r->html()==converted(tsv,table) && r->html().contains("<td><strong>值</strong></td>"));
+    CHECK(occurrences(r->html(),"<tr>")==2 && r->html().contains("<msub><mi>v</mi><mi>k</mi>"));
+    CHECK(occurrences(r->wps(),"<w:tc>")==6 && r->report().wps_count==2 && !r->report().wps_literal);
+    CHECK(occurrences(r->wpp(),"<m:oMath>")==2);
+    const auto limited=rich(md,table,{},{.max_formulas=1});
+    CHECK(!limited && limited.error().code==ConvertCode::LimitExceeded);
+    CHECK(!rich(md,page,table.substr(7)) && !rich(md,page,table.substr(0,table.size()-8)));
+}
+TEST(T245) {
+    constexpr auto md="A | B\n---|---\n甲 | $x$"sv;
+    const auto start="<table><tr><th>A</th><th>B</th></tr>"s;
+    for (const auto row:{"<tr><td>甲$x$</td><td></td></tr>", "<tr><td></td><td>甲$x$</td></tr>",
+                         "<tr><td>甲</td></tr><tr><td>$x$</td></tr>", "<tr><td colspan='2'>甲$x$</td></tr>",
+                         "<tr><td>甲</td><td>$y$</td></tr>", "<tr><td>甲</td><td>$$x$$</td></tr>"}) {
+        const auto r=rich(md,start+row+"</table>");
+        CHECK(!r && r.error().code==ConvertCode::SourceMismatch);
+    }
+    const auto bad=rich("A | B\n---|---\n甲 | $P(A|B)$",start+"<tr><td>甲</td><td>$P(A|B)$</td></tr></table>");
+    CHECK(!bad && bad.error().code==ConvertCode::AmbiguousTable);
+}
+TEST(T246) {
+    constexpr auto text=R"(\(0℃\) 与 \(100℃\)，\(A、B\))";
+    constexpr auto html=R"(<p><span data-math-source="0℃">\(0℃\)</span> 与 <span data-math-source="100℃">\(100℃\)</span>，<span data-math-source="A、B">\(A、B\)</span></p>)";
+    const auto r=rich(text,html,{},{.wps=true,.wpp=true});
+    const auto plain=Converter{}.convert(text);
+    CHECK(r && plain && r->html()==plain->html() && r->converted()==3 && !r->report().first_issue);
+    CHECK(occurrences(r->html(),"<mtext>℃</mtext>")==2 && r->html().contains("<mi>A</mi><mtext>、</mtext><mi>B</mi>"));
+    CHECK(r->report().wps_count==3 && !r->report().wps_literal);
+    for (const auto xml:{r->wps(),r->wpp()})
+        CHECK(occurrences(xml,">℃</m:t>")==2 && xml.contains(">、</m:t>"));
+    CHECK(math("$a，b。c；d：e！f？$")==math(R"($a\text{，}b\text{。}c\text{；}d\text{：}e\text{！}f\text{？}$)"));
+    const auto partial=Converter{}.convert("$1℃$ $x＋y$ $A、B$");
+    CHECK(partial && partial->converted()==2 && partial->report().literal==1);
+    CHECK(partial->report().first_issue && partial->report().first_issue->formula_number==2);
+}
 TEST(T45) {
     const auto raw = resource(IDR_LECTURE_TEXT);
     auto result = rich(raw,resource(IDR_LECTURE_HTML));

@@ -401,6 +401,109 @@ test("T234. Rechecking Markdown never skips a boundary, budget or occurrence", (
   assert.equal(selected(source,hidden+html,html).code,"LimitExceeded");
 });
 
+test("T244. Markdown and HTML tables agree cell by cell, retaining the selected rich content", () => {
+  const md = "| 项目 | 甲 | 乙 |\r\n|:---|:---:|---:|\r\n| 值 | \\(v\\) | \\(v_k\\) |";
+  const tsv = "项目\t甲\t乙\r\n值\t\\(v\\)\t\\(v_k\\)";
+  const table = '<table><thead><tr><th>项目</th>\t<th>甲</th>\t<th>乙</th></tr></thead>\n' +
+    '<tbody><tr><td><b>值</b></td>\t<td><span data-math-source="v">\\(v\\)</span></td>' +
+    '\t<td><span data-math-source="v_k" data-math-display="false">\\(v_k\\)</span></td></tr></tbody></table>';
+  const page = "<html><body>外 $u$" + table + "尾 $w$</body></html>";
+  const direct = selected(tsv,page,table);
+  const parser = ctx.TeXHopHTML;
+  let parses = 0;
+  ctx.TeXHopHTML = {...parser, parse(...args) { ++parses; return parser.parse(...args); }};
+  try {
+    const r = selected(md,page,table);
+    assert.equal(parses,1);
+    assert.equal(r.route,1);
+    assert.equal(r.inlineCount,2);
+    assert.equal(r.literal,0);
+    assert.equal(r.html,direct.html);
+    assert.match(r.html,/<td><strong>值<\/strong><\/td><td><math .*<\/math><\/td><td><math .*<msub>/);
+    assert.doesNotMatch(r.html,/外|尾/);
+  } finally {
+    ctx.TeXHopHTML = parser;
+  }
+  const second = "列名 | **符号**\n---|---\na\\|b | $z$\n空 | |";
+  const other = "<table><tr><th>列名</th><th><b>符号</b></th></tr>" +
+    "<tr><td>a|b</td><td>$z$</td></tr><tr><td>空</td><td></td></tr></table>";
+  const mixed = selected("# 🧲 $u$\n\n"+md+"\n\n"+second+"\n\n尾 $w$",
+    "<h1>🧲 $u$</h1>"+table+other+"<p>尾 $w$</p>");
+  assert.equal(mixed.inlineCount,5);
+  assert.equal(mixed.html.match(/<table>/g).length,2);
+  assert.match(mixed.html,/<td>a\|b<\/td><td><math .*<td>空<\/td><td><\/td>/);
+  assert.equal(convert(md,{html:table,begin:0,end:table.length,maxFormulas:1}).code,"LimitExceeded");
+});
+
+test("T245. Markdown retries reject shifted or ambiguous cells even with identical flattened text", () => {
+  const md = "| A | B |\n|---|---|\n| 甲 | \\(x\\) |\n| 乙 | \\(x\\) |";
+  const header = "<tr><th>A</th><th>B</th></tr>";
+  const row = "<tr><td>甲</td><td>\\(x\\)</td></tr>";
+  const table = "<table>"+header+row+row.replace("甲","乙")+"</table>";
+  assert.equal(selected(md,table).inlineCount,2);
+  for (const bad of [
+    table.replace("甲</td><td>","甲"),
+    table.replace("甲</td><td>\\(x\\)","甲\\(x\\)</td><td>"),
+    table.replace("甲</td><td>","</td><td>甲"),
+    table.replace("</tr><tr><td>乙","<td>乙"),
+    table.replace("</table>","<tr><td></td><td></td></tr></table>"),
+    table.replace("A</th><th>B","AB</th><th>"),
+    table.replace("<td>甲","<td rowspan='2'>甲"),
+    table.replace("<th>A","<th colspan='2'>A"),
+    table.replace("乙","丙"), table.replace("\\(x\\)","\\(y\\)"),
+    "<p>AB甲\\(x\\)乙\\(x\\)</p>",
+  ]) assert.equal(selected(md,bad).code,"SourceMismatch");
+  assert.equal(selected(md,table,table.slice(7)).html,undefined);
+  assert.equal(selected(md,table,table.slice(0,-8)).html,undefined);
+  assert.equal(selected(md.replace("甲 | \\(x\\)","甲 | $P(A|B)$"),table).code,"AmbiguousTable");
+  assert.equal(selected(md.replace("甲 | \\(x\\)","甲 | \\(x\\) | extra"),table).code,"AmbiguousTable");
+  assert.equal(selected(md.replace("甲 | \\(x\\)","甲"),table.replace("\\(x\\)","")).html,undefined);
+  assert.equal(selected(md.replace("\\(x\\)","`\\(x\\)`"),table).html,undefined);
+  // An HTML code span and Markdown character references both spell a literal $x$.
+  const literals = "| A | B |\n|---|---|\n| $x$ | &#36;x&#36; |";
+  const swapped = "<table>"+header+"<tr><td><code>$x$</code></td><td>$x$</td></tr></table>";
+  assert.equal(selected(literals,swapped).code,"SourceMismatch");
+  const sameCell = "| A | B |\n|---|---|\n| $x$ &#36;x&#36; | |";
+  const moved = "<table>"+header+"<tr><td><code>$x$</code> $x$</td><td></td></tr></table>";
+  assert.equal(selected(sameCell,moved).code,"SourceMismatch");
+  assert.equal(selected(sameCell,moved.replace("<code>$x$</code> $x$","$x$ <code>$x$</code>")).inlineCount,1);
+});
+
+test("T246. Celsius and Chinese punctuation survive as text with all other strict checks intact", () => {
+  const plain = "\\(0℃\\) 与 \\(100℃\\)，\\(A、B、C\\)";
+  const html = success(plain,3,0);
+  assert.match(html,/<mn>0<\/mn><mtext>℃<\/mtext>/);
+  assert.match(html,/<mn>100<\/mn><mtext>℃<\/mtext>/);
+  assert.equal(html.match(/<mtext>、<\/mtext>/g).length,2);
+  assert.equal(html,success(plain.replaceAll("、","\\text{、}"),3,0));
+  assert.match(success("$1℃，2℃。$",1,0),/<mtext>℃，<\/mtext><mn>2<\/mn><mtext>℃。<\/mtext>/);
+  assert.match(success("\\[-3.5\\,℃\\quad T=10\\text{℃}\\]",0,1),/<mn>3\.5<\/mn>.*℃.*℃/);
+  for (const mark of "、，。；：！？") {
+    const expr = "x_甲"+mark+"y";
+    const rich = selected("$"+expr+"$","<span data-math-source='"+expr+"'>$"+expr+"$</span>");
+    assert.equal(rich.html,success("$x_甲\\text{"+mark+"}y$",1,0));
+    assert.ok(rich.html.includes("<mtext>"+mark+"</mtext>"));
+  }
+  for (const expr of ["甲、乙","x^甲、y","25℉","A＋B","x（y）","A“B”","1℃☃","A、B%+x","1℃+\\unknown"])
+    failure("$"+expr+"$","ParseFailed");
+  failure("$y$ $A、B\\htmlClass{bad}{x}$","ForbiddenCommand");
+  const partial = convert("$1℃$ $☃$ $A、B$ $1℃$");
+  assert.deepEqual([partial.inlineCount,partial.literal,partial.firstIssue.formulaNumber],[3,1,2]);
+  assert.equal(selected("$1℃$","<span data-math-source='2℃'>$1℃$</span>").code,"SourceMismatch");
+  const render = ctx.katex.renderToString;
+  try {
+    for (const change of [
+      raw => raw.replace("<mtext>℃</mtext>","<mi>℃</mi>"),
+      raw => raw.replace("<mtext>、</mtext>","<mtext>，</mtext>")
+    ]) {
+      ctx.katex.renderToString = (tex, opts) => change(render(tex,opts));
+      failure("$1℃+A、B、C$","InvalidStructure");
+    }
+  } finally {
+    ctx.katex.renderToString = render;
+  }
+});
+
 test("T45–T48. Only the selected UTF-16 range is used, with its ancestor style", () => {
   const r=selected(read("tests/fixtures/lecture.txt"),read("tests/fixtures/lecture.html"));
   assert.equal(r.total,3);

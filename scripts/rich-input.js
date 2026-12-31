@@ -466,9 +466,11 @@
   // Cross-check the selection in document order. Do not search for a
   // convenient match elsewhere or merge the two clipboard representations.
   class Correspondence {
-    constructor(text) {
+    constructor(text, grid) {
       this.original = text;
       this.input = folded(text);
+      this.grid = grid;
+      this.edge = 0;
       this.pos = 0;
       this.raw = 0;
       this.mapped = 0;
@@ -486,6 +488,14 @@
       if (!this.input.startsWith(key, this.pos)) mismatch();
       this.pos += key.length;
     }
+    boundary(mark) {
+      if (!this.grid || !mark) return;
+      const expected = this.grid[this.edge++];
+      if (expected?.mark !== mark || expected.pos !== this.pos) mismatch();
+    }
+    finish() {
+      if (this.pos !== this.input.length || (this.grid && this.edge !== this.grid.length)) mismatch();
+    }
     bullet() {
       const next = this.input.slice(this.pos, this.pos+12);
       return /^(?:[•◦▪*-]|\d{1,9}[.)])/.exec(next)?.[0];
@@ -493,6 +503,7 @@
     formula(t, breaks, joined = false) {
       // Include the exact source delimiter when it is available. Do not add
       // one to an HTML-only source which had none.
+      this.boundary("math");
       const start = this.pos;
       const variants = [];
       if (t.display === undefined) {
@@ -557,6 +568,7 @@
           if (!t.native) t.literal = match;
         } else this.canReflow = false;
         this.pos += key.length;
+        this.boundary("/math");
         return;
       }
       mismatch();
@@ -586,6 +598,7 @@
       if (loc && loc.startOffset < end && loc.endOffset > begin) {
         const partial = loc.startOffset < begin || loc.endOffset > end;
         if (n.tagName?.includes(":") && n.tagName !== "o:p") fail();
+        if (n.tagName === "table") doc.hasTable = true;
         // Report images even when hidden or represented by their alt text.
         if (n.tagName === "img" || n.tagName === "object" || n.tagName === "embed" ||
             /url\s*\(/i.test(attr(n,"style") || "")) doc.hasObjects = true;
@@ -606,10 +619,20 @@
       location.display === actual[i].location.display);
   }
 
-  function matchSelection(root, md, doc, text, options) {
+  // HTML can use header cells in the first column or omit thead entirely.
+  // Preserve its markup, but compare every row and cell in document order.
+  function tableMark(tag) {
+    switch (tag) {
+      case "table": case "/table": case "tr": case "/tr": return tag;
+      case "th": case "td": return "cell";
+      case "/th": case "/td": return "/cell";
+    }
+  }
+
+  function matchSelection(root, md, doc, text, options, grid) {
     if (!noControl(text)) fail();
     const { html, begin, end } = options;
-    const seen = new Correspondence(text);
+    const seen = new Correspondence(text,grid);
     const events = [];
     let debt = 0, last = -1, fallback = false, code = false;
     const weights = {fg:new Map(), bg:new Map(), size:new Map()};
@@ -719,7 +742,11 @@
       });
       if (cursor !== string.length) fail();
     }
-    const boundary = (tag = "", attrs = "") => { flush(); events.push({tag,attrs}); };
+    function boundary(tag = "", attrs = "") {
+      flush();
+      if (grid) seen.boundary(tableMark(tag));
+      events.push({tag,attrs});
+    }
     const optionalEnd = set("html head body p li tr td th thead tbody tfoot colgroup");
     function listNumber(value) {
       if (!/^\d{1,9}$/.test(value)) fail();
@@ -931,11 +958,15 @@
           if (value !== undefined) {
             if (!/^[1-9]\d{0,2}$/.test(value) ||
                 (loc && (loc.startOffset < begin || loc.endOffset > end))) fail();
+            if (grid && value !== "1") mismatch();
             attrs += " " + field + '="' + value + '"';
           }
         }
       }
-      if (group === "table") seen.canReflow = false;
+      if (group === "table") {
+        if (grid && (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end)) mismatch();
+        seen.canReflow = false;
+      }
       if (structural.has(group)) boundary(group,attrs);
       else if (containers.has(group)) boundary("",group==="p" ? spacing(css) : "");
       else if (!transparent.has(group)) {
@@ -951,7 +982,7 @@
     }
     walkChildren(root,{});
     flush();
-    if (seen.pos !== seen.input.length) mismatch();
+    seen.finish();
     if (fallback) {
       if (!seen.canReflow || code) fail();
       const expected = doc.formulas;
@@ -1024,6 +1055,44 @@
     return output;
   }
 
+  // A text-only comparison lets cells trade content, or a literal and an
+  // identical equation trade places. Index the same folded positions that
+  // Correspondence consumes, including both edges of empty cells.
+  function projectMarkdown(tokens, grid, error) {
+    let projected = "", pos = 0, inTable = false;
+    function append(value, math = false) {
+      if (grid) {
+        if (math) grid.push({mark:"math",pos});
+        pos += folded(value).length;
+        if (math) grid.push({mark:"/math",pos});
+      }
+      projected += value;
+    }
+    for (const tok of tokens) {
+      if (tok.type === "math_block") append(tok.literal + "\n",true);
+      else if (tok.type === "inline") {
+        // Reject padding invented by GFM for a short row. An explicitly
+        // empty cell has source metadata like every other real cell.
+        if (inTable && !tok.meta?.cell) throw error;
+        for (const t of tok.children) {
+          if (t.type === "text") append(t.content);
+          else if (t.literal) append(t.literal,true);
+          else if (t.type === "hardbreak" || t.type === "softbreak") projected += "\n";
+          else if (!["strong","em","s"].includes(t.tag)) throw error;
+        }
+        projected += "\n";
+      } else {
+        const mark = tableMark(tok.nesting < 0 ? "/" + tok.tag : tok.tag);
+        if (mark) {
+          if (tok.tag === "table") inTable = tok.nesting > 0;
+          grid.push({mark,pos});
+        } else if (!["p","h1","h2","h3","h4","h5","h6","ol","ul","li","blockquote",
+                     "thead","tbody"].includes(tok.tag)) throw error;
+      }
+    }
+    return projected;
+  }
+
   // "Copy answer" can supply Markdown markers only in Unicode. Permit a
   // second comparison against the visible text of a restricted Markdown
   // document, never an unconstrained search or removal of literal '*'.
@@ -1032,27 +1101,17 @@
     try {
       return matchSelection(root,md,doc,text,options);
     } catch (error) {
-      if (!(error instanceof Rejection) || error.reason.code !== "SourceMismatch" ||
-          !/(?:\*\*|__|^#{1,6} )/m.test(text)) throw error;
+      if (!(error instanceof Rejection) || error.reason.code !== "SourceMismatch") throw error;
+      const marked = /(?:\*\*|__|^#{1,6} )/m.test(text);
+      if (!marked && !(doc.hasTable && text.includes("|"))) throw error;
       const reference = new globalThis.texHopRules.Document(text,options);
       const tokens = md.parse(text,reference);
-      let projected = "";
-      for (const tok of tokens) {
-        if (tok.type === "math_block") projected += tok.literal + "\n";
-        else if (tok.type === "inline") {
-          for (const t of tok.children) {
-            if (t.type === "text") projected += t.content;
-            else if (t.literal) projected += t.literal;
-            else if (t.type === "hardbreak" || t.type === "softbreak") projected += "\n";
-            else if (!["strong","em","s"].includes(t.tag)) throw error;
-          }
-          projected += "\n";
-        } else if (!["p","h1","h2","h3","h4","h5","h6","ol","ul","li","blockquote"].includes(tok.tag))
-          throw error;
-      }
-      if (!reference.formulas.length || folded(projected) === folded(text)) throw error;
+      const grid = tokens.some(tok => tok.type === "table_open") ? [] : undefined;
+      if (!reference.formulas.length || (grid ? !doc.hasTable : !marked)) throw error;
+      const projected = projectMarkdown(tokens,grid,error);
+      if (folded(projected) === folded(text)) throw error;
       doc.formulas = []; doc.dual = false;
-      const result = matchSelection(root,md,doc,projected,options);
+      const result = matchSelection(root,md,doc,projected,options,grid);
       if (doc.route !== 1 || !sameFormulas(reference.formulas,doc.formulas)) throw error;
       return result;
     }

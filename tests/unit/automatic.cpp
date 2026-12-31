@@ -776,6 +776,35 @@ TEST(T243) {
     }
 }
 
+TEST(T247) {
+    constexpr auto source=L"| 温度 | 标记 |\r\n|---|---|\r\n| \\(5℃\\) | \\(A、B\\) |";
+    const auto page=[](View body) {
+        return encode_cf_html("<table><tr><th>温度</th><th>标记</th></tr><tr>"+
+            std::string(body)+"</tr></table>").value();
+    };
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        Pipeline p;
+        p.port.replace(source);
+        p.port.at(F::Html)=page(R"(<td>\(5℃\)</td><td>\(A、B\)</td>)");
+        const auto original=p.port.contents;
+        const auto converted=p.run(mode);
+        CHECK(converted.commit.state==State::Published && converted.formulas==2);
+        CHECK(converted.conversion.path==InputPath::Rich && !converted.plain_fallback && !converted.conversion.literal);
+        const auto html=decode_cf_html(p.port.at(F::Html)).value().fragment;
+        CHECK(html.contains("<mtext>℃</mtext>") && html.contains("<mtext>、</mtext>"));
+        CHECK(p.port.at(F::Text)==unicode(source));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==original);
+        const auto clears=p.port.empties;
+        p.port.replace(source);
+        p.port.at(F::Html)=page(R"(<td>\(5℃\)\(A、B\)</td><td></td>)");
+        const auto before=p.port.contents;
+        const auto bad=p.run(mode);
+        CHECK(bad.commit.state==State::Unchanged && bad.conversion_error &&
+              bad.conversion_error->code==ConvertCode::SourceMismatch);
+        CHECK(p.port.empties==clears && p.port.contents==before);
+    }
+}
+
 TEST(T109_Word) {
     Pipeline p;
     p.port.source=L"WINWORD.EXE";
