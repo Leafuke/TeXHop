@@ -1,0 +1,121 @@
+name: Publish to WinGet
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published tag (vX.Y.Z)
+        required: true
+        type: string
+      submit:
+        description: Open the upstream PR after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'Leafuke/TeXHop' &&
+      ((github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      previous: ${{ steps.release.outputs.previous }}
+    steps:
+      - name: Select a published version newer than the community package
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:TAG -cnotmatch '^v(\d+\.\d+\.\d+)$') { throw 'Unexpected tag' }
+          $version = [version]$Matches[1]
+          $release = gh api "repos/Leafuke/TeXHop/releases/tags/$env:TAG" | ConvertFrom-Json
+          if ($release.draft -or $release.prerelease -or $release.tag_name -cne $env:TAG) { throw 'Expected a stable release' }
+          $versions = gh api repos/microsoft/winget-pkgs/contents/manifests/l/Leafuke/TeXHop --jq '.[].name'
+          $previous = $versions | ForEach-Object { [version]$_ } | Sort-Object -Descending | Select-Object -First 1
+          if (!$previous) { throw 'Missing upgrade baseline' }
+          if ($version -le $previous) {
+            "Community version $previous already covers $version." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          "previous=$previous" >> $env:GITHUB_OUTPUT
+          $folder = New-Item -ItemType Directory -Path out/download-check
+          foreach ($file in 'TeXHop.exe', "TeXHop-$env:TAG-windows-x64.zip", 'SHA256SUMS.txt') {
+            $url = "https://github.com/Leafuke/TeXHop/releases/download/$env:TAG/$file"
+            $asset = $release.assets | Where-Object browser_download_url -CEQ $url
+            Invoke-WebRequest $url -OutFile "$folder/$file"
+            if ("sha256:$((Get-FileHash "$folder/$file").Hash)" -ne $asset.digest) { throw "Unexpected release asset $file" }
+          }
+      - uses: actions/checkout@v7
+        if: steps.release.outputs.previous
+        with:
+          path: automation
+          ref: ${{ github.event_name == 'release' && 'main' || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        if: steps.release.outputs.previous
+        with:
+          path: source
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Validate, install, launch, upgrade and uninstall
+        if: steps.release.outputs.previous
+        env:
+          PREVIOUS: ${{ steps.release.outputs.previous }}
+        run: ./automation/tools/Test-WinGet.ps1 -Version $env:TAG.Substring(1) -Previous $env:PREVIOUS -Source ./source
+      - uses: actions/upload-artifact@v7
+        if: steps.release.outputs.previous
+        with:
+          name: WinGet-${{ env.TAG }}
+          path: out/winget/manifests/l/Leafuke/TeXHop/*/*.yaml
+          if-no-files-found: error
+          retention-days: 14
+
+  submit:
+    needs: verify
+    if: needs.verify.outputs.previous
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Keep cross-repository credentials off the VM that runs the installer.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'release' && 'main' || github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: WinGet-${{ env.TAG }}
+          path: out/verified
+      - name: Check for duplicates and submit only verified manifests
+        shell: pwsh
+        env:
+          PREVIOUS: ${{ needs.verify.outputs.previous }}
+          SUBMIT: ${{ github.event_name == 'release' || inputs.submit }}
+          GH_TOKEN: ${{ (github.event_name == 'release' || inputs.submit) && secrets.WINGET_TOKEN || '' }}
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          $preview = !$env:GH_TOKEN
+          if ($preview) {
+            $env:GH_TOKEN = $env:READ_TOKEN
+            "Verification only. Download WinGet-$env:TAG for manual submission." >> $env:GITHUB_STEP_SUMMARY
+            if ($env:SUBMIT -eq 'true') { Write-Warning 'WINGET_TOKEN is not configured. No PR will be created.' }
+          }
+          ./tools/Submit-WinGet.ps1 -Tag $env:TAG -Previous $env:PREVIOUS -RunId $env:GITHUB_RUN_ID -Manifest out/verified -WhatIf:$preview

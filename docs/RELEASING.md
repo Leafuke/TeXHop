@@ -1,6 +1,6 @@
 # Windows x64 发行指南
 
-项目地址为 [Leafuke/TeXHop](https://github.com/Leafuke/TeXHop)。本指南区分离线审阅、GitHub 发布和 WinGet 提交。后两个阶段涉及对外公开，由维护者在批准后执行。
+项目地址为 [Leafuke/TeXHop](https://github.com/Leafuke/TeXHop)。维护者发布正式版后会触发 WinGet 验收。配置提交令牌后，验收通过会自动向社区仓库发起公开 PR。
 
 ## A · 准备并审阅本地版本
 
@@ -34,7 +34,33 @@ pwsh -NoProfile -File tools/New-WinGetManifest.ps1
 
 ## C · WinGet 社区源
 
-1. 在当前版本标签对应的源码中，将公开发行的三份下载件放入 out/download-check。运行 `./tools/New-WinGetManifest.ps1 -Assets out/download-check`。输出在 `out/winget/manifests/l/Leafuke/TeXHop/0.12.1/`。源模板保存在 [packaging/winget](../packaging/winget/)。使用版本固定的 ZIP 下载地址及其哈希，不能使用 latest。核对[社区提交规范](https://github.com/microsoft/winget-pkgs/blob/master/doc/Policies.md)及包名占用情况。
-2. 在允许安装本地清单的临时 Windows 用户或虚拟机验证 `winget install --manifest <清单目录>`、texhop 命令、首次运行、退出与再次启动。测试标准用户，记录系统及 WinGet 版本。首次上架若无可升级版本，先用隔离的本地旧版或留待下一版复验。
-3. 开启登录启动后验证路径移动与修复，观察常驻旧版时的升级结果，再退出后升级，检查设置继承。卸载前先取消登录启动并退出，运行 `winget uninstall --id Leafuke.TeXHop --exact`。检查命令别名、安装文件及当前用户 Run 项，另验忘记关闭登录启动的残留情况。应用偏好与手动保存的报告由用户决定是否删除。
-4. 只向 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) 提交该版本四份 YAML。通过社区审核后在干净环境用 `winget install --id Leafuke.TeXHop --exact --source winget` 验证，再把命令加入双语首页。跟踪下载、扫描、安装及审核反馈。
+### 首次配置
+
+保留 [Leafuke/winget-pkgs](https://github.com/Leafuke/winget-pkgs) Fork。由已签署社区 CLA 的 Leafuke 在 [Actions secrets](https://github.com/Leafuke/TeXHop/settings/secrets/actions) 保存专用的 `WINGET_TOKEN`。使用有期限、仅勾选 `public_repo` 的 classic PAT，按期轮换。该权限可写账号有权访问的公开仓库，请勿复用日常登录令牌。默认的 `GITHUB_TOKEN` 无法跨仓库写入。没有专用令牌时仍执行验收并保留清单，跳过提交。
+
+### 发布、重试与检查
+
+[Publish to WinGet](../.github/workflows/winget.yml) 只自动处理正式版的 `release.published`，不处理草稿和预发布。手动补跑时在 main 选择 `vX.Y.Z`，默认只验证，勾选 `submit` 才提交。
+
+```powershell
+gh workflow run winget.yml --ref main -f tag=v0.12.1
+gh workflow run winget.yml --ref main -f tag=v0.12.1 -f submit=true
+```
+
+1. 下载公开发行的三个附件，核对 GitHub 摘要、SHA256SUMS、EXE 版本和 ZIP 内容。使用该标签的[模板](../packaging/winget/)生成四份 YAML，固定 ZIP 地址及其哈希。若社区仓库已有相同或更高版本则跳过。
+2. [Windows 验收](../tools/Test-WinGet.ps1)在一次性托管机器上验证清单、全新安装、命令别名、启动、退出、重启及卸载。另从社区源安装旧版，记录 EXE 哈希后卸载。WinGet 按来源区分便携包，因此原位升级测试使用同一来源的两套本地清单。先用微软仓库中的旧版清单安装，核对与社区源的 EXE 哈希相同，再执行 `winget upgrade --manifest`，复核路径、版本、文件哈希、语言偏好及卸载。若旧版尚未同步到源，待同步后重跑。通过后上传 `WinGet-vX.Y.Z`，保留 14 天。
+3. [提交脚本](../tools/Submit-WinGet.ps1)在另一台机器上复查发行附件和上游状态，从微软最新 master 新建 Fork 分支 `texhop-X.Y.Z`，核对差异仅为四份验收过的 YAML 后发起 PR。已有 PR 时不重复提交。发现其他待审版本或分支内容不同会停止，请先核查，勿强制推送。
+4. 查看[社区提交规范](https://github.com/microsoft/winget-pkgs/blob/master/doc/Policies.md)及审核反馈。合并后用 `winget show --id Leafuke.TeXHop --exact --source winget --versions` 检查同步。在干净环境用 `winget install --id Leafuke.TeXHop --exact --source winget` 验证全新安装，再用社区源旧版验证 `winget upgrade --id Leafuke.TeXHop --exact --source winget`。
+
+### 本地复核与补充测试
+
+在版本标签对应的源码中，将公开发行的三份下载件放入 out/download-check，执行 `./tools/New-WinGetManifest.ps1 -Assets out/download-check`。输出在 `out/winget/manifests/l/Leafuke/TeXHop/0.12.1/`。若使用已通过验收的 Actions 产物，下载到空目录后可用本机已登录的 GitHub CLI 预览，核对无误后去掉 `-WhatIf` 提交。旧版本号取自该次验收日志。
+
+```powershell
+$run = Read-Host '通过验收的 Actions run ID'
+$dir = "out/verify/winget-$run"
+gh run download $run --name WinGet-v0.12.1 --dir $dir
+./tools/Submit-WinGet.ps1 -Tag v0.12.1 -Previous 0.11.0 -RunId $run -Manifest $dir -WhatIf
+```
+
+另用隔离的 Windows 标准用户验证登录启动、路径移动与修复、常驻旧版升级及退出后重试。卸载前取消登录启动并退出，检查命令别名、安装文件及当前用户 Run 项，另验忘记关闭登录启动的残留情况。应用偏好与手动保存的报告由用户决定是否删除。
