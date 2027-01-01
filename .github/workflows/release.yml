@@ -42,4 +42,8 @@ jobs:
           if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Unexpected tag' }
           $notes = "docs/releases/$tag.md"
           if (!(Test-Path -LiteralPath $notes)) { throw 'Missing bilingual release notes' }
+          $remote = gh api "repos/$env:GITHUB_REPOSITORY/commits/$tag" --jq .sha
+          if ($LASTEXITCODE -or $remote -cne (git rev-parse HEAD) -or $remote -cne $env:GITHUB_SHA) {
+              throw 'The release tag no longer points at the verified commit.'
+          }
           gh release create $tag --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title "TeXHop $tag · 随式贴" --notes-file $notes out/release/TeXHop.exe "out/release/TeXHop-$tag-windows-x64.zip" out/release/SHA256SUMS.txt

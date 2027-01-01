@@ -25,6 +25,10 @@ jobs:
       (github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    outputs:
+      example_engine: ${{ steps.examples.outputs.engine }}
+      release_commit: ${{ steps.examples.outputs.commit }}
+      release_tag: ${{ steps.examples.outputs.tag }}
     defaults:
       run:
         working-directory: site
@@ -48,16 +52,69 @@ jobs:
       - run: npm run sync
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: npm run generate
+      - id: examples
+        run: npm run generate
       - run: npm run check
+      - uses: actions/upload-artifact@v7
+        if: steps.examples.outputs.engine == 'native'
+        with:
+          name: example-inputs
+          path: site/.release/examples-v1.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
           path: site/dist
 
-  deploy:
-    if: github.event_name != 'pull_request'
+  native-examples:
     needs: build
+    if: needs.build.outputs.example_engine == 'native'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.release_commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: example-inputs
+          path: out/site-inputs
+      - name: Verify the selected release and use the pinned CMake
+        env:
+          RELEASE_COMMIT: ${{ needs.build.outputs.release_commit }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          if ($env:RELEASE_COMMIT -cnotmatch '^[a-f0-9]{40}$' -or $env:RELEASE_TAG -cnotmatch '^v\d+\.\d+\.\d+$') {
+              throw 'Invalid release identity.'
+          }
+          if ((git rev-parse HEAD) -cne $env:RELEASE_COMMIT -or
+              (git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}") -cne $env:RELEASE_COMMIT) {
+              throw 'Release commit mismatch.'
+          }
+          $tools = Join-Path $env:RUNNER_TEMP 'texhop-cmake'
+          python -m pip install --target $tools --only-binary=:all: --no-deps cmake==4.5.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path $tools 'cmake/data/bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: cmake --preset windows -DBUILD_TESTING=OFF -DTEXHOP_BUILD_EXAMPLE_CHECK=ON
+      - run: cmake --build --preset release --target texhop_examples --parallel
+      - name: Convert both languages with this release, offline
+        env:
+          RELEASE_COMMIT: ${{ needs.build.outputs.release_commit }}
+        run: ./out/build/Release/texhop_examples.exe out/site-inputs/examples-v1.txt $env:RELEASE_COMMIT
+
+  deploy:
+    needs: [build, native-examples]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' &&
+      ((needs.build.outputs.example_engine == 'legacy' && needs.native-examples.result == 'skipped') ||
+       (needs.build.outputs.example_engine == 'native' && needs.native-examples.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

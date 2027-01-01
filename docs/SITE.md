@@ -33,7 +33,17 @@ npm run preview -- --host 127.0.0.1 --port 4321
 `npm test` 检查发行附件、草稿和预发布版筛选、章节映射和遗漏章节。测试使用 `v0.11.0` 作为固定的双语回归样例。`npm run build` 生成站点并执行以下检查。
 
 1. 核对站内资源、文档链接和锚点，确认语言对应、规范网址、站点地图和双语索引覆盖率。下载链接必须属于同一正式版。
-2. 使用正式标签中的转换脚本在内存中逐一转换中英文示例，比较生成的数学结构数量与网页预览。该测试不启动 Windows 客户端。
+2. 从构建后的中英文示例页提取每个复制按钮的 `data-source`。检查原文、锚点、顺序和预览中的行内、独立公式数量。v0.13.0 之前的标签继续在 Node 中执行对应提交的原脚本。新版本由标签中 `TEXHOP_EXAMPLE_SCHEMA` 声明能力，缺失或不支持时中止。Linux 生成 `.release/examples-v1.txt`，随后在 Windows 检出相同的正式提交，核对 HEAD、标签和文件头，再用 [原生示例检查器](../tests/integration/examples.cpp) 逐条转换。此工具只链接核心库，不启动托盘或读取剪贴板。新版本仅完成站点构建时，日志会明确提示尚待原生检查。
+
+在含有新标签的独立源码副本中逐一复核。将生成的示例清单放入该副本的 `out/site-inputs/`，以下命令中的 HEAD 须为该正式标签对应的提交。
+
+```powershell
+cmake --preset windows -DBUILD_TESTING=OFF -DTEXHOP_BUILD_EXAMPLE_CHECK=ON
+cmake --build --preset release --target texhop_examples --parallel
+./out/build/Release/texhop_examples.exe out/site-inputs/examples-v1.txt (git rev-parse HEAD)
+```
+
+[候选文档检查](../.github/workflows/candidate-docs.yml)独立读取当前工作树的双语 README、隐私说明、更新日志和截图，用完整历史复核 v0.11.0 的旧版映射。只修改这些资料不会扩大 Pages 的部署触发范围。
 
 手动检查生产预览中的手机菜单、桌面导航、主题记忆和搜索。建议搜索“WPS 演示”和“WPS Presentation”，并确认从示例跳到另一种语言仍能定位相同公式。
 
@@ -44,5 +54,5 @@ npm run preview -- --host 127.0.0.1 --port 4321
 首次本地验收通过并获准上线后，在仓库 Settings → Pages 中选 GitHub Actions 作为发布源。将网站相关改动合入 `main`，必要时从 Actions 手动运行 [TeXHop website](../.github/workflows/pages.yml)。确认 `github-pages` 环境允许预定的分支和正式发行标签部署。预期网址为 [TeXHop 项目站](https://leafuke.github.io/TeXHop/)。
 
 - 网站相关的 PR 只执行检查。网站源码或网站工作流进入 `main` 后重建。正式版公开后重新查询 Latest，使用 `main` 的网站模板和正式标签的内容构建。桌面端的草稿工作流保持独立。
-- 网络异常、必要附件缺失、双语章节不能映射或校验失败时，部署任务不会执行。检查日志后修正问题，再从 `main` 手动运行。更改 Latest 指向后也可手动运行，重建页面与搜索索引。回退到缺少必要章节的旧版时，先使网站适配对应版本。
+- 网络异常、必要附件缺失、双语章节不能映射、版本不一致或任一必要检查失败时，部署任务不会执行。检查日志后修正问题，再从 `main` 手动运行。更改 Latest 指向后也可手动运行，重建页面与搜索索引。回退到缺少必要章节的旧版时，先使网站适配对应版本。
 - 发布后检查首页、英文深层链接、404 页、主题、搜索及三个下载入口。实际下载与校验按[发行指南](RELEASING.md)执行。

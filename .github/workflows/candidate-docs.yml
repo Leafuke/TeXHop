@@ -1,0 +1,32 @@
+name: Candidate user guides
+on:
+  push:
+    paths: &inputs
+      - 'README*.md'
+      - 'PRIVACY*.md'
+      - 'CMakeLists.txt'
+      - 'docs/user/**'
+      - 'docs/images/**'
+      - 'site/scripts/**'
+      - '.github/workflows/candidate-docs.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guides:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node --test scripts/content.test.mjs
+        working-directory: site

@@ -52,6 +52,19 @@ node --test tests/js/convert.test.cjs
 - QuickJS-NG 保留 C11，静态链接 `qjs`。Release 使用 `/MT`。执行脚本的每个 EXE 都要预留 8 MiB 原生栈，脚本栈另有独立上限。
 - 默认构建不启动托盘或访问真实剪贴板。定向测试、性能测量和桌面工具见[测试指南](TESTING.md)。
 
+## 告警与静态分析
+
+自有目标保留 `/W4 /WX`。[分析脚本](../tools/Test-CodeAnalysis.ps1)使用当前构建的 Visual Studio 实例，按普通版或 Store 宏分析 `src` 下的 C++ 单元。首次从干净目录构建时保留编译日志，以便单独检查 QuickJS。已有增量构建可能没有重编第三方文件，不能据空日志认定告警已清零。
+
+```powershell
+cmake --preset windows
+cmake --build --preset release --parallel 2>&1 | Tee-Object -FilePath out/build/compile.log
+pwsh -NoProfile -File tools/Test-CodeAnalysis.ps1 -BuildLog out/build/compile.log
+node tests/integration/test-examples.cjs out/build/Release/texhop_examples.exe
+```
+
+[告警基线](../tools/analysis-baseline.json)按依赖版本、相对文件、行号和编号去重，原生分析与第三方编译分列。新增位置会令作业失败。升级依赖或编译器时，先核对 `out/verify/analysis/analyze.log`、`warnings.json` 和编译原始日志，再逐项决定是否修复或更新基线。脚本不改源码和编译器告警级别。
+
 ## 界面语言
 
 [双语文案表](../resources/messages.inc)中的每个 ID 对应一组中英文完整文案，动态值使用编号占位符。通过 [language.hpp](../src/app/language.hpp) 读取界面线程当前语言，转换器不依赖界面语言。错误和计数留到显示时再翻译。控件使用[资源模板](../resources/app.rc.in)，加入新设置项时检查[页面分组](../src/app/settings.cpp)、助记键和两种语言的文字宽度。

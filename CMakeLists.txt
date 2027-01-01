@@ -3,6 +3,9 @@ project(TeXHop VERSION 0.13.0 LANGUAGES C CXX RC)
 include(CTest)
 option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
 option(TEXHOP_STORE "Build for Microsoft Store MSIX deployment" OFF)
+option(TEXHOP_BUILD_EXAMPLE_CHECK "Check examples extracted from the generated website" OFF)
+# The site reads this capability from the exact published commit.
+set(TEXHOP_EXAMPLE_SCHEMA 1)
 
 if(NOT WIN32 OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR
    CMAKE_CXX_COMPILER_VERSION VERSION_LESS "19.52.37029" OR
@@ -62,6 +65,13 @@ add_library(texhop_core STATIC
     src/core/cf_html.cpp src/core/format_policy.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
 texhop_target(texhop_core)
 target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
+
+if(BUILD_TESTING OR TEXHOP_BUILD_EXAMPLE_CHECK)
+    add_executable(texhop_examples tests/integration/examples.cpp)
+    texhop_target(texhop_examples)
+    target_link_libraries(texhop_examples PRIVATE texhop_core)
+    target_compile_definitions(texhop_examples PRIVATE TEXHOP_VERSION="${PROJECT_VERSION}")
+endif()
 
 add_library(texhop_windows STATIC src/win32/clipboard.cpp src/win32/reader_process.cpp src/app/reader_client.cpp
     src/app/worker.cpp src/app/preferences.cpp src/app/result.cpp
