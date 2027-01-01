@@ -137,6 +137,9 @@ int original(const fs::path& dir,Json& json) {
     const bool other=manifest.at("texhop")!=std::string("\"")+TEXHOP_VERSION+"\"";
     if (other) std::puts("Version differs. Byte differences alone do not establish a regression.");
     const auto options=json.parse(load(dir/"options.json"));
+    const bool current=options.contains("plain_eligible");
+    if (current!=options.contains("unicode_only") || current!=options.contains("manual_confirmed"))
+        throw std::invalid_argument("Incomplete candidate fields");
     const auto wanted=json.parse(load(dir/"expected.json"));
     std::array<File,part_count> files{};
     for (std::size_t i=0;i<files.size();++i) {
@@ -159,6 +162,7 @@ int original(const fs::path& dir,Json& json) {
     Limits limits;
     limits.wps=flag(options,"wps");
     limits.wpp=flag(options,"wpp");
+    limits.compare_sources=flag(options,"plain_fallback");
     const auto skip=flag(options,"dedicated_math") ? ClipboardError::AlreadyStructured :
                     input_status(sample,limits.native_math());
     std::printf("Input decision: %s\n",reason(skip));
@@ -178,17 +182,29 @@ int original(const fs::path& dir,Json& json) {
     }
     const auto input=prepare_selection(sample);
     if (!input) return 8;
+    const auto until=Clock::now()+limits.conversion_timeout;
     auto result=input->convert(limits);
-    bool reflow=false;
-    if (flag(options,"plain_fallback") && result) {
-        auto plain=Converter{}.convert(input->text,limits);
-        if (plain && plain->converted()==result->converted() && plain->report().literal==result->report().literal) {
-            result=std::move(plain);
-            reflow=true;
+    const bool unicode=result && result->report().proof==SourceProof::UnicodeOnly;
+    bool eligible=false;
+    if (limits.compare_sources && result) {
+        limits.conversion_timeout=std::chrono::duration_cast<std::chrono::milliseconds>(until-Clock::now());
+        if (limits.conversion_timeout.count()<=0) return 8;
+        result=input->plain_candidate(*result,limits);
+        eligible=result.has_value();
+    }
+    if (current) {
+        const bool confirmed=flag(options,"manual_confirmed");
+        if (flag(options,"plain_eligible")!=eligible || flag(options,"unicode_only")!=unicode ||
+            (confirmed && (options.at("mode")!=R"("manual")" || (input->rich && !eligible)))) {
+            std::puts("DIFFERENT candidate decision.");
+            return 8;
         }
+        std::printf("Plain candidate: %s. Source: %s. User action: NOT VERIFIED.\n",
+                    eligible ? "eligible" : "none",unicode ? "Unicode only" : "no Unicode override");
+    } else {
+        std::puts("Legacy report: candidate eligibility and user confirmation NOT VERIFIED.");
     }
     auto profile=inspection::profile(*input,result,limits);
-    if (reflow) profile.route=InputPath::Reflow;
     bool same=compare(json.parse(inspection::expectation(profile)),wanted);
     std::printf("Conversion fields: %s\n",same?"MATCH":"DIFFERENT");
     std::printf("WPS editable=%zu additional_literal=%zu first=%zu\n",profile.native_count,

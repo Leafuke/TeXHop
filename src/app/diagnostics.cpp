@@ -23,6 +23,9 @@ Event summarize(const Report& report) noexcept {
     e.failure=report.failure;
     e.decision_attempted=report.decision_attempted || report.decision_time!=Clock::duration{};
     e.plain_fallback=report.plain_fallback;
+    e.unicode_only=report.conversion.proof==SourceProof::UnicodeOnly;
+    e.plain_eligible=report.plain_eligible;
+    e.manual_confirmed=report.manual_confirmed;
     e.new_html=report.commit.has_new_html;
     e.text_written=report.commit.has_text;
     const auto us=[](Clock::duration t) {return std::chrono::round<std::chrono::microseconds>(t).count();};
@@ -142,6 +145,8 @@ std::string details(const Event& e) {
                            e.wpp_published,e.wps_count,e.wps_literal);
     constexpr const char* risks[]{"none","formatting","chat","additional","object"};
     value+=std::format(R"("format_risk":"{}",)",risks[std::size_t(e.risk)]);
+    value+=std::format(R"("unicode_only":{},"plain_eligible":{},"manual_confirmed":{},)",
+                       e.unicode_only,e.plain_eligible,e.manual_confirmed);
     if (e.startup)
         value+=std::format(R"("startup":{{"config_ms":{},"shell_ms":{},"ready_ms":{}}},)",
                            e.startup->config_ms,e.startup->shell_ms,e.startup->ready_ms);

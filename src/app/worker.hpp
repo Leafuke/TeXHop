@@ -51,6 +51,7 @@ struct Report {
     FailureStage failure{};
     ReadDetail read_detail{};
     bool selection_attempted{}, decision_attempted{}, plain_fallback{};
+    bool plain_eligible{}, manual_confirmed{};
     Clock::duration fallback_time{};
 };
 

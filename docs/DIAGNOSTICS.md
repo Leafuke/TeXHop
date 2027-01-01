@@ -43,7 +43,7 @@ cmake --build --preset interactive --target texhop_selection_test --parallel
 
 ### 原始报告
 
-每包只有 `cases/case-001`。读取原件时使用 `manifest.json` 的固定清单。每个文件为 `absent`（原任务没有）、`omitted`（未选）或 `included`（必须存在）。`options.json` 记录模式、两项 WPS 开关、纯文字复核、专用数学格式和转换前跳过原因。`expected.json` 是转换预期字段，未进入转换时可为 null。摘要、清单、选项和预期不携带原文。
+每包只有 `cases/case-001`。读取原件时使用 `manifest.json` 的固定清单。每个文件为 `absent`（原任务没有）、`omitted`（未选）或 `included`（必须存在）。`options.json` 记录模式、两项 WPS 开关、纯文字复核、专用数学格式和转换前跳过原因。`expected.json` 是转换预期字段，未进入转换时可为 null。其中 `plain_fallback` 表示尝试过纯文本复核，`plain_eligible` 表示逐式核对通过，`unicode_only` 表示表格位置未完全核实，`manual_confirmed` 仅记录用户的确认动作。确认后仍可能因复核失败而未写回。旧包没有这些新增字段时，不能由尝试或生成结果推断授权。重放可核对候选资格，不能验证历史用户动作。摘要、清单、选项和预期不携带原文。
 
 | 可选文件 | 语义 |
 |---|---|

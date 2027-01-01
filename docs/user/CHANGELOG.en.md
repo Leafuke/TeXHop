@@ -6,6 +6,10 @@
 
 - `New` The Microsoft Store edition of TexHop opens Quick start on first launch. Use the Start menu to reopen the app after exiting.
 - `Settings` The Store edition uses a Windows startup task and respects system restrictions. Each edition keeps separate preferences. Exit from the tray before switching editions.
+- `Fixed` If publishing fails, TeXHop can use a second copy of the original text during the same clipboard operation. Persistent failures still require copying again.
+- `Fixed` Empty cells, list numbers, visible math and source positions are checked. An unverified hidden attribute cannot replace selected text. Manual conversion can use the Unicode text for ambiguous table boundaries without conflicting values.
+- `Privacy` Single capture always respects app filters. No original is retained for unknown sources.
+- `Settings` Retry startup separately after a failed change. Review filters after a settings read failure. Toggling automatic mode preserves the Skip shortcut.
 
 ## 0.12.1 · 2026-12-29
 

@@ -62,6 +62,7 @@ std::wstring explanation(const Event& e) {
     if (const auto& p=e.profile) {
         view.formulas=p->inlines+p->displays-p->preserved;
         view.conversion={p->preserved,p->literal,p->route,{}};
+        if (e.unicode_only) view.conversion.proof=SourceProof::UnicodeOnly;
         view.conversion.wps_count=e.wps_count;
         view.conversion.wps_literal=e.wps_literal;
         if (p->issue) {
@@ -77,7 +78,8 @@ std::wstring explanation(const Event& e) {
 }
 
 std::wstring advice(const Event& e) {
-    if (e.clipboard==ClipboardError::NeedsConfirmation) return tr(Msg::ManualHint);
+    if (e.clipboard==ClipboardError::NeedsConfirmation)
+        return tr(e.unicode_only ? Msg::UnicodeHint : Msg::ManualHint);
     if (e.limited_restore) return tr(Msg::BackupLimits);
     if (e.clipboard==ClipboardError::TooLarge) return tr(Msg::AdviseLimit);
     if (e.clipboard==ClipboardError::SourceDenied) return tr(Msg::AdviseScope);
@@ -121,7 +123,7 @@ std::wstring technical(const Event& e) {
                                       us(e.validation_us),us(e.prepare_us));
     if (const auto& p=e.profile) {
         constexpr const wchar_t* structures[]{L"TeX",L"HTML + TeX",L"MathML",L"KaTeX",L"MathML + TeX"};
-        const auto route=p->route==InputPath::Rich ? tr(Msg::Rich) :
+        const auto route=e.unicode_only ? tr(Msg::UnicodePath) : p->route==InputPath::Rich ? tr(Msg::Rich) :
             p->route==InputPath::Reflow ? tr(Msg::SimplePath) : L"Markdown";
         line+=L"\r\n"+message_text(Msg::TechRoute,p->html?L"Unicode + HTML":L"Unicode",
             structures[std::size_t(p->structure)],route);

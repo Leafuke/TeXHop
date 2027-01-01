@@ -58,18 +58,59 @@
 
       // The block parser strips e.g. "## ", "> " and list indentation.
       const content = owner.content;
-      const prefix = content.slice(0, pos);
-      const row = line + (prefix.match(/\n/g)?.length || 0);
+      // Formulas arrive in order. Map a source line just once even when
+      // hundreds of expressions share its prefix.
+      let cursor=this.cursor;
+      if (!cursor || cursor.owner!==owner || pos<cursor.left)
+        this.cursor=cursor={owner,row:line,left:0,right:content.indexOf("\n")};
+      while (cursor.right>=0 && pos>cursor.right) {
+        ++cursor.row;
+        cursor.left=cursor.right+1;
+        cursor.right=content.indexOf("\n",cursor.left);
+        cursor.offset=undefined;
+      }
+      const {row,left,right}=cursor;
       const start = this.start(row);
-      const original = this.source.slice(start, this.start(row + 1));
-      const left = prefix.lastIndexOf("\n") + 1;
-      const right = content.indexOf("\n", pos);
-      const text = content.slice(left, right < 0 ? content.length : right);
-      const offset = original.indexOf(text);
-      if (offset >= 0) return start + offset + pos - left;
+      if (cursor.offset===undefined)
+        cursor.offset=this.source.slice(start,this.start(row+1)).indexOf(content.slice(left,right<0?undefined:right));
+      if (cursor.offset>=0) return start+cursor.offset+pos-left;
       // A tab straddling the container indent can become spaces.
+      const original = this.source.slice(start, this.start(row + 1));
+      const text = content.slice(left, right < 0 ? content.length : right);
       const suffix = original.indexOf(text.slice(pos - left));
       return start + Math.max(suffix, 0);
+    }
+
+    range({location,token}) {
+      if (location.owner.rich) return token.sourceRange;
+      const begin=this.position(location);
+      const literal=token.literal;
+      if (!literal || begin<0) return;
+      const match=indent=>{
+        let end=begin;
+        for (let i=0;i<literal.length;++i) {
+          const c=this.source[end++];
+          if (literal[i]==="\n" && c==="\r") {
+            if (this.source[end]==="\n") ++end;
+          } else if (c!==literal[i]) return;
+          if (literal[i]==="\n" && indent) {
+            if (!this.source.startsWith(indent,end)) return;
+            end+=indent.length;
+          }
+        }
+        return {begin,end};
+      };
+      const exact=match("");
+      if (exact || !location.display || !literal.includes("\n") || literal.includes("%")) return exact;
+      // Markdown strips the list's content column. Account for it exactly,
+      // including the closing delimiter, using the original marker.
+      const line=Math.max(this.source.lastIndexOf("\n",begin-1),this.source.lastIndexOf("\r",begin-1))+1;
+      const marker=/^ {0,3}(?:\d{1,9}[.)]|[-*+]) {1,4}(?=\S)/.exec(this.source.slice(line,begin+1));
+      if (marker) {
+        const range=match(" ".repeat(marker[0].length));
+        if (range && bytes(this.source.slice(begin,range.end))>this.options.maxFormulaBytes+4) return;
+        return range;
+      }
     }
 
     fail(code, location) {

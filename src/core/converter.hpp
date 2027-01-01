@@ -8,6 +8,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace texhop {
 struct Limits {
@@ -20,6 +21,7 @@ struct Limits {
     std::size_t max_js_stack_bytes = 1u << 20;
     std::chrono::milliseconds conversion_timeout{2000};
     bool wps{}, wpp{};
+    bool compare_sources{}; // Only retain anchors while evaluating a plain candidate.
     bool native_math() const noexcept {return wps || wpp;}
 };
 enum class ConvertCode {
@@ -36,21 +38,34 @@ struct ConvertReason {
 };
 
 enum class InputPath { Markdown, Rich, Reflow };
+// A contradiction is a conversion error. UnicodeOnly is reserved for a
+// complete, conflict-free comparison with unresolved layout boundaries.
+enum class SourceProof { Verified, UnicodeOnly };
 struct ConversionReport {
     std::size_t preserved{}, literal{}; // Existing MathML and unrenderable source, respectively.
     InputPath path{InputPath::Markdown};
     std::optional<ConvertReason> first_issue{};
     bool has_objects{}; // The HTML selection contains non-text content.
     std::size_t wps_count{}, wps_literal{}, first_wps_issue{}; // WPS-only fallback excludes common literals.
+    SourceProof proof{};
+};
+struct FormulaOccurrence {
+    std::size_t begin{},end{}; // Half-open UTF-16 span in the original Unicode input.
+    bool display{},literal{};
+    std::string tex;
+    bool operator==(const FormulaOccurrence&) const = default;
 };
 class RenderedFragment {
     friend class Converter;
+    friend struct SelectionInput;
     std::string html_;
     std::string wps_, wpp_;
     std::size_t inline_count_;
     std::size_t display_count_;
     ConversionReport report_;
-    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport,std::string,std::string);
+    std::vector<FormulaOccurrence> occurrences_; // Task-local only, never part of a UI report.
+    RenderedFragment(std::string, std::size_t, std::size_t, ConversionReport,std::string,std::string,
+                     std::vector<FormulaOccurrence>);
 public:
     std::string_view html() const noexcept;
     std::string_view wps() const noexcept {return wps_;}

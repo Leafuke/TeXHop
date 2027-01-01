@@ -1085,6 +1085,87 @@ TEST(T126) {
         else CHECK(report.commit.error==Error::Stale);
     }
 }
+TEST(T253) {
+    for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
+        for (auto same:{false,true}) {
+            Pipeline p;
+            p.port.replace(same ? L"$x$ and x" : L"$x$ and y");
+            p.port.at(F::Html)=encode_cf_html(same ?
+                "<p><code>$x$</code> and <span data-math-source='x'>x</span><img></p>" :
+                "<p><code>$x$</code> and <span data-math-source='y'>y</span><img></p>").value();
+            const auto old=p.port.contents;
+            const auto r=p.run(mode);
+            CHECK(!r.awaiting_confirmation && !r.publish_attempted && !r.plain_eligible);
+            CHECK(r.conversion_error && r.conversion_error->code==ConvertCode::SourceMismatch);
+            CHECK(p.port.contents==old && !p.port.empties && !p.worker.recovery_sequence());
+        }
+    }
+}
+TEST(T254) {
+    constexpr auto text=L"A\tB\r\n$x$\t";
+    constexpr auto page="<table><tr><td>A</td><td>B</td></tr><tr><td colspan='2'>$x$</td></tr></table>";
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        Pipeline p;
+        p.port.replace(text);
+        p.port.at(F::Html)=encode_cf_html(page).value();
+        const auto old=p.port.contents;
+        const auto r=p.run_wpp(mode,true);
+        CHECK(r.commit.error==Error::NeedsConfirmation && r.risk==FormatRisk::None);
+        CHECK(r.conversion.proof==SourceProof::UnicodeOnly && r.plain_eligible && !r.manual_confirmed);
+        CHECK(!p.port.empties && p.port.contents==old && r.awaiting_confirmation==(mode==Mode::Manual));
+        if (mode!=Mode::Manual) continue;
+        CHECK(!p.worker.decide(r.commit.job_id+1,true));
+        CHECK(p.worker.decide(r.commit.job_id,true) && !p.worker.decide(r.commit.job_id,true));
+        const auto done=p.wait(r.commit.job_id);
+        CHECK(done.commit.state==State::Published && done.manual_confirmed && done.limited_restore);
+        CHECK(done.commit.has_wps && done.commit.has_wpp && done.conversion.proof==SourceProof::UnicodeOnly);
+        CHECK(p.port.empties==1 && p.port.at(F::Text)==unicode(text));
+        CHECK(!decode_cf_html(p.port.at(F::Html))->fragment.contains("<table"));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==old);
+    }
+}
+TEST(T254_Lists) {
+    for (bool split:{false,true}) {
+        Pipeline p;
+        const auto text=split ? L"1. 求\\[\n   x=\\alpha y\n   +2\n   \\]" : L"1. A\n3. B $x$";
+        p.port.replace(text);
+        p.port.at(F::Html)=encode_cf_html(split ? "<ol><li>求\\[\nx=\\alpha y\n+2\n\\]</li></ol><img>" :
+            "<ol><li>A</li><li value='3'>B $x$</li></ol><img>").value();
+        const auto r=p.run_wpp(Mode::Manual,true);
+        CHECK(r.awaiting_confirmation && r.plain_eligible && p.worker.decide(r.commit.job_id,true));
+        CHECK(p.wait(r.commit.job_id).commit.state==State::Published);
+        if (!split) {
+            CHECK(decode_cf_html(p.port.at(F::Html))->fragment.contains("<li value=\"3\">"));
+            CHECK(raw(p.port.at(F::Wpp)).contains(">3. "));
+        }
+    }
+}
+TEST(T255) {
+    constexpr auto text=L"A\tB\n甲\n乙\t$x$";
+    const auto table=std::string("<table><tr><td>A</td><td>B</td></tr><tr><td>甲<br>乙</td><td>$x$</td></tr>");
+    for (unsigned action=0;action<7;++action) {
+        Pipeline p;
+        p.port.replace(text);
+        p.port.at(F::Html)=encode_cf_html(table+"</table><img>").value();
+        auto r=p.run(Mode::Manual);
+        CHECK(r.awaiting_confirmation && r.risk==FormatRisk::Object && r.plain_eligible);
+        CHECK(r.conversion.proof==SourceProof::UnicodeOnly && !p.port.empties);
+        if (action==1) p.port.replace(text);
+        if (action==2) ++p.port.identity;
+        if (action==3) p.port.extra.excluded=true;
+        if (action==4) p.port.at(F::Text)=unicode(L"other $x$");
+        if (action==5) p.port.at(F::Html)=encode_cf_html(table+"</table><img hidden>").value();
+        if (action==6) p.worker.cancel();
+        else CHECK(p.worker.decide(r.commit.job_id,action!=0));
+        const auto done=p.wait(r.commit.job_id);
+        CHECK(done.commit.state==State::Unchanged && !p.port.empties && !done.publish_attempted);
+    }
+    Pipeline p;
+    p.port.replace(L"A\tB\n甲\n乙\t$x$\n12\t3");
+    p.port.at(F::Html)=encode_cf_html(table+"<tr><td>1</td><td>23</td></tr></table>").value();
+    const auto rejected=p.run(Mode::Manual);
+    CHECK(rejected.conversion_error && !rejected.awaiting_confirmation && !p.port.empties);
+}
 TEST(T127) {
     Pipeline p;
     p.port.extra.rtf=true;
@@ -1475,6 +1556,27 @@ TEST(T217) {
     s.discard();
     late->finish({});
     CHECK(!s.original(now) && !s.active());
+}
+TEST(T217_CancelDuringRender) {
+    for (bool during_render:{false,true}) {
+        CaptureSession session;
+        const auto now=Clock::now();
+        CHECK(session.arm(1,now));
+        session.observe(2,false,now);
+        auto ticket=session.bind(Mode::Manual,2,now).lock();
+        ticket->data[Part::Formats]="{}";
+        ticket->data[Part::Text]="sample";
+        Report report;
+        std::stop_source stop;
+        if (during_render) report.conversion_error=ConvertReason{ConvertCode::Cancelled,{},{}};
+        else {
+            report.commit.error=Error::NeedsConfirmation;
+            stop.request_stop();
+        }
+        ticket->finish(report,stop.get_token());
+        CHECK(!session.original(Clock::now()) && session.state()==CaptureSession::State::Rejected);
+        CHECK(!ticket->data[Part::Text] && !ticket->data[Part::Formats]);
+    }
 }
 TEST(T218) {
     for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {

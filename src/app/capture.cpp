@@ -48,12 +48,18 @@ void Original::output(const RenderedFragment& result) {
 }
 
 namespace texhop {
-void CaptureTicket::finish(const Report& report) noexcept {
+void CaptureTicket::finish(const Report& report,std::stop_token stop) noexcept {
     // A source refusal ends the capability even while a manual command
     // awaits a separate confirmation. Never mutate a delivered ticket.
     if (complete.load(std::memory_order_relaxed)) return;
     data.event=diagnostics::summarize(report);
     const auto code=report.commit.error;
+    if (report.commit.state==CommitState::Unchanged && (stop.stop_requested() ||
+        (report.conversion_error && report.conversion_error->code==ConvertCode::Cancelled))) {
+        failed=true;
+        if (code==ClipboardError::None || code==ClipboardError::NeedsConfirmation)
+            data.event.clipboard=ClipboardError::Cancelled;
+    }
     if (failed || report.failure==FailureStage::Recheck || !data[diagnostics::Part::Formats] ||
         code==ClipboardError::Cancelled ||
         code==ClipboardError::Superseded || code==ClipboardError::Stale ||

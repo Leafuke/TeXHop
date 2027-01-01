@@ -662,8 +662,8 @@ private:
         confirm_seq_=r.sequence;
         KillTimer(hwnd_,stage_timer);
         toast_.hide();
-        set_status(Msg::Confirming,false);
-        Confirmation prompt{r.commit.job_id,r.risk};
+        set_status(r.conversion.proof==SourceProof::UnicodeOnly ? Msg::UnicodePending : Msg::Confirming,false);
+        Confirmation prompt{r.commit.job_id,r.risk,r.conversion.proof};
         if (!windows_.open(hwnd_,IDD_CONFIRM_TEXT,Confirmation::dispatch,&prompt)) {
             worker_->decide(r.commit.job_id,false);
             confirm_seq_=0;

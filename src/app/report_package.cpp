@@ -165,8 +165,10 @@ RawPackage::RawPackage(std::shared_ptr<const Original> original,Choices chosen,T
     }
     manifest+="}}";
     const auto options=std::format(
-        R"({{"wps":{},"wpp":{},"plain_fallback":{},"dedicated_math":{},"input_skip":"{}","mode":"{}"}})",
-        e.wps_requested,e.wpp_requested,e.plain_fallback,original_->dedicated_math,
+        R"({{"wps":{},"wpp":{},"plain_fallback":{},"plain_eligible":{},"unicode_only":{},"manual_confirmed":{},)"
+        R"("dedicated_math":{},"input_skip":"{}","mode":"{}"}})",
+        e.wps_requested,e.wpp_requested,e.plain_fallback,e.plain_eligible,e.unicode_only,e.manual_confirmed,
+        original_->dedicated_math,
         reason(original_->input_skip),e.mode==Mode::Auto?"auto":e.mode==Mode::Once?"once":"manual");
     meta_={{"README.txt",raw_note},{"environment.json",environment()},
            {"summary.json",summary_json(target,symptom,1,false,0,{},true)},

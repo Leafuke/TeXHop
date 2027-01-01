@@ -276,12 +276,63 @@ TEST(T57) {
     CHECK(r && r->converted()==2 && r->report().literal==2);
     CHECK(r->html().contains(R"($\badx$ \(\badx\))"));
     auto h = rich("错 $x$", R"(<b><span data-math-source="\unavailable">错</span> $x$</b>)");
+    CHECK(!h && h.error().code==ConvertCode::SourceMismatch);
+    h=rich(R"($\unavailable$ $x$)", R"(<b><span data-math-source="\unavailable">$\unavailable$</span> $x$</b>)");
     CHECK(h && h->report().literal==1 && h->converted()==1);
-    CHECK(h->html().contains(R"(<strong>\unavailable <math)"));
+    CHECK(h->html().contains(R"(<strong>$\unavailable$ <math)"));
     std::string batch;
     for (int i = 0; i < 19; ++i) batch += "$a$ ";
     auto many = Converter{}.convert(batch + "$\\unavailable$");
     CHECK(many && many->converted()==19 && many->report().literal==1);
+}
+TEST(T250) {
+    CHECK(!rich("$x-1$ $y$","<span data-math-source='x-1'>$x<span hidden>-</span>1$</span> $y$"));
+    CHECK(!rich("$x-1$ $y$","<span data-math-source='x-1'>$x<span style='display:none'>-</span>1$</span> $y$"));
+    for (auto flag:{"","hidden","style='display:none'","style='visibility:hidden'"}) {
+        const auto fake="<span data-math-source='x+1'>x-1<span class='katex-html' aria-hidden='true' "s+
+            flag+">$x+1$</span></span> $y$";
+        CHECK(!rich("$x+1$ $y$",fake));
+    }
+    CHECK(!rich("\x60$x$\x60 $x$","<p>\x60<span data-math-source='x'>$x$</span>\x60 $<a>x</a>$</p><foo></foo>"));
+    CHECK(rich("首 $x$ 原文","<p>首 $x$ 原文</p><foo></foo>"));
+    constexpr auto attr=R"(<span data-math-source="x+1\oops">x-1</span> $y$)";
+    for (auto text:{"x-1 $y$",R"($x+1\oops$ $y$)"}) {
+        const auto r=rich(text,attr);
+        CHECK(!r && r.error().code==ConvertCode::SourceMismatch && r.error().formula_number==1);
+    }
+    auto invalid=rich(R"(**题** $x$ &#36;x&#36;)", "<b>题</b> <code>$x$</code> $x$");
+    CHECK(!invalid && invalid.error().code==ConvertCode::SourceMismatch);
+    auto checked=rich(R"(**题** $x$ &#36;x&#36;)", "<b>题</b> $x$ <code>$x$</code>");
+    CHECK(checked && checked->converted()==1);
+}
+TEST(T251) {
+    const auto table="<table><tr><th>A</th><th>B</th></tr><tr><td>$x$</td><td></td></tr></table>"s;
+    CHECK(rich("A\tB\r\n$x$\t\r\n",table));
+    CHECK(!rich("A\tB\n\t$x$",table));
+    CHECK(!rich("A\tB\n\t\n$x$\t",table));
+    CHECK(!rich("序 $a$\nA\tB\n\t$x$\n尾 $b$","<p>序 $a$</p>"+table+"<p>尾 $b$</p>"));
+    CHECK(!rich("A\t**B**\n\t$x$",table));
+    CHECK(rich("A\t**B**\n$x$\t",table));
+    CHECK(!rich("12\t3\t$x$","<table><tr><td>1</td><td>23</td><td>$x$</td></tr></table>"));
+    CHECK(!rich("12\t3\t$x$","<p>1</p><table><tr><td>2</td><td>3</td><td>$x$</td></tr></table>"));
+    CHECK(!rich("A\tB\nC\t$x$","<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td></td></tr></table><p>$x$</p>"));
+    CHECK(rich("A\tB\n$x$\t\n\tP",table+"<table><tr><td></td><td>P</td></tr></table>"));
+    CHECK(rich("序\t$x$\nA B\nC D","<p>序 $x$</p><table><tr><td>A</td><td>B</td></tr>"
+              "<tr><td>C</td><td>D</td></tr></table>"));
+}
+TEST(T252) {
+    CHECK(!rich("-5 $x$","<ul><li>5 $x$</li></ul>"));
+    CHECK(!rich("1.25 $x$","<ol><li>25 $x$</li></ol>"));
+    CHECK(rich("- -5 $x$","<ul><li>-5 $x$</li></ul>"));
+    CHECK(rich("1. 1.25 $x$","<ol><li>1.25 $x$</li></ol>"));
+    CHECK(!rich("9. **甲** $x$","<ol start='4'><li><b>甲</b> $x$</li></ol>"));
+    CHECK(!rich("- **甲** $x$","<ol><li><b>甲</b> $x$</li></ol>"));
+    constexpr auto list="<ol start='4'><li>甲 $x$</li><li value='7'>乙</li><li>丙</li></ol>";
+    CHECK(rich("4.甲 $x$ 7.乙 8.丙",list));
+    CHECK(!rich("4.甲 $x$ 7.乙 6.丙",list));
+    constexpr auto jump="<ol><li>A</li><li value='3'>B $x$</li></ol>";
+    CHECK(converted("1. A\n3. B $x$",jump)==converted("1. A\n3. B $x$",std::string(jump)+"<foo></foo>"));
+    CHECK(!rich("1.乙 2.丙 $x$","<ol><li>甲</li><li>乙</li><li>丙 $x$</li></ol>","乙</li><li>丙 $x$"));
 }
 TEST(T58) {
     for (auto s : {R"(\(\nonsense\))", R"($x$ \(\nonsense\) \[incomplete)",

@@ -23,6 +23,7 @@ struct Event {
     FailureStage failure{};
     ReadDetail read_detail{};
     bool decision_attempted{}, plain_fallback{}, new_html{}, text_written{};
+    bool unicode_only{},plain_eligible{},manual_confirmed{};
     std::optional<long long> selection_us,load_us,render_us,validation_us,prepare_us,fallback_us;
     std::optional<long long> relative_ms;
     std::uint64_t ordinal{};

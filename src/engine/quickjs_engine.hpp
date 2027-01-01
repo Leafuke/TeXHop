@@ -23,6 +23,7 @@ struct Output {
     ConversionReport report{};
     std::vector<FormulaSource> sources{};
     std::string wps_html{};
+    std::vector<FormulaOccurrence> occurrences{};
 };
 
 std::expected<Output, ConvertReason> render(std::string_view markdown, const Limits& limits,

@@ -1,10 +1,11 @@
 #Requires -Version 7.4
 # Only use the synthetic files created by texhop_settings_test --hidden.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Fixtures)
+param([Parameter(Mandatory)][string]$Fixtures,[string]$Build)
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$tool = Join-Path $root 'out/interactive/Release/texhop_selection_test.exe'
+if (-not $Build) { $Build = Join-Path $root 'out/interactive' }
+$tool = Join-Path $Build 'Release/texhop_selection_test.exe'
 $work = New-Item -ItemType Directory -Path (Join-Path $root ('out/verify/replay-' + [guid]::NewGuid()))
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -37,6 +38,20 @@ Assert-ReplayResult $raw 0 'WPS editable=1 additional_literal=1 first=2.*output.
 Assert-ReplayResult (Expand-LocalFixture 'input-only') 0 'NOT VERIFIED \(omitted\)'
 Assert-ReplayResult (Expand-LocalFixture 'partial') 9 'incomplete original input'
 Assert-ReplayResult (Expand-LocalFixture 'no-math') 0 'Input decision: no-math'
+$unicode = Expand-LocalFixture 'unicode'
+Assert-ReplayResult $unicode 0 'Plain candidate: eligible.*Unicode only.*User action: NOT VERIFIED.*output.html: MATCH'
+Assert-ReplayResult (Expand-LocalFixture 'rejected') 0 'Plain candidate: none.*output.html: NOT GENERATED'
+$options = Join-Path $unicode 'options.json'
+$flags = Get-Content -LiteralPath $options -Raw -Encoding utf8 | ConvertFrom-Json
+$flags.plain_eligible = $false
+$flags | ConvertTo-Json | Set-Content -LiteralPath $options -Encoding utf8
+Assert-ReplayResult $unicode 8 'DIFFERENT candidate decision'
+$flags | Select-Object -ExcludeProperty plain_eligible |
+    ConvertTo-Json | Set-Content -LiteralPath $options -Encoding utf8
+Assert-ReplayResult $unicode 1 'INCOMPLETE'
+$flags | Select-Object -ExcludeProperty plain_eligible,unicode_only,manual_confirmed |
+    ConvertTo-Json | Set-Content -LiteralPath $options -Encoding utf8
+Assert-ReplayResult $unicode 0 'Legacy report: candidate eligibility and user confirmation NOT VERIFIED'
 $summary = Expand-LocalFixture 'summary-only'
 if ((Get-ChildItem -LiteralPath $summary -File).Count -ne 3) {throw 'Unselected attachment in summary'}
 Assert-ReplayResult $summary 9 'incomplete original input'

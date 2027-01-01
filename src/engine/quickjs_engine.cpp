@@ -3,6 +3,7 @@
 #include "core/unicode.hpp"
 #include "ids.h"
 #include <quickjs.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
@@ -235,6 +236,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     options.set("maxFormulaBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_formula_bytes)));
     options.set("maxOutputBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_output_bytes)));
     if (limits.native_math()) options.set("wps", JS_TRUE);
+    if (limits.compare_sources) options.set("compareSources",JS_TRUE);
     JSValue args[]{input.get(), options.get()};
     const Value result(ctx, JS_Call(ctx, entry.get(), JS_UNDEFINED, 2, args));
     if (!JS_IsObject(result.get())) throw JsFailure{ConvertCode::EngineError};
@@ -263,6 +265,34 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     }
     Output output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
         {*preserved, *literal, static_cast<InputPath>(*route), issue, *objects!=0}};
+    const auto unverified=result.property("unverified").number();
+    if (!unverified || *unverified>1 || (*unverified && output.report.path!=InputPath::Rich))
+        throw JsFailure{ConvertCode::InvalidStructure};
+    if (*unverified) output.report.proof=SourceProof::UnicodeOnly;
+    const auto occurrences=result.property("occurrences");
+    if (!JS_IsUndefined(occurrences.get())) {
+        const auto count=occurrences.property("length").number();
+        const auto units=utf16_length(markdown);
+        if (!units || !count || *count!=*total || *count>limits.max_formulas)
+            throw JsFailure{ConvertCode::InvalidStructure};
+        output.occurrences.reserve(*count);
+        std::size_t previous{}, remaining=limits.max_input_bytes, failed{}, blocks{};
+        for (std::size_t i=0;i<*count;++i) {
+            const Value item(ctx,JS_GetPropertyUint32(ctx,occurrences.get(),static_cast<uint32_t>(i)));
+            const auto begin=item.property("begin").number(), end=item.property("end").number();
+            const auto display=item.property("display").number(), kept=item.property("literal").number();
+            if (!begin || !end || *begin<previous || *end<=*begin || *end>static_cast<std::size_t>(*units) ||
+                !display || *display>1 || !kept || *kept>1) throw JsFailure{ConvertCode::InvalidStructure};
+            auto tex=item.property("tex").string((std::min)(remaining,limits.max_formula_bytes));
+            if (tex.empty() || !valid_utf8(tex) || tex.contains('\0')) throw JsFailure{ConvertCode::InvalidStructure};
+            remaining-=tex.size();
+            previous=*end;
+            failed+=*kept;
+            if (!*kept) blocks+=*display;
+            output.occurrences.push_back({*begin,*end,*display!=0,*kept!=0,std::move(tex)});
+        }
+        if (failed!=*literal || blocks!=*displays) throw JsFailure{ConvertCode::InvalidStructure};
+    }
     if (limits.native_math()) {
         const auto html = result.property("wpsHtml");
         if (!JS_IsUndefined(html.get())) output.wps_html = html.string(limits.max_output_bytes);

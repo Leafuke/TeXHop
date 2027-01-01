@@ -37,7 +37,7 @@ struct CaptureTicket {
         data.files={};
         complete.store(true,std::memory_order_release);
     }
-    void finish(const Report& report) noexcept;
+    void finish(const Report& report,std::stop_token stop={}) noexcept;
 };
 }
 

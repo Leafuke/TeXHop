@@ -66,6 +66,8 @@
     }
     return result;
   }
+  const hidden=(n,css=declarations(n))=>has(n,"hidden") || css.display==="none" ||
+      css.visibility==="hidden" || attr(n,"aria-hidden")==="true";
 
   // Store the effective values. When normal interrupts an inherited bold
   // range the writer will close and reopen strong at the precise boundaries.
@@ -302,6 +304,7 @@
         drawings.push(geometry(n));
         return "";
       }
+      if (n!==root && hidden(n)) fail();
       if (n.tagName!=="span" || n.namespaceURI!==htmlNS ||
           n.attrs.some(a=>a.namespace || a.name.startsWith("on") ||
             a.name==="href" || a.name==="src" || (a.name==="style" && /url\s*\(/i.test(a.value)))) fail();
@@ -368,6 +371,11 @@
     let native, annotation, visual, drawings, frame, treeNode, visualNode;
     function inspect(n) {
       if (n !== el && (n.tagName === "pre" || n.tagName === "code" || structural.has(n.tagName))) fail();
+      const visualCopy=classes(n,"katex-html") && attr(n,"aria-hidden")==="true";
+      if (n!==el && hidden(n)) {
+        const css=declarations(n);
+        if (!visualCopy || has(n,"hidden") || css.display==="none" || css.visibility==="hidden") fail();
+      }
       if (markedSource(n)) for (const key of ["data-math-source","data-latex","data-tex"]) {
         const source=attr(n,key);
         if (source===undefined) continue;
@@ -384,7 +392,7 @@
         native = result.native;
         display = result.display;
         annotation = result.source;
-      } else if (classes(n,"katex-html") && attr(n,"aria-hidden") === "true") {
+      } else if (visualCopy) {
         if (visual !== undefined) mismatch();
         visualNode=n;
         ({text:visual,drawings,frame}=visualData(n));
@@ -406,7 +414,8 @@
         classes(treeNode.parentNode,"katex-mathml") && treeNode.parentNode.parentNode===pair &&
         siblings.length===2 && siblings[0]===treeNode.parentNode &&
         children(treeNode.parentNode).length===1);
-    if (drawings && (!paired || !annotation || !source)) fail();
+    if (visualNode && !paired) fail();
+    if (drawings && (!annotation || !source)) fail();
     if (paired) {
       for (let n=pair;n!==el;n=n.parentNode) {
         if (!n.parentNode || children(n.parentNode).length!==1) fail();
@@ -497,9 +506,19 @@
     finish() {
       if (this.pos !== this.input.length || (this.grid && this.edge !== this.grid.length)) mismatch();
     }
-    bullet() {
-      const next = this.input.slice(this.pos, this.pos+12);
-      return /^(?:[•◦▪*-]|\d{1,9}[.)])/.exec(next)?.[0];
+    bullet(kind, number, body) {
+      let from=this.offset(this.pos);
+      while (/[\s\u200b\ufeff]/.test(this.original[from] || "")) ++from;
+      const next=this.original.slice(from,from+12);
+      // Never infer a list token from folded whitespace, a sign or a decimal
+      // point. Compact CJK numbering (including nested copied lists) is common.
+      const marker=/^(?:[•◦▪]|[*+-](?=\s)|\d{1,9}[.)](?!\d))/.exec(next)?.[0];
+      if (!marker) return;
+      const content=folded(body());
+      if (content.startsWith(marker) && this.input.startsWith(content,this.pos)) return;
+      const ordered=/^\d/.test(marker);
+      if (ordered ? kind!=="ol" || Number(marker.slice(0,-1))!==number : kind!=="ul") mismatch();
+      return marker;
     }
     // Measure the content column in the original line only after consuming
     // a marker for this HTML item. A folded "1." alone is insufficient.
@@ -594,6 +613,7 @@
         }
         if (raw.wrapped) {
           t.confirmedLiteral=true;
+          t.sourceRange={begin:right-match.length,end:right};
           if (!t.native) t.literal = match;
         } else this.canReflow = false;
         this.pos += key.length;
@@ -658,10 +678,103 @@
     }
   }
 
+  // markdown-it trims trailing tabs from inline content. Reattach the real
+  // separators only when the token projection accounts for every other
+  // character aside from the permitted heading/emphasis markers.
+  function restoreTabs(source,projection) {
+    const wanted=folded(projection);
+    let index=0;
+    const result=source.replace(/[^\s\u200b\ufeff]/g,c=>{
+      if (wanted[index]===c) { ++index; return c; }
+      if (c==="*" || c==="_" || c==="#") return "";
+      mismatch();
+    });
+    if (index!==wanted.length) mismatch();
+    return result;
+  }
+
+  // Compare separators at the exact folded positions consumed by the HTML
+  // walk. Only a tab within this table's text makes it a TSV selection.
+  class TabularText {
+    constructor(seen) { this.seen=seen; this.depth=0; }
+    boundary(tag,attrs="",position=this.seen.pos) {
+      if (tag==="table") {
+        if (this.depth++) { this.complex=true; return; }
+        this.start=this.seen.offset(position);
+        this.pos=position;
+        this.row=this.cell=this.complex=this.uncertain=false;
+        this.edges=[];
+      } else if (tag==="/table") {
+        if (!--this.depth) this.check(this.seen.offset(position));
+      } else if (this.depth===1) {
+        if (tag==="tr") {
+          if (this.row) this.edges.push(["\n",position]);
+          this.row=true;
+          this.cell=false;
+        } else if (tag==="td" || tag==="th") {
+          if (this.cell) this.edges.push(["\t",position]);
+          this.cell=true;
+          if (/rowspan="(?!1")/.test(attrs)) this.complex=true;
+          this.columns=Number(/colspan="(\d+)"/.exec(attrs)?.[1] || 1);
+        } else if (tag==="/td" || tag==="/th") {
+          // Merged cells are only ambiguous when the text starts in the
+          // same column and all remaining columns are explicitly empty.
+          if (this.columns>1) {
+            if (this.edges.length+this.columns>50000) limit();
+            for (let i=1;i<this.columns;++i) this.edges.push(["\t",position]);
+            this.uncertain=true;
+          }
+        } else if (tag==="br") {
+          this.edges.push(["\n",position]);
+          this.uncertain=true;
+        }
+      }
+    }
+    check(end) {
+      const text=this.seen.original;
+      let start=this.start;
+      let left=start===0;
+      if (start && start<end) {
+        // Skip a newline separating a preceding paragraph from this table.
+        let p=start;
+        while (p<end && /[ \t]/.test(text[p])) ++p;
+        if (text[p]==="\r" || text[p]==="\n") {
+          start=p+(text.startsWith("\r\n",p)?2:1);
+          left=true;
+        }
+      }
+      let tail=end,lastBreak=-1;
+      while (tail<text.length && /[\s\u200b\ufeff]/.test(text[tail])) {
+        if (text[tail]==="\n" || text[tail]==="\r") lastBreak=tail;
+        ++tail;
+      }
+      const right=tail===text.length || lastBreak!==-1;
+      const value=text.slice(start,tail!==text.length && lastBreak!==-1 ? lastBreak : tail);
+      if (!value.includes("\t")) return;
+      if (!left || !right || this.complex) mismatch();
+      const body=value.replace(/\r\n?/g,"\n");
+      let lo=0,hi=body.length;
+      while (lo<hi && (body[lo]===" " || body[lo]==="\n")) ++lo;
+      while (lo<hi && (body[hi-1]===" " || body[hi-1]==="\n")) --hi;
+      let i=0, pos=this.pos;
+      for (let j=lo;j<hi;++j) {
+        const c=body[j];
+        if (c==="\t" || c==="\n") {
+          const edge=this.edges[i++];
+          if (!edge || edge[0]!==c || edge[1]!==pos) mismatch();
+        } else if (!/[\s\u200b\ufeff]/.test(c)) ++pos;
+      }
+      if (i!==this.edges.length) mismatch();
+      if (this.uncertain) this.seen.unverified=true;
+    }
+  }
+
   function matchSelection(root, md, doc, text, options, grid) {
     if (!noControl(text)) fail();
     const { html, begin, end } = options;
     const seen = new Correspondence(text,grid,options.maxFormulaBytes);
+    const checkTable=grid?.some(e=>e.mark==="table");
+    const tabs=!checkTable && doc.hasTable && text.includes("\t") ? new TabularText(seen) : null;
     const events = [];
     let debt = 0, last = -1, fallback = false, code = false;
     const weights = {fg:new Map(), bg:new Map(), size:new Map()};
@@ -731,10 +844,15 @@
         const initialScript = segments[index]?.s.script;
         let breaks;
         const start = cursor, until = start + length;
+        let position=seen.pos;
         while (cursor < until) {
           const segment = segments[index];
           if (!segment) fail();
           const size = Math.min(segment.str.length - offset, until - cursor);
+          if (tabs && segment.s.cell) {
+            if (segment.br) tabs.boundary("br","",position);
+            else position+=folded(segment.str.slice(offset,offset+size)).length;
+          }
           if (prose) {
             if (segment.br) events.push({br:true});
             else addText(segment.str.slice(offset,offset+size),segment.s);
@@ -753,7 +871,7 @@
         }
         return breaks;
       }
-      const match = (s) => { seen.match(s); take(s.length,true); };
+      const match = (s) => { take(s.length,true); seen.match(s); };
       if (segments[0].s.code || !/[$\\]/.test(string)) match(string);
       else scanText(md,string,match,t => {
         const token = { display:t.type === "math_display", content:t.content, literal:t.literal };
@@ -773,7 +891,8 @@
     }
     function boundary(tag = "", attrs = "") {
       flush();
-      if (grid) seen.boundary(tableMark(tag));
+      if (checkTable) seen.boundary(tableMark(tag));
+      if (tabs) tabs.boundary(tag,attrs);
       events.push({tag,attrs});
     }
     const optionalEnd = set("html head body p li tr td th thead tbody tfoot colgroup");
@@ -783,19 +902,26 @@
     }
     // Count only direct items. An intervening nested list has its own
     // counter; value resets, even before the selected range, affect start.
+    const ordinals=new Map();
     function listStart(list) {
       if (has(list,"reversed")) fail();
       const start=attr(list,"start");
       let number=start===undefined ? 1 : listNumber(start);
+      let first;
       for (const item of list.childNodes) {
         if (item.tagName!=="li") continue;
         const loc=item.sourceCodeLocation;
         if (!loc || loc.startOffset>=end) break;
-        if (has(item,"hidden") || declarations(item).display==="none") continue;
+        if (hidden(item)) continue;
         if (has(item,"value")) number=listNumber(attr(item,"value"));
-        if (loc.endOffset>begin) break;
-        if (++number>999999999) limit();
+        if (number>999999999) limit();
+        if (loc.endOffset>begin) {
+          first??=number;
+          ordinals.set(item,number);
+        }
+        ++number;
       }
+      number=first ?? number;
       return number===1 && start===undefined ? "" : ' start="'+number+'"';
     }
     // Emit a closed set of point sizes, never source CSS.
@@ -891,8 +1017,7 @@
         return;
       }
       const css = declarations(n);
-      if (has(n,"hidden") || css.display === "none" || css.visibility === "hidden" ||
-          attr(n,"aria-hidden") === "true") { flush(); return; }
+      if (hidden(n,css)) { flush(); return; }
       // Word appends an empty paragraph marker to ordinary selections.
       // Do not unwrap Office math, drawings or arbitrary XML.
       if (tag === "o:p" && loc?.endTag &&
@@ -965,9 +1090,9 @@
       }
       if (group === "li") {
         flush();
-        const marker = seen.bullet();
+        const marker = seen.bullet(n.parentNode.tagName,ordinals.get(n),()=>getText(n));
         next.listIndent = undefined;
-        if (marker && !folded(getText(n)).startsWith(marker)) {
+        if (marker) {
           seen.match(marker);
           if (text === doc.source && !s.cell) next.listIndent = seen.listIndent(marker,n.parentNode.tagName);
         }
@@ -981,7 +1106,10 @@
       if (next.heading && /^h[1-6]$/.test(group)) attrs=spacing(css);
       if (group==="p" && s.cell && n.parentNode===s.cell.node) {
         flush();
-        if (s.cell.hasParagraph) events.push({br:true});
+        if (s.cell.hasParagraph) {
+          if (tabs) tabs.boundary("br");
+          events.push({br:true});
+        }
         s.cell.hasParagraph=true;
       }
       if (group === "td" || group === "th") {
@@ -992,13 +1120,13 @@
           if (value !== undefined) {
             if (!/^[1-9]\d{0,2}$/.test(value) ||
                 (loc && (loc.startOffset < begin || loc.endOffset > end))) fail();
-            if (grid && value !== "1") mismatch();
+            if (checkTable && value !== "1") mismatch();
             attrs += " " + field + '="' + value + '"';
           }
         }
       }
       if (group === "table") {
-        if (grid && (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end)) mismatch();
+        if (checkTable && (!loc?.endTag || loc.startOffset < begin || loc.endOffset > end)) mismatch();
         seen.canReflow = false;
       }
       if (structural.has(group)) boundary(group,attrs);
@@ -1017,12 +1145,17 @@
     walkChildren(root,{});
     flush();
     seen.finish();
+    doc.unverified=!!seen.unverified;
     if (fallback) {
       if (!seen.canReflow || code) fail();
       const expected = doc.formulas;
       doc.formulas = [];
       const tokens = md.parse(text,doc);
       if (!sameFormulas(expected,doc.formulas)) mismatch();
+      for (let i=0;i<expected.length;++i) {
+        const original=expected[i].token.sourceRange, next=doc.range(doc.formulas[i]);
+        if (!original || !next || original.begin!==next.begin || original.end!==next.end) mismatch();
+      }
       doc.route = 2;
       return tokens;
     }
@@ -1095,16 +1228,17 @@
   function projectMarkdown(tokens, grid, error) {
     let projected = "", pos = 0, inTable = false;
     function append(value, math = false) {
-      if (grid) {
-        if (math) grid.push({mark:"math",pos});
-        pos += folded(value).length;
-        if (math) grid.push({mark:"/math",pos});
-      }
+      if (math) grid.push({mark:"math",pos});
+      pos += folded(value).length;
+      if (math) grid.push({mark:"/math",pos});
       projected += value;
     }
     for (const tok of tokens) {
       if (tok.type === "math_block") append(tok.literal + "\n",true);
-      else if (tok.type === "inline") {
+      else if (tok.type === "list_item_open") {
+        // Preserve each item's actual source marker, including restarts.
+        append(tok.info+tok.markup+" ");
+      } else if (tok.type === "inline") {
         // Reject padding invented by GFM for a short row. An explicitly
         // empty cell has source metadata like every other real cell.
         if (inTable && !tok.meta?.cell) throw error;
@@ -1140,13 +1274,25 @@
       if (!marked && !(doc.hasTable && text.includes("|"))) throw error;
       const reference = new globalThis.texHopRules.Document(text,options);
       const tokens = md.parse(text,reference);
-      const grid = tokens.some(tok => tok.type === "table_open") ? [] : undefined;
-      if (!reference.formulas.length || (grid ? !doc.hasTable : !marked)) throw error;
-      const projected = projectMarkdown(tokens,grid,error);
+      const table = tokens.some(tok => tok.type === "table_open");
+      if (!reference.formulas.length || (table ? !doc.hasTable : !marked)) throw error;
+      const grid=[];
+      let projected = projectMarkdown(tokens,grid,error);
+      if (!table && doc.hasTable && text.includes("\t"))
+        projected=restoreTabs(text,projected);
       if (folded(projected) === folded(text)) throw error;
       doc.formulas = []; doc.dual = false;
       const result = matchSelection(root,md,doc,projected,options,grid);
       if (doc.route !== 1 || !sameFormulas(reference.formulas,doc.formulas)) throw error;
+      // Projected offsets are never treated as original Unicode offsets.
+      // Both sets of math edges were checked in order above.
+      for (let i=0;i<doc.formulas.length;++i) {
+        const token=doc.formulas[i].token;
+        token.sourceRange=token.confirmedLiteral ? reference.range(reference.formulas[i]) : undefined;
+        if (token.sourceRange && !token.native)
+          token.literal=text.slice(token.sourceRange.begin,token.sourceRange.end);
+        if (!token.sourceRange) token.confirmedLiteral=false;
+      }
       return result;
     }
   };

@@ -84,8 +84,9 @@ struct Snapshot {
     ClipboardError skipped{}; // An authorized input may be readable but ineligible for conversion.
     FormatNames format_names;
     bool text_present{true}, dedicated{}, capture_allowed{};
+    bool manual_only{}; // A prepared candidate needs explicit consent independently of format_mask.
     [[nodiscard]] bool limited_backup() const noexcept;
-    [[nodiscard]] bool needs_confirmation() const noexcept {return risk!=FormatRisk::None;}
+    [[nodiscard]] bool needs_confirmation() const noexcept {return manual_only || risk!=FormatRisk::None;}
     [[nodiscard]] bool has_html() const noexcept { return !html_backup.empty(); }
 };
 

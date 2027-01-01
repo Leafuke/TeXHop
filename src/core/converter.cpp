@@ -10,9 +10,11 @@ static_assert(__cpp_lib_expected >= 202211L);
 static_assert(std::expected<int, int>{41}.transform([](int n) { return n + 1; }).value() == 42);
 
 namespace texhop {
-RenderedFragment::RenderedFragment(std::string html, std::size_t inlines, std::size_t displays, ConversionReport report,std::string wps,std::string wpp)
+RenderedFragment::RenderedFragment(std::string html, std::size_t inlines, std::size_t displays,
+                                   ConversionReport report,std::string wps,std::string wpp,
+                                   std::vector<FormulaOccurrence> occurrences)
     : html_(std::move(html)), wps_(std::move(wps)), wpp_(std::move(wpp)),
-      inline_count_(inlines), display_count_(displays), report_(report) {}
+      inline_count_(inlines), display_count_(displays), report_(report), occurrences_(std::move(occurrences)) {}
 std::string_view RenderedFragment::html() const noexcept { return html_; }
 std::size_t RenderedFragment::inline_count() const noexcept { return inline_count_; }
 std::size_t RenderedFragment::display_count() const noexcept { return display_count_; }
@@ -89,7 +91,7 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     if (!checked) return fail(checked.error());
     if (const auto reason = control.interruption()) return fail(*reason);
     return RenderedFragment(std::move(raw->html), raw->inline_count, raw->display_count, raw->report,
-                            std::move(packages.writer),std::move(packages.presentation));
+                            std::move(packages.writer),std::move(packages.presentation),std::move(raw->occurrences));
 } catch (const ConvertReason& reason) {
     return std::unexpected(reason);
 } catch (const std::bad_alloc&) {

@@ -11,6 +11,7 @@ std::wstring route(const Report& r) {
     std::wstring result=tr(action);
     result+=L" · ";
     if (!r.rendered && !r.conversion_error) result+=tr(Msg::NoSource);
+    else if (r.conversion.proof==SourceProof::UnicodeOnly) result+=tr(Msg::UnicodePath);
     else if (r.conversion.path==InputPath::Reflow) result+=tr(Msg::SimplePath);
     else if (r.rich_input) result+=tr(r.rendered ? Msg::Rich : Msg::RichInput);
     else result+=L"Markdown";
@@ -29,7 +30,7 @@ std::wstring notes(const Report& r) {
     }
     if (r.conversion.path==InputPath::Reflow) {
         if (!line.empty()) line+=L"\n";
-        line+=tr(Msg::Reflow);
+        line+=tr(r.conversion.proof==SourceProof::UnicodeOnly ? Msg::UnicodeUsed : Msg::Reflow);
     }
     return line.empty() ? tr(Msg::CanPaste) : line;
 }

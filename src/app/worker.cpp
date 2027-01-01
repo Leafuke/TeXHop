@@ -21,7 +21,7 @@ void collect(const Request& r,Action action) noexcept {
     }
 }
 void finish_capture(const Request& r,const Report& report) noexcept {
-    if (auto slot=r.ticket.lock()) slot->finish(report);
+    if (auto slot=r.ticket.lock()) slot->finish(report,r.stop);
 }
 
 struct OwnerState {
@@ -198,8 +198,10 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
                 report.commit.state==CommitState::Unchanged && scheduler_.superseded(request->job_id))
                 report.commit.error=ClipboardError::Superseded;
             phase_=Phase::Idle;
-            finish_capture(*request,report);
+            // Close the scheduler's cancellation window before delivering
+            // data. A stop requested by cancel_stale must revoke the ticket.
             scheduler_.finish(request->job_id);
+            finish_capture(*request,report);
         }
         observer_(std::move(report));
     }
@@ -315,6 +317,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
     Limits limits;
     limits.wps=request.wps;
     limits.wpp=request.wpp;
+    limits.compare_sources=snapshot->has_html() && snapshot->needs_confirmation();
     if (request.deadline) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
             *request.deadline - Clock::now());
@@ -346,15 +349,13 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
         else report.conversion_error = fragment.error();
         return report;
     }
-    // A verified rich selection already accounts for the Unicode text and
-    // equations in order. Reuse it without flattening styles or parsing twice.
-    // Keep the original risk on pending snapshots for the confirmation reread.
-    if (fragment->report().has_objects) report.risk=FormatRisk::Object;
-    else if (report.risk==FormatRisk::Additional && fragment->report().path==InputPath::Rich &&
-             fragment->converted()) {
-        report.risk=snapshot->risk=FormatRisk::None;
-    }
-    const bool confirm=report.risk!=FormatRisk::None;
+    report.risk=publication_risk(*fragment,snapshot->risk);
+    report.conversion.proof=fragment->report().proof;
+    const bool confirm=report.risk!=FormatRisk::None || report.conversion.proof==SourceProof::UnicodeOnly;
+    // Only an accepted direct rich result can waive an additional-format
+    // warning. Pending confirmations must recheck the original observed risk.
+    if (!confirm) snapshot->risk=FormatRisk::None;
+    snapshot->manual_only=confirm;
     if (confirm && snapshot->has_html()) {
         // Validate the rich representation first. Never treat parse failures,
         // conflicts or existing math as permission to discard the rich view.
@@ -373,28 +374,26 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
         }
         const auto fallback_start=Clock::now();
         report.plain_fallback=true;
-        auto plain=Converter{}.convert(input->text,limits,request.stop);
+        auto plain=input->plain_candidate(*fragment,limits,request.stop);
         report.fallback_time=Clock::now()-fallback_start;
         report.render_time=Clock::now()-captured;
-        if (!plain || plain->converted()!=fragment->converted() ||
-            plain->report().literal!=fragment->report().literal) {
+        if (!plain) {
             report.failure=FailureStage::Validation;
-            collect(request,[&](auto& data){data.output(*fragment);});
-            report.commit.error=ClipboardError::Embedded;
+            if (report.profile) report.profile=inspection::profile(*input,plain,limits);
+            if (request.stop.stop_requested()) report.commit.error=ClipboardError::Cancelled;
+            else if (Clock::now()>=render_limit) report.commit.error=ClipboardError::ConversionTimeout;
+            else report.conversion_error=plain.error();
             return report;
         }
+        report.plain_eligible=true;
         fragment=std::move(plain);
-        if (report.profile) {
-            report.profile=inspection::profile(*input,fragment,limits);
-            report.profile->route=InputPath::Reflow;
-        }
+        if (report.profile) report.profile=inspection::profile(*input,fragment,limits);
         report.render_time=Clock::now()-captured;
     }
     collect(request,[&](auto& data){data.output(*fragment);});
     report.rendered=true;
     report.formulas = fragment->converted();
     report.conversion = fragment->report();
-    if (confirm && snapshot->has_html()) report.conversion.path=InputPath::Reflow;
     if (confirm) {
         report.commit.error=ClipboardError::NeedsConfirmation;
         if (request.mode==Mode::Manual && !request.stop.stop_requested() && report.formulas) {
@@ -445,6 +444,7 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
     if (p.request.stop.stop_requested() || left<=0ms) report.commit.error=ClipboardError::ConfirmationExpired;
     else if (action!=1) report.commit.error=ClipboardError::Declined;
     else {
+        report.manual_confirmed=true;
         p.request.deadline=std::min(p.request.deadline.value_or(Clock::time_point::max()),now+4s);
         report.failure=FailureStage::Recheck;
         report.commit.error=recheck(clipboard,client,p);
@@ -453,8 +453,8 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
     }
     report.elapsed=Clock::now()-report.started;
     if (report.commit.written_seq) report.sequence=report.commit.written_seq;
-    finish_capture(p.request,report);
     scheduler_.finish(p.request.job_id);
+    finish_capture(p.request,report);
     phase_=Phase::Idle;
     observer_(std::move(report));
     pending_.reset();

@@ -233,6 +233,7 @@
       this.seen = 0;
       this.literal = 0;
       this.preserved = 0;
+      if (doc.options.compareSources || doc.hasObjects || doc.unverified) this.occurrences=[];
       if (doc.options.wps) {
         this.sources = [];
         this.tables = [];
@@ -243,6 +244,17 @@
       this.remaining -= this.outputBytes(text);
       if (this.remaining < 0) this.doc.fail("LimitExceeded", location);
       this.parts.push(text);
+    }
+
+    remember(entry, literal) {
+      if (!this.occurrences) return;
+      const range=this.doc.range(entry);
+      if (!range || entry.token.native) {
+        this.occurrences=undefined;
+        return;
+      }
+      this.occurrences.push({...range,tex:entry.token.content.replace(/\r\n?/g,"\n").trim(),
+                             display:Number(entry.location.display),literal:Number(literal)});
     }
 
     formula(owner, token, display) {
@@ -260,8 +272,13 @@
           // Recover ONLY a local, ordinary TeX error. Never mask a security,
           // budget, incomplete delimiter or output-integrity failure.
           if (!(e instanceof Rejection) || e.reason.code !== "ParseFailed" || !token.literal) throw e;
+          // A failed rendering cannot verify a separate visual assertion.
+          // A hidden attribute is never a substitute for selected text.
+          if (token.rich && (!token.confirmedLiteral || token.evidence))
+            throw new Rejection("SourceMismatch",undefined,entry.location.number);
           this.firstFailure ??= e;
           ++this.literal;
+          this.remember(entry,true);
           const text = this.doc.escape(token.literal).replace(/\r\n?|\n/g, "<br />\n");
           this.append(display ? "<p>" + text + "</p>" : text, entry.location);
           return;
@@ -272,6 +289,7 @@
       if (token.evidence)
         globalThis.verifyRichFormula(token,markup,entry.location,
           () => renderFormula(this.doc,token,entry.location));
+      this.remember(entry,false);
       // Capture only verified source. Raw MathML's visible text is not TeX.
       if (this.sources) {
         const source = (!token.native || token.evidence?.source) ? token.literal : "";
@@ -338,6 +356,7 @@
     }
 
     render(tokens) {
+      const ordinals=[];
       for (let i = 0; i < tokens.length; ++i) {
         const token = tokens[i];
         switch (token.type) {
@@ -364,6 +383,19 @@
               if (!/^[0-9]{1,9}$/.test(start)) invalid();
               attr = ' start="' + start + '"';
             }
+            // In a checked fallback, retain explicit source ordinals. The
+            // ordinary Markdown path keeps its usual automatic numbering.
+            if (this.doc.route===2 || (this.doc.options.compareSources && !this.doc.options.html)) {
+              if (token.type==="ordered_list_open") ordinals.push(Number(token.attrGet("start") ?? 1));
+              if (token.type==="bullet_list_open") ordinals.push(null);
+              if (token.type==="ordered_list_close" || token.type==="bullet_list_close") ordinals.pop();
+              if (token.type==="list_item_open" && ordinals.at(-1)!=null) {
+                if (!/^\d{1,9}$/.test(token.info)) invalid();
+                const value=Number(token.info);
+                if (value!==ordinals.at(-1)) attr=' value="'+value+'"';
+                ordinals[ordinals.length-1]=value+1;
+              }
+            }
             this.append((token.nesting < 0 ? "</" : "<") + token.tag + attr + ">");
           }
         }
@@ -383,7 +415,8 @@
         wpsHtml = this.parts.join("");
         if (this.outputBytes(wpsHtml) > this.doc.options.maxOutputBytes) this.doc.fail("LimitExceeded");
       }
-      return { html, wpsHtml, sources:this.sources, inlineCount: this.inlineCount, displayCount: this.displayCount,
+      return { html, wpsHtml, sources:this.sources, occurrences:this.occurrences,
+               unverified:this.doc.unverified ? 1 : 0, inlineCount: this.inlineCount, displayCount: this.displayCount,
                preserved: this.preserved, literal: this.literal, total, route: this.doc.route || 0,
                hasObjects: this.doc.hasObjects ? 1 : 0, firstIssue: this.firstFailure?.reason };
     }

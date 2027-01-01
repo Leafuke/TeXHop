@@ -544,6 +544,35 @@ void original_report(Language lang) {
         Choices selected{};
         selected.fill(true);
         CHECK(RawPackage(data,selected,Target::Wps,Symptom::Literal).save("raw.zip"));
+        // The replay tool checks eligibility, never infers consent from a
+        // second conversion attempt, and never accesses a clipboard.
+        for (bool accepted:{false,true}) {
+            Snapshot example;
+            example.original=accepted ? L"A\tB\r\n$x$\t" : L"$x$ and y";
+            example.html_backup=encode_cf_html(accepted ?
+                "<table><tr><td>A</td><td>B</td></tr><tr><td colspan='2'>$x$</td></tr></table>" :
+                "<p><code>$x$</code> and <span data-math-source='y'>y</span><img></p>").value();
+            const auto sample=prepare_selection(example).value();
+            const auto checked=sample.convert(limits);
+            CHECK(checked && (checked->report().proof==SourceProof::UnicodeOnly)==accepted);
+            const auto candidate=sample.plain_candidate(*checked,limits);
+            CHECK(candidate.has_value()==accepted);
+            Report event;
+            event.plain_fallback=true;
+            event.plain_eligible=event.manual_confirmed=accepted;
+            event.wps_requested=event.wpp_requested=true;
+            event.profile=inspection::profile(sample,candidate,limits);
+            auto payload=std::make_shared<Original>();
+            payload->input(example);
+            if (candidate) {
+                event.conversion=candidate->report();
+                payload->output(*candidate);
+            }
+            payload->event=summarize(event);
+            Choices files{};
+            for (std::size_t i=0;i<files.size();++i) files[i]=payload->files[i].has_value();
+            CHECK(RawPackage(payload,files,Target::Wps,Symptom::Literal).save(accepted ? "unicode.zip" : "rejected.zip"));
+        }
         selected[1]=false;
         CHECK(RawPackage(data,selected,Target::Wps,Symptom::Literal).save("partial.zip"));
         selected.fill(false);
@@ -630,6 +659,18 @@ int main(int argc, char** argv) try {
                 measure(confirm.get());
             }
             capture(confirm.get(),("confirm"+suffix).c_str());
+            for (auto risk:{FormatRisk::None,FormatRisk::Object,FormatRisk::Chat,FormatRisk::Additional,FormatRisk::Formatting}) {
+                Confirmation choice{43,risk,SourceProof::UnicodeOnly};
+                wil::unique_hwnd unicode(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_CONFIRM_TEXT),
+                    nullptr,Confirmation::dispatch,reinterpret_cast<LPARAM>(&choice)));
+                CHECK(unicode && LOWORD(SendMessageW(unicode.get(),DM_GETDEFID,0,0))==IDCANCEL);
+                GetDlgItemTextW(unicode.get(),IDC_CONFIRM_WARNING,loss,512);
+                CHECK(std::wstring_view(loss).contains(L"Unicode"));
+                if (risk!=FormatRisk::None) CHECK(std::wstring_view(loss).contains(tr(confirmation_warning(risk))));
+                GetDlgItemTextW(unicode.get(),IDOK,loss,512);
+                CHECK(std::wstring_view(loss)==tr(Msg::ConfirmUnicode));
+                measure(unicode.get());
+            }
             wil::unique_hwnd about(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_ABOUT),
                 nullptr,about_proc,0));
             CHECK(about && GetWindowTextLengthW(GetDlgItem(about.get(),IDC_NOTICES))>0);

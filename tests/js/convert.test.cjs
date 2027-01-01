@@ -789,7 +789,8 @@ test("T248. A list marker accounts for exactly one indent on every display conti
     const pad = " ".repeat(prefix.length + marker.length);
     const display = block.replaceAll("\n","\n"+pad);
     const item = "<li><b>求</b>"+atom+"<span>结果</span></li>";
-    const body = "<p>先 $u$</p><"+tag+">"+item+"</"+tag+"><p>尾 $v$</p>";
+    const start = tag==="ol" ? ' start="'+parseInt(marker,10)+'"' : "";
+    const body = "<p>先 $u$</p><"+tag+start+">"+item+"</"+tag+"><p>尾 $v$</p>";
     const html = "<div>外 $w$"+body+"外 $w$</div>";
     const source = "先 $u$\n"+prefix+marker+"求"+display+"\n"+pad+"结果\n尾 $v$";
     const exact = selected(source.replace(display,block),html,body);
@@ -805,6 +806,43 @@ test("T248. A list marker accounts for exactly one indent on every display conti
     }
     assert.equal(selected(source,body.replace(atom,block)).html,exact.html);
   }
+});
+
+test("T250. An invalid attribute never supplies a literal or overrides the visible formula",()=>{
+  const node = '<span data-math-source="x+1\\oops">x-1</span>';
+  for (const original of ["x-1","$x+1\\oops$"]) {
+    const r=selected(original+" $y$",node+" $y$");
+    assert.equal(r.code,"SourceMismatch");
+    assert.equal(r.formulaNumber,1);
+  }
+  assert.equal(selected("**题** $x$ &#36;x&#36;","<b>题</b> <code>$x$</code> $x$").code,"SourceMismatch");
+  const safe=selected("**题** $x$ &#36;x&#36;","<b>题</b> $x$ <code>$x$</code>");
+  assert.equal(safe.inlineCount,1);
+  const exact=selected("$\\bad$ $x$",'<span data-math-source="\\bad">$\\bad$</span> $x$');
+  assert.equal(exact.literal,1);
+  assert.match(exact.html,/\$\\bad\$/);
+});
+test("T251. Tabs prove cell and row edges before and after projecting emphasis",()=>{
+  const tabular="<table><tr><td>A</td><td>B</td></tr><tr><td>$x$</td><td></td></tr></table>";
+  for(const header of ["A\tB","A\t**B**"]) {
+    assert.equal(selected(header+"\r\n$x$\t\r\n",tabular).inlineCount,1);
+    for (const row of ["\t$x$","\t\n$x$\t","$x$","\t$x$\t"])
+      assert.equal(selected(header+"\n"+row,tabular).code,"SourceMismatch");
+  }
+  assert.equal(selected("12\t3\t$x$","<table><tr><td>1</td><td>23</td><td>$x$</td></tr></table>").code,
+               "SourceMismatch");
+  assert.equal(selected("序\t$x$\nA B\nC D","<p>序 $x$</p><table><tr><td>A</td><td>B</td></tr>"+
+    "<tr><td>C</td><td>D</td></tr></table>").inlineCount,1);
+});
+test("T252. List markers preserve signs, decimal points, kind and the actual ordinal",()=>{
+  for(const [raw,tag,body] of [["-5","ul","5"],["1.25","ol","25"],["1 . 25","ol","25"],
+    ["- **甲**","ol","甲"],["2. **甲**","ol","甲"],["1. **甲**","ul","甲"]])
+    assert.equal(selected(raw+" $x$","<"+tag+"><li>"+body+" $x$</li></"+tag+">").code,"SourceMismatch");
+  for(const [raw,tag,body] of [["- -5","ul","-5"],["1. 1.25","ol","1.25"],["•甲","ul","甲"]])
+    assert.equal(selected(raw+" $x$","<"+tag+"><li>"+body+" $x$</li></"+tag+">").inlineCount,1);
+  const list="<ol start='4'><li>甲 $x$</li><li value='7'>乙</li><li>丙</li></ol>";
+  assert.equal(selected("4. 甲 $x$ 7. 乙 8. 丙",list).inlineCount,1);
+  assert.equal(selected("4. 甲 $x$ 7. 乙 6. 丙",list).code,"SourceMismatch");
 });
 
 test("T249. List indentation never masks a source conflict or spills into other formulas", () => {

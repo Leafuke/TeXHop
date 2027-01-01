@@ -124,7 +124,8 @@ std::wstring conversion_line(const Report& result,bool compact) {
     if (counts.preserved && (!compact || !result.formulas))
         add(quantity(counts.preserved,Msg::KeptOne,Msg::KeptMany));
     if (counts.literal) add(quantity(counts.literal,Msg::SourceOne,Msg::SourceMany));
-    if (counts.path==InputPath::Reflow) add(tr(compact ? Msg::Simplified : Msg::Reflow));
+    if (counts.proof==SourceProof::UnicodeOnly) add(tr(Msg::UnicodeUsed));
+    else if (counts.path==InputPath::Reflow) add(tr(compact ? Msg::Simplified : Msg::Reflow));
     else if (!compact && counts.path==InputPath::Rich) add(tr(Msg::Rich));
     else if (!compact && !counts.preserved && !counts.literal) add(tr(Msg::Paste));
     return line;
@@ -132,7 +133,8 @@ std::wstring conversion_line(const Report& result,bool compact) {
 std::wstring describe(const Report& result) {
     if (result.commit.error==ClipboardError::NeedsConfirmation) {
         constexpr Msg risks[]{Msg::NeedConsent,Msg::KeepStyles,Msg::KeepChat,Msg::KeepAdditional,Msg::KeepObject};
-        const auto why=tr(risks[std::size_t(result.risk)]);
+        const auto why=tr(result.conversion.proof==SourceProof::UnicodeOnly ?
+            Msg::UnicodeSkipped : risks[std::size_t(result.risk)]);
         return result.mode==Mode::Once ? message_text(Msg::OnceConsumed,why) : std::wstring(why);
     }
     if (result.limited_restore && result.commit.state==CommitState::Restored)
