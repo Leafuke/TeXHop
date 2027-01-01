@@ -8,11 +8,11 @@
 |---|---|---|
 | 已复制却没有触发、暂停后重复处理 | [托盘监听](../src/app/tray.cpp)、[任务调度](../src/core/scheduler.cpp)、[来源和格式预检](../src/core/clipboard.cpp) | [调度](../tests/unit/scheduler.cpp)、[自动模式](../tests/unit/automatic.cpp) |
 | 读写失败、覆盖了新复制、无法恢复 | [工作线程](../src/app/worker.cpp)、[剪贴板协议](../src/core/clipboard.cpp)、[Win32 适配](../src/win32/clipboard.cpp) | [剪贴板](../tests/unit/clipboard.cpp)、[工作线程](../tests/unit/worker.cpp) |
-| 中文选区错位、加粗丢失、重复公式 | [CF_HTML 解码](../src/core/cf_html.cpp)、[选区重建](../scripts/rich-input.js) | [富文本](../tests/unit/rich.cpp) |
-| 定界符误判、表格丢列、公式渲染失败 | [数学边界](../scripts/math-rules.js)、[渲染](../scripts/convert.js)、[输出校验](../src/core/validate.cpp) | [脚本](../tests/js/convert.test.cjs)、[原生转换](../tests/unit/converter.cpp) |
+| 中文选区错位、加粗丢失、重复公式 | [CF_HTML 解码](../src/core/cf_html.cpp)、[选区重建](../src/core/rich/selection.cpp)、[样式与边界](../src/core/rich/walk.cpp) | [富文本](../tests/unit/rich.cpp) |
+| 定界符误判、表格丢列、公式渲染失败 | [数学边界](../src/core/markdown/syntax.cpp)、[表格](../src/core/markdown/blocks.cpp)、[渲染](../src/core/math/render.cpp)、[输出校验](../src/core/validate.cpp) | [转换契约](../tests/js/convert.test.cjs)、[原生转换](../tests/unit/converter.cpp) |
 | WPS 公式、编号或表格导入不正确 | [公式映射](../src/core/omml/equation.cpp)、[正文与 DOCX](../src/core/omml/document.cpp)、[技术选型](MATH-CONVERSION.md) | [原生结构与来源](../tests/unit/wps.cpp)、[WPS 实测和复验](WPS.md) |
-| Word 中对齐、括号或矩阵位置不对 | [Office 适配](../scripts/office-math.js)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
-| 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/quickjs_engine.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
+| Word 中对齐、括号或矩阵位置不对 | [Office 适配](../src/core/math/office.cpp)、[复杂公式样例](../tests/fixtures/complex.md) | [富文本](../tests/unit/rich.cpp)、[Office 验证](TESTING.md) |
+| 脚本加载失败、超时或资源不足 | [转换入口](../src/core/converter.cpp)、[QuickJS 宿主](../src/engine/js_host.cpp)、[嵌入资源](../resources/scripts.rc.in) | [转换及限额](../tests/unit/converter.cpp) |
 | 单次原件及离线重放 | [授权和生命周期](../src/app/capture.cpp)、[协议与故障定位](DIAGNOSTICS.md) | [读取边界](../tests/unit/reader.cpp)、[重放工具](../tests/integration/replay.cpp) |
 | 诊断中心、摘要和导出 | [记录](../src/app/diagnostics.cpp)、[诊断中心](../src/app/center.cpp)、[预览](../src/app/export_dialog.cpp)、[报告生成](../src/app/report_package.cpp) | [隐私及保存](../tests/unit/diagnostics.cpp)、[重放](../tests/unit/inspection.cpp)、[原件验收](../tests/integration/Test-DiagnosticReplay.ps1) |
 | 提示、设置、快捷键和登录启动 | [反馈](../src/app/feedback.cpp)、[详情](../src/app/details.cpp)、[设置窗口](../src/app/settings.cpp)、[偏好读写](../src/app/preferences.cpp)、[窗口资源](../resources/app.rc.in) | [偏好及快捷键](../tests/unit/preferences.cpp) |
@@ -37,7 +37,7 @@
 
 ## 编译和测试
 
-使用 Visual Studio 2026 的 C++ 桌面工具、MSVC 14.52（`cl` 至少 19.52.37029）和 Windows SDK。项目已包含[离线依赖](DEPENDENCIES.md)。Node.js 只用于脚本测试和按需重建第三方脚本。
+使用 Visual Studio 2026 的 C++ 桌面工具、MSVC 14.52（`cl` 至少 19.52.37029）和 Windows SDK。项目已包含[离线依赖](DEPENDENCIES.md)。应用运行时无需 Node.js。下列离线检查使用 Node.js 驱动测试构建，网站及第三方脚本重建也使用 Node.js。
 
 ```powershell
 cmake --preset windows
@@ -46,7 +46,7 @@ ctest --preset release
 node --test tests/js/convert.test.cjs
 ```
 
-[预设](../CMakePresets.json)将默认构建放在 `out/build/`，主程序为 `Release/TeXHop.exe`。修改嵌入脚本后需重建原生目标。单独运行 Node 测试无法发现资源漏打包或 QuickJS 行为差异。
+[预设](../CMakePresets.json)将默认构建放在 `out/build/`，主程序为 `Release/TeXHop.exe`。修改源码或嵌入资源后，先重建原生目标。Node 用内置 KaTeX 构造夹具，再调用同一构建的 [texhop_contract](../tests/integration/contract.cpp)。若使用其他构建目录，将环境变量 `TEXHOP_CONTRACT` 设为对应 EXE 的完整路径。
 
 - 自有代码使用正式 C++23。推荐 CMake 4.5.1。4.4 会把标准映射到预览模式，[构建配置](../CMakeLists.txt)为它显式传入 `/std:c++23`。更换工具链后检查编译参数及转换入口的静态断言。
 - QuickJS-NG 保留 C11，静态链接 `qjs`。Release 使用 `/MT`。执行脚本的每个 EXE 都要预留 8 MiB 原生栈，脚本栈另有独立上限。

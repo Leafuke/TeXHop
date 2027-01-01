@@ -23,7 +23,7 @@ Turn on automatic conversion and use <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> as 
 
 | ⚡ Fast | 🪶 Light | 🔒 Offline |
 | :---: | :---: | :---: |
-| Six common equations took about **25 ms** in a local test after warm-up. | One file **under 3 MB**. No installation and minimal CPU use while idle. | TeXHop runs locally and never uploads your clipboard contents. |
+| Six common equations took about **25 ms** in a local test after warm-up. | The portable edition is **one EXE**. No installation and minimal CPU use while idle. | TeXHop runs locally and never uploads your clipboard contents. |
 
 ## Download and install
 

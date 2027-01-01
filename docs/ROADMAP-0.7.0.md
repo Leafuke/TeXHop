@@ -11,9 +11,9 @@
 ## v0.5.1　数学正确性
 
 1. **固定成对样例。** 从前期 30 组离线检查提取最小反例，覆盖 [Node](../tests/js/convert.test.cjs) 和原生 QuickJS。加入同式多处、跨样式、缓存命中及正常对照。复杂六式逐条和整段对照 Markdown 与内置 KaTeX 生成的 HTML 配对选区。
-2. **保留上下标证据。** 在 [rich-input.js](../scripts/rich-input.js) 的源码属性、HTML 标签和定界符跨样式拼接路径核对 sup、sub、vertical-align 和 Unicode。网页显示 E=mc²，文本为 E=mc2 时，源码 E=mc^2 可通过，E=mc2 或 E=mc^3 不能按原样写回。普通 x2 保持字面。明确矛盾整段跳过，不能通过缓存或重排绕开。
+2. **保留上下标证据。** 在 [rich-input.js](https://github.com/Leafuke/TeXHop/blob/v0.12.1/scripts/rich-input.js) 的源码属性、HTML 标签和定界符跨样式拼接路径核对 sup、sub、vertical-align 和 Unicode。网页显示 E=mc²，文本为 E=mc2 时，源码 E=mc^2 可通过，E=mc2 或 E=mc^3 不能按原样写回。普通 x2 保持字面。明确矛盾整段跳过，不能通过缓存或重排绕开。
 3. **核实 KaTeX 双重展示。** 分别确认语义树、TeX 注释和可见内容。只有在可靠对应的数学展示副本内才处理已知装饰图形，覆盖根号、矢量、伸缩括号和列表。拒绝普通 SVG、未知活动内容及外部资源，输出不携带绘图数据。
-4. **分开核对与 Office 适配。** 在 [转换脚本](../scripts/convert.js) 比较适配前的数学结构，随后进行 [Office 改写](../scripts/office-math.js) 和[最终校验](../src/core/validate.cpp)。检查三行对齐点、九格矩阵空位、分段条件、积分与向量、根式、多层嵌套。手动、单次、自动三种入口遇到冲突必须零清空，正常输入保持 Unicode 和恢复数据。
+4. **分开核对与 Office 适配。** 在 [转换脚本](https://github.com/Leafuke/TeXHop/blob/v0.12.1/scripts/convert.js) 比较适配前的数学结构，随后进行 [Office 改写](https://github.com/Leafuke/TeXHop/blob/v0.12.1/scripts/office-math.js) 和[最终校验](../src/core/validate.cpp)。检查三行对齐点、九格矩阵空位、分段条件、积分与向量、根式、多层嵌套。手动、单次、自动三种入口遇到冲突必须零清空，正常输入保持 Unicode 和恢复数据。
 
 ## v0.6.0　诊断与反馈
 

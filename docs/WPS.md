@@ -40,13 +40,13 @@ WPS 演示使用另一种剪贴板格式。在「设置 → 常规」单独开�
 
 ## 为什么只提供 HTML 会丢失结构
 
-随式贴 v0.10.0 的[转换器](../scripts/convert.js)把公式写成 Presentation MathML，和正文一起放在 HTML 中。[写回时](../src/core/clipboard.cpp)同时提供这份 `HTML Format` 和 Unicode 原文。现有的 [Office 适配](../scripts/office-math.js)处理对齐点、分段函数和矩阵空位，Word 与 OneNote 共用输出。v0.11.0 在关闭 WPS 兼容时仍沿用这条路径。
+随式贴 v0.10.0 的[转换器](https://github.com/Leafuke/TeXHop/blob/v0.10.0/scripts/convert.js)把公式写成 Presentation MathML，和正文一起放在 HTML 中。[写回时](../src/core/clipboard.cpp)同时提供这份 `HTML Format` 和 Unicode 原文。现有的 [Office 适配](../src/core/math/office.cpp)处理对齐点、分段函数和矩阵空位，Word 与 OneNote 共用输出。v0.11.0 在关闭 WPS 兼容时仍沿用这条路径。
 
 [Microsoft 365 的 MathML 导入说明](https://learn.microsoft.com/en-us/office/math/mathml#html)明确描述了从 HTML 中提取数学块的行为。能解析标题和段落的应用未必也会解析这些数学块。
 
 ## 最小复现
 
-用[转换脚本](../scripts/convert.js)分别处理下列纯文本和对应的富文本选区。两条路径都应得到一个带上下限的积分（`msubsup`）和一个指数（`msup`）。若只拼接数学节点里的文字，便得到 `F(p)=∫0∞f(t)e−pt dt`。这个对照能解释截图中的差异，无法代替在 WPS 里实际粘贴。
+用[转换器](../src/core/converter.cpp)分别处理下列纯文本和对应的富文本选区。两条路径都应得到一个带上下限的积分（`msubsup`）和一个指数（`msup`）。若只拼接数学节点里的文字，便得到 `F(p)=∫0∞f(t)e−pt dt`。这个对照能解释截图中的差异，无法代替在 WPS 里实际粘贴。
 
 ```text
 由定义可得

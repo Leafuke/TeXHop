@@ -63,7 +63,7 @@ cmake --build --preset interactive --target texhop_selection_test --parallel
 | source-denied | `read_detail` 区分 source-unknown、source-excluded、source-not-listed、invalid-policy |
 | read / reader-failed | [读取客户端](../src/app/reader_client.cpp)的 reader-start、reader-signal、reader-wait、reader-exited、reader-protocol、reader-internal。旧包中的 reader-crashed 不能证明实际崩溃 |
 | read-timeout、reader-backoff、busy | 区分读取预算、服务退避与打开剪贴板争用，查看读写重试和读取进程是否重启 |
-| selection / source-mismatch、invalid-html、no-math | [选区](../src/core/selection.hpp)、[网页解析](../scripts/rich-input.js)以及输入预检 |
+| selection / source-mismatch、invalid-html、no-math | [选区](../src/core/selection.hpp)、[网页解析](../src/core/rich/selection.cpp)以及输入预检 |
 | render、validation、wps-generate | [转换入口](../src/core/converter.cpp)、[校验器](../src/core/validate.cpp)、[原生文档](../src/core/omml/document.cpp) |
 | confirmation、confirmation-recheck / stale | [确认逻辑](../src/app/worker.cpp)检查期限、再次读取和版本一致性 |
 | publish、restore | 分别检查新格式、原文、WPS 格式与恢复状态。text-only 和 unconfirmed 需要优先排查 |

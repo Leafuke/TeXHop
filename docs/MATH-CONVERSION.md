@@ -4,15 +4,15 @@
 
 ## 现有能力
 
-v0.11.0 的[内嵌依赖](DEPENDENCIES.md)中，markdown-it 与数学插件配合[项目规则](../scripts/math-rules.js)识别正文和公式，parse5 处理网页选区。[QuickJS-NG](../src/engine/quickjs_engine.cpp) 在本机运行脚本。[KaTeX 0.19.1](https://katex.org/docs/options.html) 把支持的 [TeX 数学语法](https://katex.org/docs/supported.html)转为展示型 MathML，涵盖分式、根式、脚标、积分、矩阵和多行公式。完整 LaTeX 文档和任意宏包不在处理范围。
+[内嵌依赖](DEPENDENCIES.md)中的 markdown-it 与数学插件通过[适配器](../scripts/markdown.js)提供解析状态和令牌。[项目规则](../src/core/markdown/syntax.cpp)核对公式边界，parse5 为[网页选区](../src/core/rich/selection.cpp)提供原始位置。[QuickJS-NG](../src/engine/js_host.cpp) 在本机运行内置脚本。[KaTeX 0.19.1](https://katex.org/docs/options.html) 把支持的 [TeX 数学语法](https://katex.org/docs/supported.html)转为展示型 MathML，涵盖分式、根式、脚标、积分、矩阵和多行公式。完整 LaTeX 文档和任意宏包不在处理范围。
 
-[转换脚本](../scripts/convert.js)提取数学树、核对来源、去掉注释，再做[对齐和矩阵适配](../scripts/office-math.js)。C++ 负责[结构校验](../src/core/validate.cpp)、限额与[剪贴板提交](../src/core/clipboard.cpp)。程序写入 HTML 内嵌 MathML 和 Unicode 原文，[Microsoft 365](https://learn.microsoft.com/en-us/office/math/mathml#html) 导入时生成 Office 公式。KaTeX 本身没有提供 MathML 反解或 OMML 输出接口。开启 [WPS 文字兼容](WPS.md)或 [WPS 演示兼容](WPS-PRESENTATION.md)后，本项目的 [C++ 写出器](../src/core/omml/equation.cpp)从校验后的数学结构生成 OMML，再与正文打包。这个过程没有增加 TeX 解析器，也不涉及反向还原。
+[原生写出器](../src/core/writer.cpp)使用[逐式校验](../src/core/math/render.cpp)提取的数学树，核对来源、去掉注释，再做[对齐和矩阵适配](../src/core/math/office.cpp)。C++ 负责[结构校验](../src/core/validate.cpp)、限额与[剪贴板提交](../src/core/clipboard.cpp)。程序写入 HTML 内嵌 MathML 和 Unicode 原文，[Microsoft 365](https://learn.microsoft.com/en-us/office/math/mathml#html) 导入时生成 Office 公式。KaTeX 本身没有提供 MathML 反解或 OMML 输出接口。开启 [WPS 文字兼容](WPS.md)或 [WPS 演示兼容](WPS-PRESENTATION.md)后，本项目的 [C++ 写出器](../src/core/omml/equation.cpp)从校验后的数学结构生成 OMML，再与正文打包。这个过程没有增加 TeX 解析器，也不涉及反向还原。
 
 ## 三种反向输入
 
 | 能取得的输入 | 建议处理 |
 |---|---|
-| 网页中的可信源码 | 优先用 [TeX 注释](https://www.w3.org/TR/MathML3/chapter5.html)和受支持的源码属性。复用[来源核对](../scripts/rich-input.js)，重渲染后再采纳。结构与注释冲突时保留原剪贴板 |
+| 网页中的可信源码 | 优先用 [TeX 注释](https://www.w3.org/TR/MathML3/chapter5.html)和受支持的源码属性。复用[来源核对](../src/core/rich/shape.cpp)，重渲染后再采纳。结构与注释冲突时保留原剪贴板 |
 | 只有展示型 MathML | 生成结构尽量等价的 LaTeX，核对符号、脚标、分母、界限、矩阵空位和分列点。原文中的空格、括号写法、宏名可能已经丢失 |
 | Word 或 WPS 原生公式 | 先辨认实际格式。有可核对的 MathML 时走上一条。只有 DOCX 中的 OMML 时需要单独读取。仅剩扁平字符或图片时不能可靠重建 |
 
@@ -46,7 +46,7 @@ v0.11.0 的[内嵌依赖](DEPENDENCIES.md)中，markdown-it 与数学插件配�
 
 ### 从 MathML 或 Office 公式生成 LaTeX
 
-[mathml-to-latex 1.8.0](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/README.md) 提供 `MathMLToLaTeX.convert` 和独立的 UMD 包。[清单](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/package.json)标注 MIT，依赖 `@xmldom/xmldom`。其[节点映射](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/src/data/usecases/mathml-to-latex-convertion/mathml-element-to-latex-converter-adapter.ts)覆盖分式、根式和上下标，但未知标签会退回通用拼接。[多行公式识别](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/src/data/usecases/mathml-to-latex-convertion/converters/mtable/equation-alignment.ts)依赖左右列对齐声明。随式贴的 [Office 适配](../scripts/office-math.js)把两列合成一列，用 `maligngroup` 标记分界。该标记没有专用转换器，反向时要单独核对分列点。
+[mathml-to-latex 1.8.0](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/README.md) 提供 `MathMLToLaTeX.convert` 和独立的 UMD 包。[清单](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/package.json)标注 MIT，依赖 `@xmldom/xmldom`。其[节点映射](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/src/data/usecases/mathml-to-latex-convertion/mathml-element-to-latex-converter-adapter.ts)覆盖分式、根式和上下标，但未知标签会退回通用拼接。[多行公式识别](https://github.com/asnunes/mathml-to-latex/blob/8c103074e8d337aeb0ca1097c610a6f5502655c0/src/data/usecases/mathml-to-latex-convertion/converters/mtable/equation-alignment.ts)依赖左右列对齐声明。随式贴的 [Office 适配](../src/core/math/office.cpp)把两列合成一列，用 `maligngroup` 标记分界。该标记没有专用转换器，反向时要单独核对分列点。
 
 [texmath 0.13.5](https://hackage-content.haskell.org/package/texmath-0.13.5) 是 Haskell 库，可读写 TeX、展示型 MathML 和 OMML，可选装命令行工具。[转换接口](https://github.com/jgm/texmath/blob/0.13.5/src/Text/TeXMath.hs)通过共同的表达式树连接读写器，不保证往返完全一致。[Pandoc 3.11 的 HTML 读取器](https://github.com/jgm/pandoc/blob/3.11/src/Text/Pandoc/Readers/HTML.hs#L922-L964)优先提取匹配的 TeX 注释，缺少注释时才调用 texmath，解析失败可能只保留普通文字。测试应分别统计源码提取和纯数学树还原。
 

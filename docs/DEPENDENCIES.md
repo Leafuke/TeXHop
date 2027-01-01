@@ -14,7 +14,7 @@
 ## 升级依赖
 
 1. 核对上游发行包、传递依赖和再分发许可。将本地适配放在 [scripts/](../scripts/) 或 [src/](../src/)，便于与原版对照。
-2. 先核对新旧文件差异，再更新哈希清单、上表和[随包声明](user/THIRD_PARTY_NOTICES.md)。新增脚本还需检查[资源清单](../resources/scripts.rc.in)、[构建依赖](../CMakeLists.txt)及[加载顺序](../src/engine/quickjs_engine.cpp)。
+2. 先核对新旧文件差异，再更新哈希清单、上表和[随包声明](user/THIRD_PARTY_NOTICES.md)。新增脚本还需检查[资源清单](../resources/scripts.rc.in)、[构建依赖](../CMakeLists.txt)及[加载顺序](../src/engine/js_host.cpp)。
 3. 在干净的构建目录跑[回归测试](TESTING.md)。变更渲染或解析时，对照同一份输入的公式位置、数学树和 Office 导入效果。
 
 ## 复核 HTML 解析器
