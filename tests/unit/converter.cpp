@@ -202,6 +202,24 @@ TEST(T21) {
         CHECK(!validate_fragment({bad, 1, 0}, control));
     }
 }
+TEST(T258) {
+    std::string input(131072,'A');
+    input+="\n\n$y$ ";
+    const auto first=input.size();
+    for (int i=0;i<300;++i) input+="$\\bad$ ";
+    const auto answer=Converter{}.convert(input);
+    CHECK(answer && answer->converted()==1 && answer->report().literal==300);
+    CHECK(answer->report().first_issue && answer->report().first_issue->formula_number==2 &&
+          answer->report().first_issue->input_byte==first && count(answer->html(),"$\\bad$")==300);
+    for (auto prefix:{"🧲中文\r\n\r\n$y$ "s,"> 中文 $y$ "s,"- 🧲 $y$ "s}) {
+        const auto sample=prefix+"$\\bad$ $\\bad$ ";
+        const auto mixed=Converter{}.convert(sample);
+        CHECK(mixed && mixed->report().literal==2 && mixed->report().first_issue &&
+              mixed->report().first_issue->input_byte==prefix.size());
+        const auto fatal=reject(sample+R"($\href{x}{y}$)",ConvertCode::ForbiddenCommand);
+        CHECK(fatal.input_byte==sample.size() && fatal.formula_number==4);
+    }
+}
 TEST(T22) {
     std::string many;
     for (int n = 0; n < 500; ++n) many += "$x$ ";

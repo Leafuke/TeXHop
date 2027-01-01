@@ -226,6 +226,19 @@ test("T19, T20. Private macros, deliberate color, denied commands and strict dia
   assert.match(html, /mathcolor="red"/);
 });
 
+test("T258. Repeated parse failures keep the first offset and still report later fatal errors",()=>{
+  const prefix="A".repeat(131072)+"\n\n$y$ ";
+  const input=prefix+"$\\bad$ ".repeat(300);
+  const r=convert(input);
+  assert.equal(r.literal,300);
+  assert.equal(r.firstIssue.formulaNumber,2);
+  assert.equal(r.firstIssue.inputByte,Buffer.byteLength(prefix));
+  const more="🧲中文\r\n\r\n$y$ $\\bad$ $\\bad$ ";
+  const e=failure(more+"$\\href{x}{y}$","ForbiddenCommand");
+  assert.equal(e.formulaNumber,4);
+  assert.equal(e.inputByte,Buffer.byteLength(more));
+});
+
 test("T238. Relation labels retain the base and both limits, in either nesting order", () => {
   const top = "\\text{上}", bottom = "\\text{下}", arrow = "\\rightleftharpoons";
   for (const expr of [

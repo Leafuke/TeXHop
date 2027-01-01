@@ -114,8 +114,11 @@
     }
 
     fail(code, location) {
-      const inputByte = location && !location.owner.rich && bytes(this.source, this.position(location));
-      throw new Rejection(code, inputByte === false ? undefined : inputByte, location?.number);
+      // Only the first retained literal is reported. Fatal errors always get
+      // their own position, even if earlier formulas failed to parse.
+      const needOffset=location && !location.owner.rich && !(code==="ParseFailed" && this.retainedLiteral);
+      throw new Rejection(code, needOffset ? bytes(this.source,this.position(location)) : undefined,
+                          location?.number);
     }
 
     ambiguous(line) {

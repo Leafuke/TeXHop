@@ -277,6 +277,7 @@
           if (token.rich && (!token.confirmedLiteral || token.evidence))
             throw new Rejection("SourceMismatch",undefined,entry.location.number);
           this.firstFailure ??= e;
+          this.doc.retainedLiteral=true;
           ++this.literal;
           this.remember(entry,true);
           const text = this.doc.escape(token.literal).replace(/\r\n?|\n/g, "<br />");
