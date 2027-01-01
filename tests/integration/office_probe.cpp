@@ -1,13 +1,10 @@
-// Never registered with CTest. Only the explicit --publish action can change
-// the desktop clipboard; all inputs are embedded, synthetic test cases.
+// Offline only. All inputs are embedded, synthetic cases. Packets use a fake clipboard.
 #include "core/converter.hpp"
 #include "core/resource.hpp"
 #include "core/unicode.hpp"
 #include "core/zip.hpp"
 #include "fake_port.hpp"
-#include "win32/clipboard.hpp"
 #include "ids.h"
-#include <wil/resource.h>
 #include <cstdio>
 #include <fcntl.h>
 #include <io.h>
@@ -24,7 +21,13 @@ struct Sample {
     std::string_view rich{};
 };
 
-int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=false, bool packet=false, bool wpp=false) {
+enum class Emit { Check, Html, Writer, Packet };
+struct Options {
+    Emit emit{};
+    bool wps{},wpp{};
+};
+int probe(const Sample& sample,Options options={}) {
+    const auto [emit,wps,wpp]=options;
     const DecodedHtml source{sample.rich, sample.rich, sample.rich};
     Limits limits;
     limits.wps=wps;
@@ -38,7 +41,7 @@ int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=f
     const auto decoded = decode_cf_html(*payload);
     if (!decoded || decoded->fragment != converted->html() ||
         selected_math(*decoded) != MathPresence::Present) return 1;
-    if (packet) {
+    if (emit==Emit::Packet) {
         // Exercise the normal commit path with a simulated port. Only synthetic
         // fixtures leave this process. Never open the desktop clipboard here.
         namespace sim=texhop::testing;
@@ -74,27 +77,12 @@ int probe(const Sample& sample, bool publish, bool emit_html = false, bool wps=f
         const auto docx=converted->wps();
         return !docx.empty() && std::fwrite(docx.data(),1,docx.size(),stdout)==docx.size()?0:1;
     }
-    if (emit_html) {
+    if (emit==Emit::Html) {
         const auto html = decoded->context;
         return std::fwrite(html.data(), 1, html.size(), stdout) == html.size() ? 0 : 1;
     }
     std::printf("%s: %zu inline, %zu display, %zu CF_HTML bytes\n", sample.name.data(),
         converted->inline_count(), converted->display_count(), payload->size());
-    if (!publish) return 0;
-    if (MessageBoxW(nullptr, L"仅限隔离测试会话。此操作将覆盖当前剪贴板，无法撤销。\n"
-            L"确认已使用可丢弃的测试剪贴板和临时文档？", L"TeXHop · Office 夹具测试",
-            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return 2;
-    wil::unique_hwnd window(CreateWindowExW(0, L"STATIC", L"TeXHop.Test", 0, 0, 0, 0, 0,
-        HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr));
-    if (!window) return 1;
-    WinClipboard port(window.get());
-    const auto result = port.publish_fixture(*original, converted->html());
-    if (result.state != CommitState::Published) {
-        std::fprintf(stderr, "Write failed; clipboard may have changed. state=%d\n",
-                     static_cast<int>(result.state));
-        return 1;
-    }
-    std::puts("Published HTML + original. Paste in a disposable Word/OneNote document and Notepad.");
     return 0;
 }
 }
@@ -140,27 +128,21 @@ int main(int argc, char** argv) try {
 \[\begin{cases}1&x>0\\0&x\le 0\end{cases}\])", 3}
     };
     if (argc == 2 && std::string_view(argv[1]) == "--check") {
-        for (const auto& s : samples) if (s.name!="native" && probe(s, false)) return 1;
+        for (const auto& s : samples) if (s.name!="native" && probe(s)) return 1;
         return 0;
-    }
-    if (argc == 3 && std::string_view(argv[1]) == "--publish") {
-        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, true);
-    }
-    if (argc == 3 && std::string_view(argv[1]) == "--html") {
-        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, true);
     }
     if (argc==3) {
         const std::string_view cmd=argv[1];
-        if (cmd=="--packet" || cmd=="--default-packet" || cmd=="--wpp-packet" || cmd=="--both-packet") {
-            for (const auto& s:samples) if (s.name==argv[2])
-                return probe(s,false,false,cmd=="--packet" || cmd=="--both-packet",true,
-                             cmd=="--wpp-packet" || cmd=="--both-packet");
+        for (const auto& sample:samples) {
+            if (sample.name!=argv[2]) continue;
+            if (cmd=="--html") return probe(sample,{.emit=Emit::Html});
+            if (cmd=="--wps") return probe(sample,{.emit=Emit::Writer,.wps=true});
+            if (cmd=="--packet" || cmd=="--default-packet" || cmd=="--wpp-packet" || cmd=="--both-packet")
+                return probe(sample,{.emit=Emit::Packet,.wps=cmd=="--packet" || cmd=="--both-packet",
+                                    .wpp=cmd=="--wpp-packet" || cmd=="--both-packet"});
         }
     }
-    if (argc == 3 && std::string_view(argv[1]) == "--wps") {
-        for (const auto& s : samples) if (s.name == argv[2]) return probe(s, false, false, true);
-    }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--wps|--packet|--default-packet|--wpp-packet|--both-packet|--publish base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|laplace|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--wps|--packet|--default-packet|--wpp-packet|--both-packet base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|laplace|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

@@ -76,7 +76,7 @@ cmake --build --preset interactive --parallel
 .\out\interactive\Release\texhop_office_probe.exe --check
 ```
 
-`--check` 只在内存中编码和回读 CF_HTML。需要验证 Word 的 HTML 导入时，在没有打开的 Word 实例且具备桌面版 Word 的环境中，用 PowerShell 7.4 以上运行下列脚本。默认使用临时文件，不写系统剪贴板。
+Office 探针仅链接核心库，使用内置样例。`--check` 在内存中编码和回读 CF_HTML。数据包通过伪端口走标准提交路径，探针没有写入系统剪贴板的命令。需要验证 Word 的 HTML 导入时，在没有打开的 Word 实例且具备桌面版 Word 的环境中，用 PowerShell 7.4 以上运行下列脚本。默认使用临时文件，不写系统剪贴板。
 
 ```powershell
 pwsh -NoProfile -File tests/integration/Test-WordRich.ps1

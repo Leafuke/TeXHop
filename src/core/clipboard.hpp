@@ -139,10 +139,6 @@ public:
     [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
         const std::function<bool()>& enter_commit) noexcept;
 
-protected:
-    [[nodiscard]] CommitResult publish_fixture(std::wstring_view original,
-                                               std::string_view html) noexcept;
-
 private:
     std::unique_ptr<ClipboardPort> port_;
     std::optional<SessionId> session_;

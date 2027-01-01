@@ -5,14 +5,10 @@ namespace {
 using namespace texhop;
 using namespace texhop::testing;
 
-struct TestClipboard final : Clipboard {
-    using Clipboard::Clipboard;
-    using Clipboard::publish_fixture;
-};
 struct Rig {
     std::unique_ptr<Fake> backend{std::make_unique<Fake>()};
     Fake& port{*backend};
-    TestClipboard service{std::move(backend), SessionId{}};
+    Clipboard service{std::move(backend), SessionId{}};
     std::stop_source stop;
     Request request{72, Mode::Manual, port.seq, {}, stop.get_token()};
     int entered{};
@@ -121,11 +117,15 @@ TEST(T08) {
     CHECK(!encode_cf_html(std::string((8u << 20) + 1, 'x')));
     port.audit();
 
-    Rig probe;
-    CHECK(probe.service.publish_fixture(input, fragment).state == State::Published);
-    CHECK(!probe.port.reads && probe.port.at(F::Marker).empty());
-    CHECK(probe.port.at(F::Text) == unicode(input) && probe.port.at(F::Html) == port.at(F::Html));
-    probe.port.audit();
+    auto backend=std::make_unique<Fake>();
+    auto& simulated=*backend;
+    Clipboard no_marker(std::move(backend));
+    Request request{1,Mode::Manual,simulated.seq};
+    const auto sample=no_marker.read(request);
+    CHECK(sample && no_marker.commit(request,*sample,fragment,[]{return true;}).state==State::Published);
+    CHECK(simulated.body_reads==1 && simulated.at(F::Marker).empty());
+    CHECK(simulated.at(F::Text)==unicode(input) && simulated.at(F::Html)==port.at(F::Html));
+    simulated.audit();
 }
 
 TEST(T08_Fixture) {

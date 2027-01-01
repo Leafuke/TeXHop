@@ -494,22 +494,4 @@ CommitResult Clipboard::restore(const Request& request, const Snapshot& original
     return result;
 }
 
-CommitResult Clipboard::publish_fixture(std::wstring_view original, std::string_view html) noexcept {
-    CommitResult result;
-    PreparedWrite data;
-    try {
-        Snapshot fixture;
-        fixture.original = original;
-        result.error = prepare(*port_, fixture, html, std::nullopt, data);
-    } catch (...) {
-        result.error = PrepareFailed;
-    }
-    if (result.error != None || (result.error = port_->open()) != None) return result;
-    publish(*port_, data, result);
-    // There is no backup for the isolated probe's disposable clipboard.
-    if (result.state == CommitState::Restored) result.state = CommitState::TextOnly;
-    finish(*port_, result);
-    return result;
-}
-
 } // namespace texhop
