@@ -466,10 +466,11 @@
   // Cross-check the selection in document order. Do not search for a
   // convenient match elsewhere or merge the two clipboard representations.
   class Correspondence {
-    constructor(text, grid) {
+    constructor(text, grid, maxFormulaBytes) {
       this.original = text;
       this.input = folded(text);
       this.grid = grid;
+      this.maxFormulaBytes = maxFormulaBytes;
       this.edge = 0;
       this.pos = 0;
       this.raw = 0;
@@ -500,7 +501,25 @@
       const next = this.input.slice(this.pos, this.pos+12);
       return /^(?:[•◦▪*-]|\d{1,9}[.)])/.exec(next)?.[0];
     }
-    formula(t, breaks, joined = false) {
+    // Measure the content column in the original line only after consuming
+    // a marker for this HTML item. A folded "1." alone is insufficient.
+    listIndent(marker, parent) {
+      const ordered = parent === "ol" && /^\d/.test(marker);
+      const bullet = parent === "ul" && (marker === "-" || marker === "*");
+      if (!ordered && !bullet) return;
+      const text = this.original;
+      const end = this.offset(this.pos), start = end - marker.length;
+      if (text.slice(start,end) !== marker) return;
+      let line = start, body = end;
+      while (text[line-1] === " ") --line;
+      while (text[body] === " ") ++body;
+      // Markdown allows up to three leading spaces and one to four after
+      // the marker. Tabs and code indentation need a different accounting.
+      if ((line && !/[\r\n]/.test(text[line-1])) || start-line > 3 ||
+          body === end || body-end > 4 || !/\S/.test(text[body] || "")) return;
+      return " ".repeat(body-line);
+    }
+    formula(t, indent, breaks, joined = false) {
       // Include the exact source delimiter when it is available. Do not add
       // one to an HTML-only source which had none.
       this.boundary("math");
@@ -551,14 +570,24 @@
           while (this.original[after] === " " || this.original[after] === "\t") ++after;
           if (after < this.original.length && !/[\r\n]/.test(this.original[after])) mismatch();
         }
-        const raw = unpack(match);
+        // Some Markdown copies indent every continuation, including the
+        // closing delimiter. Reconstruct that exact spelling from HTML.
+        // Keep the original match for literal fallback and WPS sources.
+        let comparison = match;
+        if (indent && t.display && t.literal && !t.evidence && !match.includes("%") &&
+            /[\r\n]/.test(match) &&
+            normalize(match) === normalize(t.literal).replaceAll("\n","\n"+indent)) {
+          if (bytes(match) > this.maxFormulaBytes + 4) limit();
+          comparison = t.literal;
+        }
+        const raw = unpack(comparison);
         if (raw.wrapped && t.literal) {
           if (raw.display !== t.display) mismatch();
           // Include delimiters when checking hard breaks. Trimming the
           // body would hide a missing first or last paragraph boundary.
           const htmlTex = normalize(t.content);
           if (breaks) {
-            if (!sameWrappedText(normalize(match),t.literal,breaks)) mismatch();
+            if (!sameWrappedText(normalize(comparison),t.literal,breaks)) mismatch();
           } else if (raw.tex !== htmlTex && (t.visible !== undefined ||
                      !sameWrappedText(raw.tex,htmlTex))) mismatch();
           if (raw.tex !== htmlTex) t.content = raw.tex;
@@ -632,7 +661,7 @@
   function matchSelection(root, md, doc, text, options, grid) {
     if (!noControl(text)) fail();
     const { html, begin, end } = options;
-    const seen = new Correspondence(text,grid);
+    const seen = new Correspondence(text,grid,options.maxFormulaBytes);
     const events = [];
     let debt = 0, last = -1, fallback = false, code = false;
     const weights = {fg:new Map(), bg:new Map(), size:new Map()};
@@ -735,7 +764,7 @@
         }
         const style = segments[index].s;
         const breaks = take(t.literal.length,false);
-        seen.formula(token,breaks,joined);
+        seen.formula(token,style.listIndent,breaks,joined);
         if (breaks && !token.confirmedLiteral) mismatch();
         if (joined && bytes(token.literal) > doc.options.maxFormulaBytes + 4) limit();
         addEquation(token,style);
@@ -886,7 +915,7 @@
         const number=doc.formulas.length+1;
         try {
           t = atom(n,doc,getText);
-          seen.formula(t);
+          seen.formula(t,s.listIndent);
           if (t.evidence) seen.canReflow=false;
         } catch (e) {
           if (e instanceof Rejection && e.reason.code==="SourceMismatch") conflict(number,"Value");
@@ -937,7 +966,11 @@
       if (group === "li") {
         flush();
         const marker = seen.bullet();
-        if (marker && !folded(getText(n)).startsWith(marker)) seen.match(marker);
+        next.listIndent = undefined;
+        if (marker && !folded(getText(n)).startsWith(marker)) {
+          seen.match(marker);
+          if (text === doc.source && !s.cell) next.listIndent = seen.listIndent(marker,n.parentNode.tagName);
+        }
       }
       let attrs = "";
       if (group === "ol") attrs=listStart(n);
@@ -952,6 +985,7 @@
         s.cell.hasParagraph=true;
       }
       if (group === "td" || group === "th") {
+        next.listIndent = undefined;
         next.cell={node:n,hasParagraph:false};
         for (const field of ["rowspan","colspan"]) {
           const value = attr(n,field);

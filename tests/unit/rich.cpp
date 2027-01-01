@@ -155,6 +155,26 @@ TEST(T246) {
     CHECK(partial && partial->converted()==2 && partial->report().literal==1);
     CHECK(partial->report().first_issue && partial->report().first_issue->formula_number==2);
 }
+TEST(T248) {
+    constexpr auto text="前 $u$\r\n7. 求\\[\r\n   x=\\alpha y\r\n   +2\r\n   \\]\r\n   的值"sv;
+    constexpr auto exact="前 $u$\n7. 求\\[\nx=\\alpha y\n+2\n\\]\n的值"sv;
+    constexpr auto body="<p>前 $u$</p><ol start='7'><li><b>求</b>"
+        "<span data-math-source='x=\\alpha y\n+2' data-math-display='true'>\\[\nx=\\alpha y\n+2\n\\]</span>"
+        "<span>的值</span></li></ol>"sv;
+    const auto page="<div>外🧲 $w$"s+std::string(body)+"外 $z$</div>";
+    const auto r=rich(text,page,body,{.wps=true,.wpp=true});
+    CHECK(r && r->report().path==InputPath::Rich && r->inline_count()==1 && r->display_count()==1);
+    CHECK(!r->report().literal && r->html()==converted(exact,body));
+    CHECK(r->html().contains("<ol start=\"7\"><li><p><strong>求</strong></p><math "));
+    CHECK(r->html().ends_with("</math><p>的值</p></li></ol>"));
+    CHECK(r->report().wps_count==2 && !r->report().wps_literal);
+    for (const auto xml:{r->wps(),r->wpp()}) CHECK(occurrences(xml,"<m:oMath>")==2 && xml.contains("α"));
+    const auto capped=rich(text,body,{},{.max_formula_bytes=16});
+    CHECK(!capped && capped.error().code==ConvertCode::LimitExceeded);
+    const auto bad=rich("前 $u$\n7. 求\\[\n   x=\\alphay\n   +2\n   \\]\n   的值",body);
+    CHECK(!bad && bad.error().code==ConvertCode::SourceMismatch && bad.error().formula_number==2 &&
+          bad.error().conflict==Conflict::Value);
+}
 TEST(T45) {
     const auto raw = resource(IDR_LECTURE_TEXT);
     auto result = rich(raw,resource(IDR_LECTURE_HTML));

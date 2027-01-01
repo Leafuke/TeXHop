@@ -780,6 +780,60 @@ test("T79. Partial lists retain their actual start and nested counters",()=>{
   assert.match(out.html,/^<ol start="5">.*<ol start="8">/);
   assert.equal(out.total,2);
 });
+test("T248. A list marker accounts for exactly one indent on every display continuation", () => {
+  const tex = "x=\\alpha y\n  +\\text{a b}";
+  const block = "\\[\n"+tex+"\n\\]";
+  const atom = '<span data-math-source="'+tex+'" data-math-display="true">'+block+'</span>';
+  for (const [tag,marker] of [["ol","5. "],["ol","12) "],["ul","- "]]) {
+    const prefix = marker === "12) " ? "  " : "";
+    const pad = " ".repeat(prefix.length + marker.length);
+    const display = block.replaceAll("\n","\n"+pad);
+    const item = "<li><b>求</b>"+atom+"<span>结果</span></li>";
+    const body = "<p>先 $u$</p><"+tag+">"+item+"</"+tag+"><p>尾 $v$</p>";
+    const html = "<div>外 $w$"+body+"外 $w$</div>";
+    const source = "先 $u$\n"+prefix+marker+"求"+display+"\n"+pad+"结果\n尾 $v$";
+    const exact = selected(source.replace(display,block),html,body);
+    assert.equal(exact.total,3);
+    for (const eol of ["\n","\r\n","\r"]) {
+      const text = source.replaceAll("\n",eol);
+      const result = convert(text,{html,begin:html.indexOf(body),end:html.indexOf(body)+body.length,wps:true});
+      assert.equal(result.html,exact.html);
+      assert.equal(result.route,1);
+      assert.equal(result.literal,0);
+      assert.equal(result.sources[1].source,display.replaceAll("\n",eol));
+      assert.match(result.html,/<li><p><strong>求<\/strong><\/p><math [^>]*display="block"/);
+    }
+    assert.equal(selected(source,body.replace(atom,block)).html,exact.html);
+  }
+});
+
+test("T249. List indentation never masks a source conflict or spills into other formulas", () => {
+  const tex = "x=\\alpha y\n+\\text{a b}";
+  const display = "\\[\n"+tex+"\n\\]";
+  const indented = display.replaceAll("\n","\n   ");
+  const item = '<li>求<span data-math-source="'+tex+'" data-math-display="true">'+display+"</span></li>";
+  const html = "<ol>"+item+"</ol>";
+  const source = "1. 求"+indented;
+  assert.equal(selected(source,html).displayCount,1);
+  for (const bad of [
+    source.replace("   +","  +"), source.replace("   +","    +"), source.replace("   \\]","\\]"),
+    source.replace("   +","\t+"), source.replace("alpha y","alphay"), source.replace("a b","ab"),
+    source.replace("\n   +"," +"), source.replace("+","-"),source.replace("1. ","")
+  ]) assert.equal(selected(bad,html).code,"SourceMismatch");
+  assert.equal(selected("求"+indented,"<p>"+item.slice(4,-5)+"</p>").code,"SourceMismatch");
+  assert.equal(selected("1. 求\\(x\n   +2\\)","<ol><li>求\\(x\n+2\\)</li></ol>").code,"SourceMismatch");
+  assert.equal(selected("1. 求\n2. "+indented,"<ol><li>求</li><li>2. "+display+"</li></ol>").code,
+               "SourceMismatch");
+  assert.equal(selected(source,html.replace("a b","ab")).code,"SourceMismatch");
+  const repeat = selected(source+"\n2. 求"+indented.replace("+","-"),"<ol>"+item+item+"</ol>");
+  assert.equal(repeat.formulaNumber,2);
+  assert.equal(repeat.conflict,"Value");
+  assert.equal(selected(source.replace("x=","x%="),html.replaceAll("x=","x%=")).code,"SourceMismatch");
+  assert.equal(selected(source.replace("x=","\\htmlClass{a}{x}="),
+    html.replaceAll("x=","\\htmlClass{a}{x}=")).code,"ForbiddenCommand");
+  assert.equal(convert(source,{html,begin:0,end:html.length,maxFormulaBytes:tex.length}).code,"LimitExceeded");
+});
+
 test("T80. Paragraph boundaries, safe spacing and merged cells",()=>{
   const s=selected("标题 前 $a$，后。 引用 $b$ C D",'<h2 style="margin-top:14px">标题</h2><p style="margin-bottom:6pt; background:url(x)">前 $a$，后。</p><blockquote>引用 $b$</blockquote><hr><table><colgroup><col></colgroup><tr><td colspan="2"><p>C</p><p>D</p></td></tr></table>');
   assert.match(s.html,/<h2 style="margin-top:8pt">标题/);

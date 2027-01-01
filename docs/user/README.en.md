@@ -129,6 +129,8 @@ Appearance, notification preferences and the guide flag are stored in `appearanc
 
 TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. Verified KaTeX roots, vectors and matrices retain their math structure without the duplicate drawings.
 
+**Celsius and Chinese punctuation** can appear directly in equations such as `\(25℃\)` and `\(A、B、C\)`. TeXHop preserves `℃` and `、，。；：！？` as written. Use ASCII characters or LaTeX commands for mathematical brackets and operators.
+
 ### Equation labels and numbers
 
 Starting with 0.12.1, you can copy the following examples with their equation delimiters.
@@ -140,6 +142,8 @@ Starting with 0.12.1, you can copy the following examples with their equation de
 ## Copying from AI conversations
 
 - Select complete paragraphs for headings and lists. Include the entire fraction, root or matrix. If the original selection cannot be verified, try Markdown from **Copy response**.
+- For a multi-line display equation in a list, copy the item number or bullet along with the equation. TeXHop checks the list indentation on each continuation line and preserves spaces and line breaks inside the equation.
+- Select the whole table when copying equations in a table. When **Copy response** provides both Markdown and HTML tables, TeXHop checks the text and equations in each cell and keeps the HTML layout. Missing columns, shifted equations or incompatible merged cells leave the clipboard unchanged.
 - A KaTeX selection can include visual text, a math tree and a source annotation for one equation. TeXHop checks these together. If a page removes drawings, complete delimited source helps verify the remaining structure. Elements marked `role="math"` can also provide `data-latex` or `data-tex`. Conflicts leave the clipboard unchanged.
 - The same six complex equations have been checked as Markdown, KaTeX, native MathML and HTML source fields. Files generated from Markdown and KaTeX passed import, editing, undo and reopen checks in Word for Windows. The maintainer reports successful use with Codex desktop, ChatGPT, DeepSeek and Gemini on the web, and pasting into Word and OneNote. Qwen Chat and Qwen Studio may have compatibility issues. Results depend on the selection, browser and Office version.
 

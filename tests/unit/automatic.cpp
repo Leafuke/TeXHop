@@ -805,6 +805,32 @@ TEST(T247) {
     }
 }
 
+TEST(T249) {
+    constexpr auto text=L"1. 先 $v$\r\n2. 再算\\[\r\n   u=v\r\n   +1\r\n   \\]\r\n   完成";
+    const auto page=[](const std::string& term) {
+        return encode_cf_html("<ol><li>先 $v$</li><li>再算<span data-math-source='u=v\n"+term+
+            "' data-math-display='true'>\\[\nu=v\n"+term+"\n\\]</span>完成</li></ol>").value();
+    };
+    for (auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        Pipeline p;
+        p.port.replace(text);
+        p.port.at(F::Html)=page("+1");
+        const auto original=p.port.contents;
+        const auto r=p.run(mode);
+        CHECK(r.commit.state==State::Published && r.formulas==2 && !r.conversion.literal);
+        CHECK(r.conversion.path==InputPath::Rich && !r.plain_fallback && p.port.at(F::Text)==unicode(text));
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==original);
+        const auto clears=p.port.empties;
+        p.port.replace(text);
+        p.port.at(F::Html)=page("-1");
+        const auto before=p.port.contents;
+        const auto bad=p.run(mode);
+        CHECK(bad.commit.state==State::Unchanged && bad.conversion_error &&
+              bad.conversion_error->code==ConvertCode::SourceMismatch && bad.conversion_error->formula_number==2);
+        CHECK(p.port.empties==clears && p.port.contents==before);
+    }
+}
+
 TEST(T109_Word) {
     Pipeline p;
     p.port.source=L"WINWORD.EXE";
