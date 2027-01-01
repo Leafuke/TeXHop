@@ -1,3 +1,4 @@
+#include "engine/quickjs_engine.hpp"
 #include "test.hpp"
 #include "fake_port.hpp"
 #include "app/reader_client.hpp"
@@ -10,7 +11,7 @@
 using namespace texhop;
 using namespace std::literals;
 namespace {
-const engine::Context unlimited{{},engine::Clock::time_point::max()};
+const RenderControl unlimited{{},RenderClock::time_point::max()};
 std::string math(std::string_view source) {
     auto control=unlimited;
     Limits limits;

@@ -12,7 +12,7 @@ struct Style {
 };
 
 std::string checked_zip(std::span<const ZipPart> parts,std::string_view main_part,
-                        std::size_t count,const engine::Context& control,std::size_t limit);
+                        std::size_t count,const RenderControl& control,std::size_t limit);
 
 // Art::Text ClipFormat contains one text body. It supports text at the
 // insertion point, unlike a GVML shape which creates a separate box.
@@ -29,6 +29,6 @@ public:
     void begin_row();
     void cell(unsigned width);
     void end_row();
-    std::string build(std::string_view links,std::size_t count,const engine::Context& control,std::size_t limit);
+    std::string build(std::string_view links,std::size_t count,const RenderControl& control,std::size_t limit);
 };
 }

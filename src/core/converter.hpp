@@ -49,8 +49,12 @@ struct ConversionReport {
     std::size_t wps_count{}, wps_literal{}, first_wps_issue{}; // WPS-only fallback excludes common literals.
     SourceProof proof{};
 };
+struct Utf16Range {
+    std::size_t begin{},end{}; // Half-open, never a UTF-8 byte offset.
+    bool operator==(const Utf16Range&) const = default;
+};
 struct FormulaOccurrence {
-    std::size_t begin{},end{}; // Half-open UTF-16 span in the original Unicode input.
+    Utf16Range range;
     bool display{},literal{};
     std::string tex;
     bool operator==(const FormulaOccurrence&) const = default;

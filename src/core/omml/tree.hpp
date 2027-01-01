@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/quickjs_engine.hpp"
+#include "core/render_model.hpp"
 #include <span>
 #include <utility>
 
@@ -16,8 +16,8 @@ struct Node {
     }
 };
 
-inline void check(const engine::Context& control) {
-    if (auto reason=control.interruption()) throw ConvertReason{*reason,{},{}};
+inline void check(const RenderControl& control) {
+    control.check();
 }
 inline void require(bool ok) {
     if (!ok) throw ConvertReason{ConvertCode::InvalidStructure,{},{}};
@@ -54,7 +54,7 @@ struct Buffer {
 // Only a known, locally unrepresentable equation permits literal fallback.
 // Structural, cancellation and budget failures always abort the entire job.
 struct Unsupported {};
-std::string equation(const Node& math,const engine::Context& control);
+std::string equation(const Node& math,const RenderControl& control);
 struct Packages { std::string writer, presentation; };
-Packages package(const Node& root,engine::Output& output,const engine::Context& control,const Limits& limits);
+Packages package(const Node& root,RenderOutput& output,const RenderControl& control,const Limits& limits);
 }

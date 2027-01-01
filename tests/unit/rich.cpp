@@ -1,5 +1,6 @@
 #include "fake_port.hpp"
 #include "core/validate.hpp"
+#include "core/render_model.hpp"
 #include <algorithm>
 #include <array>
 #include <string>
@@ -398,7 +399,7 @@ TEST(T65) {
     CHECK(occurrences(t,"<mtd>")==8 && !t.contains("maligngroup"));
 }
 TEST(T66) {
-    const engine::Context c{{},engine::Clock::time_point::max()};
+    const RenderControl c{{},RenderClock::time_point::max()};
     const auto m=math("$x$");
     for (auto bad : {"<span style='display:none'>x</span>","<li>lost</li>",
          "<span style='color:#00FF00;background:url(bad)'>x</span>",
@@ -473,7 +474,7 @@ TEST(T80) {
     CHECK(s.contains("</math>，后。</p><blockquote>") && s.contains("</blockquote><hr /><table>"));
     CHECK(s.contains("<td colspan=\"2\">C<br />D</td>"));
     const auto m=math("$x$");
-    const engine::Context c{{},engine::Clock::time_point::max()};
+    const RenderControl c{{},RenderClock::time_point::max()};
     for (auto bad:{"<h1 style='margin-top:100pt'>x</h1>","<p style='margin-top:4pt;background:url(x)'>x</p>",
                   "<ol start='-2'><li>x</li></ol>","<ol><li value='bad'>x</li></ol>"})
         CHECK(!validate_fragment({m+bad,1,0},c));
@@ -604,6 +605,13 @@ TEST(T234) {
 }
 
 TEST(T235) {
+    constexpr auto mixed="a🧲\r\n中文"sv;
+    const auto units=html_selection({mixed,mixed,mixed.substr(5)});
+    CHECK(units && units->begin==3 && units->end==7);
+    const std::string other{mixed};
+    CHECK(!html_selection({mixed,mixed,other}));
+    CHECK(!html_selection({mixed,mixed,mixed.substr(2)}));
+    CHECK(!html_selection({mixed,mixed,mixed.substr(0,4)}));
     const auto source=resource(IDR_COMPLEX),page=resource(IDR_COMPLEX_KATEX);
     const DecodedHtml html{page,page,page};
     std::stop_source stop;

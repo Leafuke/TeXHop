@@ -1,35 +1,15 @@
 #include "engine/quickjs_engine.hpp"
-#include "core/resource.hpp"
-#include "core/unicode.hpp"
+#include "engine/js_host.hpp"
 #include "ids.h"
-#include <quickjs.h>
 #include <algorithm>
-#include <array>
-#include <cmath>
-#include <memory>
 #include <utility>
-#include <vector>
 
 namespace texhop::engine {
-std::optional<ConvertCode> Context::interruption() const noexcept {
-    if (stop.stop_requested()) return ConvertCode::Cancelled;
-    if (Clock::now() >= expires) return ConvertCode::LimitExceeded;
-    return {};
-}
-
 namespace {
-using Runtime = std::unique_ptr<JSRuntime, decltype(&JS_FreeRuntime)>;
-using JsContext = std::unique_ptr<JSContext, decltype(&JS_FreeContext)>;
-
-int interrupt(JSContext*, void* arg) noexcept {
-    return static_cast<Context*>(arg)->interruption().has_value() ? 1 : 0;
-}
 // Fixed, no-argument progress signal. No user text crosses into the UI.
 JSValue math_found(JSContext* ctx, JSValueConst, int, JSValueConst*) noexcept {
-    const auto* control = static_cast<const Context*>(JS_GetContextOpaque(ctx));
-    try {
-        if (control && control->on_math) (*control->on_math)();
-    } catch (...) {} // Nonessential feedback must never interrupt conversion.
+    const auto* control = static_cast<const RenderControl*>(JS_GetContextOpaque(ctx));
+    if (control) control->found_math();
     return JS_UNDEFINED;
 }
 // Count the same UTF-8 encoding returned to the host without interpreting a
@@ -42,121 +22,6 @@ JSValue output_bytes(JSContext* ctx, JSValueConst, int argc, JSValueConst* args)
     JS_FreeCString(ctx,text);
     return JS_NewInt64(ctx,static_cast<std::int64_t>(n));
 }
-int deny_eval(JSContext* ctx, const JSCompileInfo*, void*) noexcept {
-    JS_ThrowTypeError(ctx, "Dynamic code disabled");
-    return -1;
-}
-
-struct JsFailure { ConvertCode code; };
-
-[[noreturn]] void js_error(JSContext* ctx) {
-    const JSValue ex = JS_GetException(ctx);
-    bool limit = JS_IsNull(ex) || JS_IsUncatchableError(ex);
-    if (!limit && JS_IsError(ex)) {
-        const JSValue msg = JS_GetPropertyStr(ctx, ex, "message");
-        if (JS_IsString(msg)) {
-            const char* str = JS_ToCString(ctx, msg);
-            if (str) {
-                const std::string_view what{str};
-                limit = what.starts_with("out of memory") || what == "Maximum call stack size exceeded"
-                    || what.starts_with("stack overflow");
-                JS_FreeCString(ctx, str);
-            } else limit = true;
-        }
-        JS_FreeValue(ctx, msg);
-    }
-    JS_FreeValue(ctx, ex);
-    // Never propagate an exception string or JS stack to the UI or logs.
-    throw JsFailure{limit ? ConvertCode::LimitExceeded : ConvertCode::EngineError};
-}
-
-// One owning reference per Value. JS_Call arguments borrow these references.
-class Value {
-public:
-    Value(JSContext* ctx, JSValue owned) : ctx_(ctx), value_(owned) {
-        if (JS_IsException(owned)) js_error(ctx);
-    }
-    ~Value() { JS_FreeValue(ctx_, value_); }
-    Value(const Value&) = delete;
-    Value& operator=(const Value&) = delete;
-    JSValue get() const noexcept { return value_; }
-    Value property(const char* name) const {
-        return Value(ctx_, JS_GetPropertyStr(ctx_, value_, name));
-    }
-    void set(const char* name, JSValue owned) const {
-        if (JS_SetPropertyStr(ctx_, value_, name, owned) < 0) js_error(ctx_);
-    }
-    std::optional<std::size_t> number() const {
-        if (JS_IsUndefined(value_) || JS_IsNull(value_)) return {};
-        double val{};
-        if (!JS_IsNumber(value_) || JS_ToFloat64(ctx_, &val, value_) < 0 ||
-            !std::isfinite(val) || val < 0 || val > UINT32_MAX || std::trunc(val) != val)
-            throw JsFailure{ConvertCode::EngineError};
-        return static_cast<std::size_t>(val);
-    }
-    std::string string(std::size_t max_bytes) const {
-        if (!JS_IsString(value_)) throw JsFailure{ConvertCode::EngineError};
-        std::size_t n{};
-        const auto release = [this](const char* ptr) { JS_FreeCString(ctx_, ptr); };
-        std::unique_ptr<const char, decltype(release)> text(JS_ToCStringLen(ctx_, &n, value_), release);
-        if (!text) js_error(ctx_);
-        if (n > max_bytes) throw JsFailure{ConvertCode::LimitExceeded};
-        return {text.get(), n};
-    }
-private:
-    JSContext* ctx_;
-    JSValue value_;
-};
-
-class Engine {
-public:
-    Engine(const Limits& limits, Context& control) {
-        if (!runtime_) throw JsFailure{ConvertCode::LimitExceeded};
-        auto* rt = runtime_.get();
-        JS_SetMemoryLimit(rt, limits.max_js_heap_bytes);
-        JS_SetMaxStackSize(rt, limits.max_js_stack_bytes);
-        JS_SetInterruptHandler(rt, interrupt, &control);
-        JS_SetCanBlock(rt, false);
-        const JSDynamicCodeHooks hooks{nullptr, deny_eval};
-        JS_SetDynamicCodeHooks(rt, &hooks, nullptr);
-        context_.reset(JS_NewContext(rt));
-        if (!context_) throw JsFailure{ConvertCode::LimitExceeded};
-    }
-    JSContext* ctx() const noexcept { return context_.get(); }
-
-    void load(unsigned id, std::vector<uint8_t>* compiled = nullptr) const {
-        // These bytes are compiled from our RCDATA on this thread by this
-        // exact engine binary. Never deserialize input, a file, or an IPC buffer.
-        if (compiled && !compiled->empty()) {
-            const JSValue code = JS_ReadObject(ctx(), compiled->data(), compiled->size(), JS_READ_OBJ_BYTECODE);
-            if (JS_IsException(code)) js_error(ctx());
-            Value result(ctx(), JS_EvalFunction(ctx(), code)); // consumes code
-            return;
-        }
-        // QuickJS requires a readable NUL after the exact source bytes.
-        const std::string source{resource(id)};
-        if (source.empty()) throw JsFailure{ConvertCode::EngineError};
-        const int flags = JS_EVAL_TYPE_GLOBAL | (compiled ? JS_EVAL_FLAG_COMPILE_ONLY : 0);
-        Value code(ctx(), JS_Eval(ctx(), source.c_str(), source.size(), "builtin.js", flags));
-        if (compiled) {
-            std::size_t length{};
-            const auto release = [this](uint8_t* ptr) { js_free(ctx(), ptr); };
-            std::unique_ptr<uint8_t, decltype(release)> bytes(
-                JS_WriteObject(ctx(), &length, code.get(), JS_WRITE_OBJ_BYTECODE), release);
-            if (!bytes) js_error(ctx());
-            compiled->assign(bytes.get(), bytes.get() + length);
-            Value result(ctx(), JS_EvalFunction(ctx(), JS_DupValue(ctx(), code.get())));
-        }
-    }
-    Value function(const char* name) const {
-        const Value global(ctx(), JS_GetGlobalObject(ctx()));
-        return global.property(name);
-    }
-private:
-    Runtime runtime_{JS_NewRuntime(), JS_FreeRuntime};
-    JsContext context_{nullptr, JS_FreeContext};
-};
-
 ConvertCode parse_code(std::string_view name) noexcept {
     if (name == "AlreadyStructured") return ConvertCode::AlreadyStructured;
     if (name == "SourceMismatch") return ConvertCode::SourceMismatch;
@@ -188,24 +53,20 @@ ConvertReason reason_from(const Value& result) {
 }
 } // namespace
 
-std::expected<Output, ConvertReason> render(std::string_view markdown, const Limits& limits,
-                                            Context& control) try {
-    const auto loading = Clock::now();
+RenderResult render(std::string_view markdown,const Limits& limits,RenderControl& control) try {
+    const auto loading = RenderClock::now();
     Engine js(limits, control);
-    // Keep only immutable resource bytecode. Pure Markdown never loads parse5.
-    static constexpr std::array<unsigned, 8> scripts{
-        IDR_KATEX, IDR_MARKDOWN, IDR_TEX_PLUGIN, IDR_MATH_RULES, IDR_OFFICE_MATH,
-        IDR_CONVERT, IDR_PARSE5, IDR_RICH_INPUT};
-    thread_local std::array<std::vector<uint8_t>, scripts.size()> compiled;
-    for (std::size_t i = 0; i < scripts.size(); ++i) {
-        if (!control.rich && (scripts[i] == IDR_PARSE5 || scripts[i] == IDR_RICH_INPUT)) continue;
-        if (const auto why = control.interruption()) throw JsFailure{*why};
-        js.load(scripts[i], &compiled[i]);
-    }
+    js.load_scripts(control);
     if (control.times) {
-        control.times->load=Clock::now()-loading;
+        control.times->load=RenderClock::now()-loading;
         control.times->rendering=true;
     }
+    return render_loaded(js,markdown,limits,control);
+} catch (JsFailure why) {
+    return std::unexpected(ConvertReason{control.interruption().value_or(why.code), {}, {}});
+}
+
+RenderResult render_loaded(const Engine& js,std::string_view markdown,const Limits& limits,RenderControl& control) try {
     JSContext* ctx = js.ctx();
     const auto entry = js.function("convert");
     const Value input(ctx, JS_NewStringLen(ctx, markdown.data(), markdown.size()));
@@ -217,18 +78,11 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
     }
     if (const auto* rich = control.rich) {
         const auto html = rich->context;
-        // CF_HTML uses UTF-8 byte offsets. parse5 uses the JS string's UTF-16
-        // indices. Compute both boundaries before any entity or CRLF decoding.
-        const auto first = reinterpret_cast<std::uintptr_t>(rich->selection.data()) -
-                           reinterpret_cast<std::uintptr_t>(html.data());
-        if (first > html.size() || rich->selection.size() > html.size() - first)
-            throw JsFailure{ConvertCode::InvalidInput};
-        const auto before = utf16_length(html.substr(0, first));
-        const auto selected = utf16_length(rich->selection);
-        if (!before || !selected) throw JsFailure{ConvertCode::InvalidInput};
-        options.set("html", JS_NewStringLen(ctx, html.data(), html.size()));
-        options.set("begin", JS_NewInt32(ctx, *before));
-        options.set("end", JS_NewInt32(ctx, *before + *selected));
+        const auto range=html_selection(*rich);
+        if (!range) throw JsFailure{ConvertCode::InvalidInput};
+        options.set("html",JS_NewStringLen(ctx,html.data(),html.size()));
+        options.set("begin",JS_NewUint32(ctx,static_cast<std::uint32_t>(range->begin)));
+        options.set("end",JS_NewUint32(ctx,static_cast<std::uint32_t>(range->end)));
     }
     options.set("maxInputBytes", JS_NewUint32(ctx, static_cast<uint32_t>(limits.max_input_bytes)));
     options.set("enableSingleDollar", JS_NewBool(ctx, limits.enable_single_dollar));
@@ -263,7 +117,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
             (issue->formula_number && (*issue->formula_number == 0 || *issue->formula_number > *total)))
             throw JsFailure{ConvertCode::InvalidStructure};
     }
-    Output output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
+    RenderOutput output{result.property("html").string(limits.max_output_bytes), *inlines, *displays,
         {*preserved, *literal, static_cast<InputPath>(*route), issue, *objects!=0}};
     const auto unverified=result.property("unverified").number();
     if (!unverified || *unverified>1 || (*unverified && output.report.path!=InputPath::Rich))
@@ -289,7 +143,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
             previous=*end;
             failed+=*kept;
             if (!*kept) blocks+=*display;
-            output.occurrences.push_back({*begin,*end,*display!=0,*kept!=0,std::move(tex)});
+            output.occurrences.push_back({{*begin,*end},*display!=0,*kept!=0,std::move(tex)});
         }
         if (failed!=*literal || blocks!=*displays) throw JsFailure{ConvertCode::InvalidStructure};
     }
@@ -320,7 +174,7 @@ std::expected<Output, ConvertReason> render(std::string_view markdown, const Lim
 
 bool check_bridge(std::string_view value) noexcept try {
     const Limits limits;
-    Context control{{}, Clock::now() + limits.conversion_timeout};
+    RenderControl control{{}, RenderClock::now() + limits.conversion_timeout};
     Engine js(limits, control);
     js.load(IDR_ECHO);
     const auto echo = js.function("echo");

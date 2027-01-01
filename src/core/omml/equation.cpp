@@ -28,7 +28,7 @@ View accent(View s) {
     return s;
 }
 class Writer : public Buffer {
-    const engine::Context& control;
+    const RenderControl& control;
     void property(View name,View value) {
         add("<m:");add(name);add(" m:val=\"");text(value);add("\"/>");
     }
@@ -196,7 +196,7 @@ class Writer : public Buffer {
         if (n.tag=="munderover") {add("</m:e>");arg("lim",c[2],style);add("</m:limUpp>");}
     }
 public:
-    explicit Writer(const engine::Context& ctx):control(ctx) {}
+    explicit Writer(const RenderControl& ctx):control(ctx) {}
     void write(const Node& n,View style={}) {
         check(control);
         const auto& tag=n.tag;
@@ -244,7 +244,7 @@ public:
 };
 } // namespace
 
-std::string equation(const Node& math,const engine::Context& control) {
+std::string equation(const Node& math,const RenderControl& control) {
     Writer out(control);
     const bool display=math.attr("display")=="block";
     if (display) out.add("<m:oMathPara>");

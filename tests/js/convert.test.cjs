@@ -1,5 +1,4 @@
-// Optional developer checks: node --test tests/js/convert.test.cjs
-// Use exactly the scripts embedded by the native build. No npm install.
+// Run after building texhop_contract. No npm install or desktop access.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -8,15 +7,14 @@ const vm = require("node:vm");
 
 const read = path => readFileSync(resolve(__dirname, "../..", path), "utf8");
 const ctx = vm.createContext({ console: undefined });
-for (const file of ["third_party/js/katex.min.js", "third_party/js/markdown-it.umd.min.js",
-                    "third_party/js/cdn.umd.js", "third_party/js/parse5.min.js", "scripts/math-rules.js",
-                    "scripts/office-math.js", "scripts/rich-input.js", "scripts/convert.js"]) {
-  vm.runInContext(read(file), ctx, { filename: file });
-}
-const convert = (doc, options) => ctx.convert(doc, {
-  enableSingleDollar: true, maxFormulas: 500, maxFormulaBytes: 30000, maxOutputBytes: 8 << 20,
-  ...options
-});
+vm.runInContext(read("third_party/js/katex.min.js"),ctx);
+const {batch,run,request} = require("./native.cjs");
+let calls;
+const convert = (text, options, fault) => {
+  const [row] = batch([{text,options,fault}]);
+  calls = row.calls;
+  return row.result;
+};
 
 function success(source, inline, display, options) {
   const result = convert(source, options);
@@ -30,8 +28,8 @@ function success(source, inline, display, options) {
   return result.html;
 }
 
-function failure(source, code, options) {
-  const result = convert(source, options);
+function failure(source, code, options, fault) {
+  const result = convert(source, options, fault);
   assert.equal(result.code, code);
   assert.ok(Object.keys(result).every(key => ["code", "inputByte", "formulaNumber"].includes(key)));
   return result;
@@ -301,44 +299,23 @@ test("T240. Circled numbers are text labels, not a general exemption for unknown
   const partial = convert("$\\text{①}$ $\\text{☃}$ $v_{入口}$");
   assert.deepEqual([partial.inlineCount,partial.literal,partial.firstIssue.formulaNumber],[2,1,2]);
   failure("$\\text{①}\\htmlClass{a}{b}$","ForbiddenCommand");
-  const render = ctx.katex.renderToString;
-  try {
-    for (const alter of [
-      raw => raw.replace("①①","①"), raw => raw.replace("入","出"),
-      raw => raw.replaceAll("msub","msup")
-    ]) {
-      ctx.katex.renderToString = (tex,opts) => alter(render(tex,opts));
-      failure("$x_入+\\text{①①}$","InvalidStructure");
-    }
-  } finally {
-    ctx.katex.renderToString = render;
-  }
+  // Drop a repeated circled number, replace a Han label, swap sub/sup.
+  for (const fault of [1,2,3])
+    failure("$x_入+\\text{①①}$","InvalidStructure",{},fault);
 });
 
 test("T21. Reject damaged renderer output and propagate runtime faults to the host", () => {
-  const render = ctx.katex.renderToString;
-  try {
-    for (const alter of [
-      raw => raw + raw, raw => raw.replace("xmlns", "bad"),
-      raw => raw.replace("<mi>x</mi>", ""), raw => raw.replace("<mi>x</mi>", "<merror>x</merror>"),
-      raw => raw.replace("<mi>x</mi>", "<mo><mover><mo>x</mo><mi>y</mi></mover></mo>"),
-      raw => raw.replace("<mi>x</mi>", "<mtext>\\href</mtext>"),
-      raw => raw.replace("<mi>", '<mi onclick="bad">'),
-      raw => raw.replace("<mi>x</mi>", "<mfrac><mi>x</mi></mfrac>"),
-      raw => raw.replace("</mrow>", "</mrow><mrow><mi>x</mi></mrow>"),
-      raw => raw.replace("</mrow>", "</mrow><!--marker-->")
-    ]) {
-      ctx.katex.renderToString = (tex, opts) => tex === "x" ? alter(render(tex, opts)) : render(tex, opts);
-      const fail = failure("$a$ $x$", "InvalidStructure");
-      assert.equal(fail.formulaNumber, 2);
-    }
-    const fault = new Error("interrupted");
-    ctx.katex.renderToString = () => { throw fault; };
-    assert.throws(() => convert("$x$"), error => error === fault);
-  } finally {
-    ctx.katex.renderToString = render;
+  // Duplicate root, namespace, missing token, merror, nesting, leaked
+  // command, event attribute, short fraction, extra root child, comment.
+  for (let fault=4;fault<=13;++fault) {
+    const fail = failure("$a$ $x$","InvalidStructure",{},fault);
+    assert.equal(fail.formulaNumber,2);
+    assert.equal(fail.inputByte,4);
   }
-  success("$x$", 1, 0);
+  const [bad,next] = batch([{text:"$x$",fault:14},{text:"$x$"}]);
+  assert.deepEqual(bad.result,{code:"EngineError"});
+  assert.equal(next.result.inlineCount,1);
+  assert.equal(next.result.html,success("$x$",1,0));
 });
 
 test("T22. Inclusive counts, UTF-8 formula and final HTML budgets", () => {
@@ -366,31 +343,24 @@ function selected(text, html, selection=html) {
 }
 
 test("T233. Markdown retries parse each original HTML selection only once", () => {
-  const parser = ctx.TeXHopHTML;
   const inputs = [];
-  // Formula validation also parses small MathML and SVG fragments. Count
-  // only the source page, for both document and fragment entry points.
-  const track = method => (html, opts) => {
-    if (opts?.sourceCodeLocationInfo) inputs.push(method);
-    return parser[method](html,opts);
-  };
-  ctx.TeXHopHTML = {...parser, parse:track("parse"), parseFragment:track("parseFragment")};
-  try {
-    const clip = "$x$ <b>标题 🧲</b><img hidden> " + ctx.katex.renderToString("y^2");
-    const page = "<html><body>左 " + clip + " 右</body></html>";
-    const marked = "$x$ **标题 🧲** $y^2$";
-    const result = selected(marked,page,clip);
-    assert.deepEqual(inputs,["parse"]);
-    assert.equal(result.total,2);
-    assert.equal(result.preserved,1);
-    assert.equal(result.hasObjects,1);
-    assert.equal(result.html,selected("$x$ 标题 🧲 $y^2$",clip).html);
-    assert.equal(selected(marked,clip.replace("标题","不同")).code,"SourceMismatch");
-    assert.equal(selected(marked,page,clip).html,result.html);
-    assert.deepEqual(inputs,["parse","parseFragment","parseFragment","parse"]);
-  } finally {
-    ctx.TeXHopHTML = parser;
+  function check(...args) {
+    const result = selected(...args);
+    inputs.push(...calls.source);
+    return result;
   }
+  const clip = "$x$ <b>标题 🧲</b><img hidden> " + ctx.katex.renderToString("y^2");
+  const page = "<html><body>左 " + clip + " 右</body></html>";
+  const marked = "$x$ **标题 🧲** $y^2$";
+  const result = check(marked,page,clip);
+  assert.deepEqual(inputs,["parse"]);
+  assert.equal(result.total,2);
+  assert.equal(result.preserved,1);
+  assert.equal(result.hasObjects,1);
+  assert.equal(result.html,check("$x$ 标题 🧲 $y^2$",clip).html);
+  assert.equal(check(marked,clip.replace("标题","不同")).code,"SourceMismatch");
+  assert.equal(check(marked,page,clip).html,result.html);
+  assert.deepEqual(inputs,["parse","parseFragment","parseFragment","parse"]);
 });
 
 test("T234. Rechecking Markdown never skips a boundary, budget or occurrence", () => {
@@ -422,21 +392,14 @@ test("T244. Markdown and HTML tables agree cell by cell, retaining the selected 
     '\t<td><span data-math-source="v_k" data-math-display="false">\\(v_k\\)</span></td></tr></tbody></table>';
   const page = "<html><body>外 $u$" + table + "尾 $w$</body></html>";
   const direct = selected(tsv,page,table);
-  const parser = ctx.TeXHopHTML;
-  let parses = 0;
-  ctx.TeXHopHTML = {...parser, parse(...args) { ++parses; return parser.parse(...args); }};
-  try {
-    const r = selected(md,page,table);
-    assert.equal(parses,1);
-    assert.equal(r.route,1);
-    assert.equal(r.inlineCount,2);
-    assert.equal(r.literal,0);
-    assert.equal(r.html,direct.html);
-    assert.match(r.html,/<td><strong>值<\/strong><\/td><td><math .*<\/math><\/td><td><math .*<msub>/);
-    assert.doesNotMatch(r.html,/外|尾/);
-  } finally {
-    ctx.TeXHopHTML = parser;
-  }
+  const r = selected(md,page,table);
+  assert.deepEqual(calls.source,["parse"]);
+  assert.equal(r.route,1);
+  assert.equal(r.inlineCount,2);
+  assert.equal(r.literal,0);
+  assert.equal(r.html,direct.html);
+  assert.match(r.html,/<td><strong>值<\/strong><\/td><td><math .*<\/math><\/td><td><math .*<msub>/);
+  assert.doesNotMatch(r.html,/外|尾/);
   const second = "列名 | **符号**\n---|---\na\\|b | $z$\n空 | |";
   const other = "<table><tr><th>列名</th><th><b>符号</b></th></tr>" +
     "<tr><td>a|b</td><td>$z$</td></tr><tr><td>空</td><td></td></tr></table>";
@@ -503,18 +466,9 @@ test("T246. Celsius and Chinese punctuation survive as text with all other stric
   const partial = convert("$1℃$ $☃$ $A、B$ $1℃$");
   assert.deepEqual([partial.inlineCount,partial.literal,partial.firstIssue.formulaNumber],[3,1,2]);
   assert.equal(selected("$1℃$","<span data-math-source='2℃'>$1℃$</span>").code,"SourceMismatch");
-  const render = ctx.katex.renderToString;
-  try {
-    for (const change of [
-      raw => raw.replace("<mtext>℃</mtext>","<mi>℃</mi>"),
-      raw => raw.replace("<mtext>、</mtext>","<mtext>，</mtext>")
-    ]) {
-      ctx.katex.renderToString = (tex, opts) => change(render(tex,opts));
-      failure("$1℃+A、B、C$","InvalidStructure");
-    }
-  } finally {
-    ctx.katex.renderToString = render;
-  }
+  // Alter the node type of ℃ and change one punctuation mark.
+  for (const fault of [15,16])
+    failure("$1℃+A、B、C$","InvalidStructure",{},fault);
 });
 
 test("T45–T48. Only the selected UTF-16 range is used, with its ancestor style", () => {
@@ -1067,4 +1021,21 @@ test("WPS does not invent TeX from visible native text or renumber across litera
   assert.deepEqual(Array.from(r.sources,s=>[s.number,s.source]),[[1,""],[3,"$x$"]]);
   assert.equal(convert("x $\\bad$ $y$",{html,begin:0,end:html.length,maxInputBytes:1<<20,wps:true}).code,
                "SourceMismatch");
+});
+
+test("Reject truncated test frames, invalid lengths, flags and fault numbers", () => {
+  const frame = request(1,{text:"$x$"});
+  const source="🧲 $x$";
+  const size=Buffer.byteLength(source);
+  success(source,1,0,{maxInputBytes:size});
+  failure(source,"LimitExceeded",{maxInputBytes:size-1});
+  failure("$x$","LimitExceeded",{maxInputBytes:2});
+  for (const input of [frame.subarray(0,23),frame.subarray(0,-1),request(7,{text:"$x$"}),
+                       Buffer.concat([frame,frame]),Buffer.concat([frame,request(3,{text:"$y$"})])])
+    assert.equal(run(input).status,2);
+  for (const [field,value] of [[0,0],[2,8],[4,501],[8,1],[9,1],[10,0xffffffff],[11,17]]) {
+    const invalid = Buffer.from(frame);
+    invalid.writeUInt32LE(value,4*field);
+    assert.equal(run(invalid).status,2);
+  }
 });

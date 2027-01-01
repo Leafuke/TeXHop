@@ -1,3 +1,4 @@
+#include "engine/quickjs_engine.hpp"
 #include "core/converter.hpp"
 #include "core/unicode.hpp"
 #include "core/validate.hpp"
@@ -41,7 +42,7 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
         !limits.max_js_stack_bytes || !limits.max_js_heap_bytes ||
         markdown.size() > limits.max_input_bytes) return fail(ConvertCode::LimitExceeded);
 
-    engine::Context control{stop, engine::Clock::now() + limits.conversion_timeout, on_math ? &on_math : nullptr, rich, times};
+    RenderControl control{stop, RenderClock::now() + limits.conversion_timeout, on_math ? &on_math : nullptr, rich, times};
     if (!valid_utf8(markdown) || markdown.find('\0') != std::string_view::npos)
         return fail(ConvertCode::InvalidInput);
     if (rich) {
@@ -51,20 +52,20 @@ Conversion Converter::convert(std::string_view markdown, const Limits& limits,
     }
     if (!rich && markdown.find_first_of("$\\") == std::string_view::npos) return fail(ConvertCode::NoMath);
 
-    const auto start = engine::Clock::now();
+    const auto start = RenderClock::now();
     if (times) times->loading=true;
     auto raw = engine::render(markdown, limits, control);
     if (times) {
-        if (times->rendering) times->render=engine::Clock::now()-start-times->load;
-        else times->load=engine::Clock::now()-start;
+        if (times->rendering) times->render=RenderClock::now()-start-times->load;
+        else times->load=RenderClock::now()-start;
     }
     if (const auto reason = control.interruption()) return fail(*reason);
     if (!raw) return std::unexpected(raw.error());
     struct CheckTime {
         ConversionTimes* times;
-        engine::Clock::time_point start;
-        ~CheckTime() { if (times) times->validation=engine::Clock::now()-start; }
-    } check_time{times,engine::Clock::now()};
+        RenderClock::time_point start;
+        ~CheckTime() { if (times) times->validation=RenderClock::now()-start; }
+    } check_time{times,RenderClock::now()};
     if (times) times->checking=true;
     const auto roots = raw->inline_count + raw->display_count;
     if (!roots || raw->report.preserved > roots ||

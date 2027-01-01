@@ -1,3 +1,4 @@
+#include "engine/quickjs_engine.hpp"
 #include "test.hpp"
 #include "core/converter.hpp"
 #include "core/resource.hpp"
@@ -190,7 +191,7 @@ TEST(T20) {
     CHECK(s.contains("中文") && s.contains("mathcolor=\"red\""));
 }
 TEST(T21) {
-    const engine::Context control{{}, engine::Clock::time_point::max()};
+    const RenderControl control{{}, RenderClock::time_point::max()};
     const std::string start = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">";
     const auto math = start + "<mi>x</mi></math>";
     CHECK(validate_fragment({math, 1, 0}, control));

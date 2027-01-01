@@ -258,8 +258,8 @@ struct Capture {
 };
 } // namespace
 
-std::expected<void, ConvertCode> validate_fragment(const engine::Output& output,
-                                                   const engine::Context& control,omml::Node* tree) {
+std::expected<void, ConvertCode> validate_fragment(const RenderOutput& output,
+                                                   const RenderControl& control,omml::Node* tree) {
     constexpr auto invalid = std::unexpected(ConvertCode::InvalidStructure);
     if (output.html.empty() || !(output.inline_count || output.display_count) ||
         output.html.size() > budget::output_bytes || output.html.find('\0') != std::string::npos ||

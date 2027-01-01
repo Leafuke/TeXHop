@@ -17,7 +17,7 @@ constexpr View start=R"(<w:document xmlns:w="http://schemas.openxmlformats.org/w
 
 // Parse generated parts a second time independently of the source tree.
 // All names are fixed by the writers. Values from the tree are XML escaped.
-std::size_t inspect_xml(View xml,const engine::Context& control) {
+std::size_t inspect_xml(View xml,const RenderControl& control) {
     using Microsoft::WRL::ComPtr;
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(xml.data()),static_cast<UINT>(xml.size())));
@@ -44,7 +44,7 @@ std::size_t inspect_xml(View xml,const engine::Context& control) {
 } // namespace
 
 std::string checked_zip(std::span<const ZipPart> parts,std::string_view main_part,
-                        std::size_t count,const engine::Context& control,std::size_t limit) {
+                        std::size_t count,const RenderControl& control,std::size_t limit) {
     budget(limit>=22 && limit<=Buffer::capacity);
     std::size_t remaining=limit-22;
     for (const auto& part:parts) {
@@ -80,8 +80,8 @@ View css(View declarations,View key) {
 }
 
 class Document : public Buffer {
-    engine::Output& output;
-    const engine::Context& control;
+    RenderOutput& output;
+    const RenderControl& control;
     const Limits& limits;
     bool writer;
     std::optional<Presentation> slides;
@@ -352,7 +352,7 @@ class Document : public Buffer {
         if (block) finish_paragraph();
     }
 public:
-    Document(engine::Output& o,const engine::Context& ctx,const Limits& flags)
+    Document(RenderOutput& o,const RenderControl& ctx,const Limits& flags)
         :output(o),control(ctx),limits(flags),writer(flags.wps) {
         if (flags.wpp) slides.emplace();
     }
@@ -402,7 +402,7 @@ private:
 };
 } // namespace
 
-Packages package(const Node& root,engine::Output& output,const engine::Context& control,const Limits& limits) {
+Packages package(const Node& root,RenderOutput& output,const RenderControl& control,const Limits& limits) {
     require(root.children.size()==1 && root.children.front().tag=="texhop-root");
     return Document(output,control,limits).build(root.children.front());
 }

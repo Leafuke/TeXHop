@@ -61,7 +61,7 @@ set(desktop_resources "${CMAKE_CURRENT_BINARY_DIR}/app.rc" "${CMAKE_CURRENT_BINA
 add_library(texhop_core STATIC
     src/core/converter.cpp src/core/inspection.cpp src/core/unicode.cpp src/core/resource.cpp
     src/core/validate.cpp src/core/omml/equation.cpp src/core/omml/document.cpp src/core/omml/presentation.cpp
-    src/core/zip.cpp src/engine/quickjs_engine.cpp
+    src/core/zip.cpp src/engine/js_host.cpp src/engine/quickjs_engine.cpp
     src/core/cf_html.cpp src/core/format_policy.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
 texhop_target(texhop_core)
 target_link_libraries(texhop_core PRIVATE qjs xmllite shlwapi ole32)
@@ -99,6 +99,13 @@ target_link_libraries(TeXHop PRIVATE texhop_windows shell32 user32 gdi32 comctl3
 target_include_directories(TeXHop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(BUILD_TESTING)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scripts_path}/tests/js/observe.js")
+    file(SHA256 "${scripts_path}/tests/js/observe.js" observer_hash)
+    configure_file(tests/integration/contract.rc.in contract.rc @ONLY)
+    add_executable(texhop_contract tests/integration/contract.cpp "${CMAKE_CURRENT_BINARY_DIR}/contract.rc")
+    texhop_target(texhop_contract)
+    target_link_libraries(texhop_contract PRIVATE texhop_core qjs)
+
     add_executable(texhop_tests tests/main.cpp tests/unit/reader.cpp tests/unit/inspection.cpp tests/unit/diagnostics.cpp tests/unit/converter.cpp
         tests/unit/clipboard.cpp tests/unit/scheduler.cpp tests/unit/worker.cpp tests/unit/automatic.cpp tests/unit/preferences.cpp tests/unit/rich.cpp tests/unit/wps.cpp tests/fixtures.rc)
     texhop_target(texhop_tests)

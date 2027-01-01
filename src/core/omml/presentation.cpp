@@ -97,7 +97,7 @@ void Presentation::end_row() {
     finish_paragraph();
 }
 
-std::string Presentation::build(std::string_view links,std::size_t count,const engine::Context& control,std::size_t limit) {
+std::string Presentation::build(std::string_view links,std::size_t count,const RenderControl& control,std::size_t limit) {
     require(!in_row);
     add("</a:txBody><a:xfrm>");add(zero);
     add("</a:xfrm></a:txSp></a:sp></lc:lockedCanvas></a:graphicData></a:graphic>");
