@@ -28,7 +28,7 @@ Diagnostic summaries can show whether WPS output was requested and written, how 
 
 ## Single capture of original data
 
-Capture is off by default. You can authorize one capture in Diagnostics. It waits up to 60 seconds for a new copy and follows normal conversion. It can retain text with no equations, HTML without matching plain text, failed inputs, full page context and clipboard format names. Existing source and protection rules apply. It never fetches the contents of unknown formats. A rejection or read failure ends the authorization.
+Capture is off by default. You can authorize one capture in Diagnostics. It waits up to 60 seconds for a new copy and follows normal conversion. It can retain text with no equations, HTML without matching plain text, failed inputs, full page context and clipboard format names. Every capture requires an identified source allowed by your app filters and all protection checks. Manual conversion of an unknown or filtered source remains available. Diagnostics keeps no original, inventory or generated output for that copy. An unreadable app policy disables capture. It never fetches the contents of unknown formats. A rejection or read failure ends the authorization.
 
 One completed capture stays in memory for up to five minutes, even after you close the window, copy again or restore the clipboard. Discard it or clear diagnostics at any time. A successful save, expiry or exit releases the capture. A background save submitted before expiry may finish.
 

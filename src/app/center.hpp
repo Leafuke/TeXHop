@@ -40,7 +40,7 @@ private:
     struct CaptureStatus {
         diagnostics::CaptureSession::State state{};
         long long seconds{};
-        bool skip{},paused{},recording{};
+        bool skip{},paused{},recording{},scope_invalid{};
         const char* reason{};
         bool operator==(const CaptureStatus&) const = default;
     };

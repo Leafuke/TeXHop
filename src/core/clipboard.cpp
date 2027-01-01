@@ -26,6 +26,13 @@ ClipboardError status(const Request& request) noexcept {
     return request.request_seq ? None : Stale;
 }
 
+void filtered_source(const Request& request,std::wstring_view source) noexcept {
+    if (!request.read_detail) return;
+    *request.read_detail=source.empty() ? ReadDetail::SourceUnknown :
+        request.sources && request.sources->scope==SourcePolicy::Scope::Exclude ?
+            ReadDetail::Excluded : ReadDetail::NotListed;
+}
+
 ClipboardError inspect(const Snapshot& snapshot,bool wps) noexcept {
     if (snapshot.has_html()) {
         auto html = decode_cf_html(snapshot.html_backup);
@@ -69,24 +76,32 @@ ClipboardError recheck(ClipboardPort& port, const ClipboardFormats& original, Mo
 Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_write) {
     if (port.sequence() != request.request_seq) return std::unexpected(Stale);
     if (request.request_seq == last_write && port.own_window()) return std::unexpected(OwnWrite);
-    std::wstring source;
-    if (request.mode == Mode::Auto || request.mode == Mode::Once) {
-        source = port.source_name();
-        if (source.empty() || (request.sources && !request.sources->allows(source))) {
-            if (request.read_detail) *request.read_detail=source.empty() ? ReadDetail::SourceUnknown :
-                request.sources->scope==SourcePolicy::Scope::Exclude ? ReadDetail::Excluded : ReadDetail::NotListed;
-            return std::unexpected(SourceDenied);
-        }
-    }
     const auto owner=port.owner_id();
-    FormatNames names;
-    auto formats = port.formats(request.collect ? &names : nullptr);
+    std::wstring source;
+    const auto identify=[&] {
+        try { source=port.source_name(); } catch (...) { source.clear(); }
+        if (!owner || !valid_app(source)) source.clear();
+    };
+    const bool filtered=request.mode==Mode::Auto || request.mode==Mode::Once;
+    if (filtered || request.collect) identify();
+    const bool allowed=!source.empty() && (!request.sources || request.sources->allows(source));
+    if (filtered && !allowed) {
+        filtered_source(request,source);
+        return std::unexpected(SourceDenied);
+    }
+    // A manual command permits ordinary conversion. It grants no additional
+    // inspection or retention rights for an excluded or unknown source.
+    const bool collect=request.collect && allowed && request.mode!=Mode::Restore;
+    auto formats = port.formats();
     if (!formats) return std::unexpected(formats.error());
     const auto eligibility=preflight(*formats,request.mode);
-    const bool diagnostic_only=request.collect && !formats->marker && !formats->files &&
+    const bool diagnostic_only=collect && !formats->marker && !formats->files &&
         (formats->html || formats->text) && (eligibility==AlreadyStructured ||
         (!formats->text && (eligibility==MissingText || eligibility==Unsupported)));
-    if (eligibility!=None && !diagnostic_only) return std::unexpected(eligibility);
+    if (eligibility!=None && !diagnostic_only) {
+        if (request.collect && !allowed && eligibility!=Protected) filtered_source(request,source);
+        return std::unexpected(eligibility);
+    }
     // Even a diagnostic-only read must pass every privacy flag and delayed-format recheck.
     const auto verify=[&] {
         if (!diagnostic_only) return recheck(port,*formats,request.mode);
@@ -112,7 +127,12 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
     snapshot.dedicated=formats->dedicated_math;
     snapshot.skipped=eligibility;
     snapshot.text_present=formats->text;
-    snapshot.format_names=std::move(names);
+    if (collect) {
+        if (owner!=port.owner_id()) return std::unexpected(Stale);
+        const auto checked=port.formats(&snapshot.format_names);
+        if (!checked || *checked!=*formats) return std::unexpected(Stale);
+        snapshot.capture_allowed=true;
+    }
     snapshot.owner=owner;
     snapshot.format_mask=formats->mask();
     snapshot.job_id = request.job_id;
@@ -152,17 +172,8 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
         if (auto reason = verify(); reason != None)
             return std::unexpected(reason);
     }
-    // Manual conversion is not subject to the source list. Only ask for
-    // its label after all preflight checks, in this same open session.
-    if (request.mode==Mode::Manual) {
-        try { source=port.source_name(); } catch (...) { source.clear(); }
-    }
-    if (source.size()>4 && source.size()<=255 &&
-        CompareStringOrdinal(source.data()+source.size()-4,4,L".exe",4,TRUE)==CSTR_EQUAL &&
-        source.find_first_of(L"\\/:<>\"|?*")==source.npos &&
-        std::ranges::none_of(source,[](wchar_t c) {
-            return c<32 || (c>=0x202a && c<=0x202e) || (c>=0x2066 && c<=0x2069);
-        })) snapshot.source_exe=std::move(source);
+    if (request.mode==Mode::Manual && !request.collect) identify();
+    snapshot.source_exe=std::move(source);
     return snapshot;
 }
 
@@ -289,8 +300,17 @@ void finish(ClipboardPort& port, CommitResult& result) noexcept {
 
 } // namespace
 
+bool valid_app(std::wstring_view app) noexcept {
+    return app.size()>4 && app.size()<=max_app_units && app.front()!=L' ' &&
+        CompareStringOrdinal(app.data()+app.size()-4,4,L".exe",4,TRUE)==CSTR_EQUAL &&
+        app.find_first_of(L"\\/:<>\"|?*")==app.npos &&
+        std::ranges::none_of(app,[](wchar_t c) {
+            return c<32 || (c>=0x202a && c<=0x202e) || (c>=0x2066 && c<=0x2069);
+        }) && utf8_length(app).has_value();
+}
+
 bool SourcePolicy::allows(std::wstring_view name) const noexcept {
-    if (name.empty() || name.size() > 32768) return false;
+    if (!valid_app(name)) return false;
     if (scope == Scope::Global) return true;
     const bool found = std::ranges::any_of(names, [&](const std::wstring& app) {
         return app.size() == name.size() &&
@@ -333,12 +353,18 @@ Capture Clipboard::read(const Request& request) noexcept {
     } catch (...) {
         result = std::unexpected(ReadFailed);
     }
-    if (!port_->close()) return std::unexpected(CloseFailed);
+    if (!port_->close()) {
+        if (request.read_detail) *request.read_detail={};
+        return std::unexpected(CloseFailed);
+    }
     if (auto reason = status(request); reason != None) return std::unexpected(reason);
     if (!result) return result;
     if (auto reason = validate_text(result->original); reason != None) return std::unexpected(reason);
     if (result->skipped==None) result->skipped=input_status(*result,request.native_math());
-    if (result->skipped!=None && !request.collect) return std::unexpected(result->skipped);
+    if (result->skipped!=None && !result->capture_allowed) {
+        if (request.collect) filtered_source(request,result->source_exe);
+        return std::unexpected(result->skipped);
+    }
     return result;
 }
 

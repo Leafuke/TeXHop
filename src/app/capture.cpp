@@ -49,9 +49,13 @@ void Original::output(const RenderedFragment& result) {
 
 namespace texhop {
 void CaptureTicket::finish(const Report& report) noexcept {
+    // A source refusal ends the capability even while a manual command
+    // awaits a separate confirmation. Never mutate a delivered ticket.
+    if (complete.load(std::memory_order_relaxed)) return;
     data.event=diagnostics::summarize(report);
     const auto code=report.commit.error;
-    if (failed || !data[diagnostics::Part::Formats] || code==ClipboardError::Cancelled ||
+    if (failed || report.failure==FailureStage::Recheck || !data[diagnostics::Part::Formats] ||
+        code==ClipboardError::Cancelled ||
         code==ClipboardError::Superseded || code==ClipboardError::Stale ||
         code==ClipboardError::ConfirmationExpired || code==ClipboardError::Declined || code==ClipboardError::Protected ||
         code==ClipboardError::SourceDenied || code==ClipboardError::OwnWrite) {
@@ -106,7 +110,7 @@ std::weak_ptr<CaptureTicket> CaptureSession::bind(Mode mode,std::uint32_t seq,Cl
 void CaptureSession::poll(Clock::time_point now) noexcept {
     if (state_==State::Running && ticket_->complete.load(std::memory_order_acquire)) {
         if (ticket_->failed) {
-            const auto code=ticket_->data.event.clipboard;
+            const auto code=ticket_->source_denied ? ClipboardError::SourceDenied : ticket_->data.event.clipboard;
             discard(State::Rejected);
             rejected_=code==ClipboardError::None ? "capture-failed" : reason(code);
             return;

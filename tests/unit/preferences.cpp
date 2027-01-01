@@ -385,6 +385,17 @@ TEST(T232) {
     auto expected=old;
     expected.keys[skip_shortcut]=chord(VK_F9,HOTKEYF_ALT);
     CHECK(save_config(path,expected) && load_config(path)==expected);
+    Preferences draft;
+    draft.wpp=true;
+    {
+        wil::unique_hfile lock(CreateFileW(path.c_str(),GENERIC_READ,0,nullptr,
+                                          OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+        CHECK(lock && !load_config(path));
+        CHECK(review_profile(path,draft)==ProfileReview::Rebuild && !draft.automatic);
+    }
+    CHECK(review_profile(path,draft)==ProfileReview::Reloaded && draft.wpp);
+    CHECK(draft.automatic && !draft.policy().allows(L"Code.exe") &&
+          draft.keys==expected.keys && load_config(path)==expected);
     {
         std::ifstream f(path,std::ios::binary);
         const std::string bytes(std::istreambuf_iterator<char>(f),{});

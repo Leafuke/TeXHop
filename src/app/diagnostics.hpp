@@ -42,7 +42,7 @@ struct Entry {
 };
 
 struct Activity {
-    bool listening{},paused{},reader_online{},listener_failed{},skip_pending{};
+    bool listening{},paused{},reader_online{},listener_failed{},skip_pending{},scope_invalid{};
     Mode mode{};
     unsigned notifications{}, ignored{}, submitted{}, replaced{}, completed{}, evicted{};
     unsigned self{}, duplicate{}, inactive{}, unavailable{}, skipped{}, lost{};

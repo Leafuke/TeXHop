@@ -45,11 +45,14 @@ bool load_wps(const std::filesystem::path& config) noexcept;
 bool save_wps(const std::filesystem::path& config,bool enabled) noexcept;
 bool load_wpp(const std::filesystem::path& config) noexcept;
 bool save_wpp(const std::filesystem::path& config,bool enabled) noexcept;
-bool valid_app(std::wstring_view app) noexcept;
 bool valid_keys(const Keys& keys) noexcept;
 std::wstring shortcut_name(WORD key);
 std::filesystem::path user_config();
 std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept;
+enum class ProfileReview { None, Reloaded, Rebuild };
+// On a failed startup read, show a recovered profile as a draft. The session
+// stays manual until the user explicitly accepts the sources and mode.
+ProfileReview review_profile(const std::filesystem::path& path, Preferences& draft);
 bool save_main_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;
 enum class SaveError { Write, SkipRollback };
 std::expected<void,SaveError> save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;

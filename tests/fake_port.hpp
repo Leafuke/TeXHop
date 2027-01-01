@@ -43,7 +43,7 @@ struct Fake final : ClipboardPort {
     std::uint32_t seq{17};
     ClipboardFormats extra;
     bool opened{}, owner{}, invalid_access{}, refuse_empty{}, fail_enum{};
-    int opens{}, closes{}, empties{}, reads{}, body_reads{}, flags{}, attempts{};
+    int opens{}, closes{}, empties{}, reads{}, body_reads{}, flags{}, attempts{}, inventories{};
     int allocations{}, created{}, freed{}, transferred{}, lock_calls{}, locked{}, unlocked{};
     std::array<F, 16> order{};
     std::set<int> busy, fail_close, fail_copy, fail_alloc, fail_lock, fail_set;
@@ -102,6 +102,7 @@ struct Fake final : ClipboardPort {
         result.marker=!at(F::Marker).empty();
         result.dedicated_math |= result.marker;
         if (names) {
+            ++inventories;
             if (result.text) names->append(L"CF_UNICODETEXT");
             if (result.html) names->append(L"HTML Format");
             if (result.unknown) names->append(L"Test \"attachment\"");

@@ -49,9 +49,9 @@ LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR 
 }
 }
 
-SettingsDialog::SettingsDialog(Preferences current, Login login, Actions actions)
+SettingsDialog::SettingsDialog(Preferences current, Login login, Actions actions, ProfileReview review)
     : saved_(current), draft_(std::move(current)), login_(login), actions_(std::move(actions)),
-      appearance_(ui::appearance) {}
+      appearance_(ui::appearance), review_(review) {}
 
 void SettingsDialog::sync_automatic(bool enabled, bool saved) {
     draft_.automatic=saved_.automatic=enabled;
@@ -70,10 +70,15 @@ Keys SettingsDialog::keys() const {
     return current;
 }
 
+bool SettingsDialog::reviewed() const noexcept {
+    return review_!=ProfileReview::None && sheet(IDD_SOURCES) &&
+        IsDlgButtonChecked(sheet(IDD_SOURCES),IDC_REVIEW_PROFILE)==BST_CHECKED;
+}
+
 bool SettingsDialog::dirty() const {
     if (!hwnd_) return false;
     const auto general=sheet(IDD_GENERAL);
-    return login_touched_ || skip_cleared_ || appearance_!=ui::appearance ||
+    return reviewed() || login_touched_ || skip_cleared_ || appearance_!=ui::appearance ||
         draft_.scope!=saved_.scope || draft_.excluded!=saved_.excluded || draft_.included!=saved_.included ||
         (IsDlgButtonChecked(general,IDC_WPP)==BST_CHECKED)!=saved_.wpp ||
         (IsDlgButtonChecked(general,IDC_WPS)==BST_CHECKED)!=saved_.wps ||
@@ -84,7 +89,7 @@ bool SettingsDialog::dirty() const {
 
 void SettingsDialog::update_apply() const {
     const auto apply=GetDlgItem(hwnd_,IDC_APPLY);
-    // A failed registration or a damaged profile can be retried as-is.
+    // A failed registration or mode write can be retried as-is.
     // It is not an unsaved edit and should not prompt on exit.
     const auto enable=retry_save_ || dirty();
     if (enable!=!!IsWindowEnabled(apply)) {
@@ -149,6 +154,7 @@ void SettingsDialog::init() {
     ui::attach(hwnd_,IDD_SETTINGS);
     translate();
     page(IDD_GENERAL);
+    if (review_!=ProfileReview::None) page(IDD_SOURCES);
     update_apply();
 }
 
@@ -194,6 +200,9 @@ void SettingsDialog::translate_page(int id) {
         notice_hint();
         break;
     case IDD_SOURCES:
+        ShowWindow(GetDlgItem(h,412),review_==ProfileReview::None ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(GetDlgItem(h,IDC_REVIEW_PROFILE),review_==ProfileReview::None ? SW_HIDE : SW_SHOWNA);
+        SetDlgItemTextW(h,IDC_REVIEW_PROFILE,tr(review_==ProfileReview::Reloaded ? Msg::UseRecovered : Msg::RebuildProfile));
         labels({{410,Msg::SourcesTitle},{412,Msg::SourcesHint},{IDC_ADD,Msg::Add},
             {IDC_BROWSE,Msg::Browse},{IDC_REMOVE,Msg::Remove}});
         combo(IDC_SCOPE,{tr(Msg::AllApps),tr(Msg::Excluded),tr(Msg::Included)},int(draft_.scope));
@@ -252,7 +261,7 @@ void SettingsDialog::page(int id) {
             CheckRadioButton(h,IDC_THEME_SYSTEM,IDC_THEME_DARK,IDC_THEME_SYSTEM+int(appearance_.theme));
             CheckRadioButton(h,IDC_NOTICE_SMART,IDC_NOTICE_ISSUES,IDC_NOTICE_SMART+int(appearance_.notice));
         } else if (id==IDD_SOURCES) {
-            SendDlgItemMessageW(h,IDC_PROCESS,CB_LIMITTEXT,255,0);
+            SendDlgItemMessageW(h,IDC_PROCESS,CB_LIMITTEXT,max_app_units,0);
         } else if (id==IDD_HOTKEYS) {
             for (int i=0;i<shortcut_count;++i) SetWindowSubclass(GetDlgItem(h,IDC_HOTKEY1+i),hotkey_hint,1,0);
             put_keys(draft_.keys);
@@ -315,7 +324,7 @@ void SettingsDialog::add(std::wstring name) {
         SendDlgItemMessageW(sheet(IDD_SOURCES), IDC_NAMES, LB_SETCURSEL, existing, 0);
         return;
     }
-    if (list.size() >= 256) { warn(tr(Msg::ListFull)); return; }
+    if (list.size() >= max_source_apps) { warn(tr(Msg::ListFull)); return; }
     list.push_back(std::move(name));
     refresh_list();
     SendDlgItemMessageW(sheet(IDD_SOURCES), IDC_NAMES, LB_SETCURSEL, list.size()-1, 0);
@@ -356,9 +365,14 @@ void SettingsDialog::apply(bool close) {
     const auto index=SendDlgItemMessageW(general,IDC_LANGUAGE,CB_GETCURSEL,0,0);
     if (index<0 || index>2) { warn(tr(Msg::LangSave)); return; }
     const auto choice=static_cast<Language>(index);
-    const bool changed=retry_save_ || draft_!=saved_;
+    const bool changed=retry_save_ || draft_!=saved_ || reviewed();
     const bool style_changed=appearance_!=ui::appearance;
     if (changed) {
+        if (review_!=ProfileReview::None && !reviewed()) {
+            page(IDD_SOURCES);
+            warn(tr(Msg::ReviewScope));
+            return;
+        }
         if (!actions_.preferences) { warn(tr(Msg::SaveFailed)); return; }
         const auto problem=actions_.preferences(draft_);
         if (!problem.empty()) { warn(problem.c_str()); return; }
@@ -367,6 +381,10 @@ void SettingsDialog::apply(bool close) {
         saved_=draft_;
         retry_save_=false;
         skip_cleared_=false;
+        if (review_!=ProfileReview::None) {
+            review_=ProfileReview::None;
+            translate_page(IDD_SOURCES);
+        }
         if (sheet(IDD_HOTKEYS)) translate_page(IDD_HOTKEYS);
     }
     if (login) {
@@ -409,7 +427,7 @@ bool SettingsDialog::command(int id, int event) {
     }
     const auto general=sheet(IDD_GENERAL),sources=sheet(IDD_SOURCES);
     switch (id) {
-    case IDC_WPS: case IDC_WPP: case IDC_AUTO: return event==BN_CLICKED;
+    case IDC_WPS: case IDC_WPP: case IDC_AUTO: case IDC_REVIEW_PROFILE: return event==BN_CLICKED;
     case IDC_LANGUAGE: return event==CBN_SELCHANGE;
     case IDC_PROCESS:
         if (event==CBN_DROPDOWN) processes();
@@ -434,8 +452,8 @@ bool SettingsDialog::command(int id, int event) {
         }
         break;
     case IDC_ADD: {
-        wchar_t name[256]{};
-        GetDlgItemTextW(sources, IDC_PROCESS, name, 256);
+        wchar_t name[max_app_units+1]{};
+        GetDlgItemTextW(sources, IDC_PROCESS, name, static_cast<int>(std::size(name)));
         add(name);
         break;
     }

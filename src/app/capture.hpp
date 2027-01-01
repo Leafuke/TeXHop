@@ -30,7 +30,13 @@ namespace texhop {
 struct CaptureTicket {
     diagnostics::Original data;
     std::atomic_bool complete{};
-    bool failed{};
+    bool failed{}, source_denied{};
+    void deny_source() noexcept {
+        if (complete.load(std::memory_order_relaxed)) return;
+        failed=source_denied=true;
+        data.files={};
+        complete.store(true,std::memory_order_release);
+    }
     void finish(const Report& report) noexcept;
 };
 }

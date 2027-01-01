@@ -80,7 +80,8 @@ public:
             prefs_.wps=load_wps(config_);
             prefs_.wpp=load_wpp(config_);
         }
-        sources_ = std::make_shared<SourcePolicy>(prefs_.policy());
+        sources_ = std::make_shared<SourcePolicy>(config_invalid_ ?
+            SourcePolicy{SourcePolicy::Scope::Include,{}} : prefs_.policy());
         status_ = tr(status_key_);
         startup_.config_ms=elapsed_ms(config_start,Clock::now());
         if (prefs_.automatic) start_auto();
@@ -257,7 +258,7 @@ private:
         }
     }
     bool arm_capture() {
-        if (quitting_ || paused_ || current_ || skipping() ||
+        if (quitting_ || paused_ || current_ || skipping() || config_invalid_ ||
             !SetTimer(hwnd_,diagnostic_timer,1000,nullptr) || !watch()) return false;
         const bool ok=capture_.arm(GetClipboardSequenceNumber(),Clock::now());
         sync_watcher();
@@ -266,6 +267,7 @@ private:
     void update_status() noexcept {
         history_.activity.listening=listening_;
         history_.activity.paused=paused_;
+        history_.activity.scope_invalid=config_invalid_;
         history_.activity.skip_pending=skipping();
         history_.activity.mode=prefs_.automatic?Mode::Auto:gate_.armed()?Mode::Once:Mode::Manual;
         history_.activity.reader_online=worker_ && worker_->reader_pid()!=0;
@@ -368,7 +370,8 @@ private:
             return rolled_back ? tr(Msg::SaveFailed) :
                 tr(Msg::KeyRollback);
         }
-        const bool changed = writer_changed || slides_changed || prefs_.automatic != next.automatic || *sources_ != *policy;
+        const bool changed = config_invalid_ || writer_changed || slides_changed ||
+                             prefs_.automatic != next.automatic || *sources_ != *policy;
         config_invalid_ = false;
         mode_unsaved_=false;
         prefs_ = next;
@@ -387,8 +390,14 @@ private:
     }
     void settings() {
         if (config_.empty() || windows_.activate(windows_.find(IDD_SETTINGS))) return;
+        auto draft=prefs_;
+        const auto review=config_invalid_ ? review_profile(config_,draft) : ProfileReview::None;
         SettingsDialog::Actions actions;
-        actions.preferences=[this](const Preferences& value) { return apply_preferences(value); };
+        actions.preferences=[this,review](const Preferences& value) -> std::wstring {
+            if (config_invalid_ && review==ProfileReview::Rebuild && load_config(config_))
+                return tr(Msg::ProfileRecovered);
+            return apply_preferences(value);
+        };
         actions.login=[](bool enabled) { return change_login(enabled); };
         actions.language=[this](Language choice) {
             if (!save_language(config_,choice)) return false;
@@ -422,8 +431,8 @@ private:
             windows_.visit([](int id,HWND h){if (id!=IDD_SETTINGS) ui::refresh(h);});
             return true;
         };
-        settings_=std::make_unique<SettingsDialog>(prefs_, login_state(), std::move(actions));
-        settings_->sync_automatic(prefs_.automatic,settings_current());
+        settings_=std::make_unique<SettingsDialog>(std::move(draft),login_state(),std::move(actions),review);
+        if (!config_invalid_) settings_->sync_automatic(prefs_.automatic,settings_current());
         if (!windows_.open(hwnd_,IDD_SETTINGS,SettingsDialog::dispatch,settings_.get()))
             set_status(Msg::SettingsFailed,true,true);
     }
@@ -486,6 +495,7 @@ private:
     }
     void arm(bool enable) {
         if (prefs_.automatic || paused_ || gate_.armed()==enable) return;
+        if (enable && config_invalid_) { set_status(Msg::ReviewScope,true,true); return; }
         invalidate(enable);
         if (!enable) { set_status(Msg::OnceCanceled); return; }
         listening_ = watch();
@@ -661,10 +671,11 @@ private:
     }
     void update_guide() {
         if (const auto guide=windows_.find(IDD_GUIDE)) {
-            EnableWindow(GetDlgItem(guide,IDC_GUIDE_ONCE),!prefs_.automatic && !paused_ && !gate_.armed());
-            EnableWindow(GetDlgItem(guide,IDC_GUIDE_AUTO),!paused_ && !prefs_.automatic);
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_ONCE),!config_invalid_ && !prefs_.automatic && !paused_ && !gate_.armed());
+            EnableWindow(GetDlgItem(guide,IDC_GUIDE_AUTO),!config_invalid_ && !paused_ && !prefs_.automatic);
             EnableWindow(GetDlgItem(guide,IDC_GUIDE_MANUAL),!paused_);
-            SetDlgItemTextW(guide,IDC_GUIDE_PRIVACY,tr(paused_?Msg::GuidePaused:Msg::GuidePrivacy));
+            SetDlgItemTextW(guide,IDC_GUIDE_PRIVACY,tr(config_invalid_ ? Msg::ReviewScope :
+                paused_ ? Msg::GuidePaused : Msg::GuidePrivacy));
         }
     }
     void quick_start() {
@@ -703,13 +714,14 @@ private:
             if (auto chord=active[shortcut]) title+=L"\t"+shortcut_name(chord);
             AppendMenuW(m,flags,cmd,title.c_str());
         };
-        item(flag | (prefs_.automatic?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
+        const UINT filtered=config_invalid_ ? MF_GRAYED : flag;
+        item(filtered | (prefs_.automatic?MF_CHECKED:0),Toggle,Msg::MenuAuto,3);
         item(flag,Convert,Msg::MenuConvert,0);
         // A copy or timeout can consume the pending operation inside TrackPopupMenuEx.
         // Never interpret a stale Cancel command as a fresh authorization.
         if (prefs_.automatic) item((listening_ ? flag : MF_GRAYED) | (skipping() ? MF_CHECKED : 0),
                                    skipping() ? CancelSkip : Skip,skipping() ? Msg::MenuCancelSkip : Msg::MenuSkip,skip_shortcut);
-        else AppendMenuW(m, flag | (gate_.armed() ? MF_CHECKED : 0), gate_.armed()?CancelArm:Arm,
+        else AppendMenuW(m, filtered | (gate_.armed() ? MF_CHECKED : 0), gate_.armed()?CancelArm:Arm,
                          gate_.armed() ? tr(Msg::MenuCancel) : tr(Msg::MenuArm));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, Details, tr(Msg::MenuDetails));

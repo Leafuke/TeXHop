@@ -15,7 +15,7 @@ public:
         std::function<bool(Appearance)> style;
         std::function<void(const wchar_t*)> warning;
     };
-    SettingsDialog(Preferences current, Login login, Actions actions);
+    SettingsDialog(Preferences current, Login login, Actions actions, ProfileReview review=ProfileReview::None);
     void sync_automatic(bool enabled, bool saved);
     bool dirty() const;
     bool navigate(const MSG& msg);
@@ -49,5 +49,7 @@ private:
     std::array<HWND,4> pages_{};
     int page_{IDD_GENERAL};
     bool login_touched_{}, retry_save_{}, skip_cleared_{};
+    ProfileReview review_{};
+    bool reviewed() const noexcept;
 };
 } // namespace texhop

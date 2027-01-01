@@ -9,7 +9,6 @@
 
 namespace texhop {
 namespace {
-constexpr std::size_t max_apps = 256;
 constexpr DWORD max_bytes = 1u << 20;
 constexpr wchar_t skip_file[] = L"skip-key.v1";
 constexpr wchar_t run_key[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -21,7 +20,7 @@ bool same(std::wstring_view a, std::wstring_view b) noexcept {
                              static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
 }
 bool valid_list(const std::vector<std::wstring>& list) {
-    if (list.size() > max_apps) return false;
+    if (list.size() > max_source_apps) return false;
     for (auto i = list.begin(); i != list.end(); ++i) {
         if (!valid_app(*i) || std::any_of(list.begin(), i, [&](const auto& v){return same(v, *i);}))
             return false;
@@ -62,7 +61,7 @@ std::optional<Preferences> decode(std::string_view data) {
     for (int i=0; i<skip_shortcut; ++i) if (!(in >> p.keys[i])) return {};
     for (auto* list : {&p.excluded, &p.included}) {
         std::size_t count{};
-        if (!(in >> count) || count > max_apps || in.get() != L'\n') return {};
+        if (!(in >> count) || count > max_source_apps || in.get() != L'\n') return {};
         for (std::size_t i = 0; i < count; ++i) {
             if (!std::getline(in, line) || !valid_app(line)) return {};
             list->push_back(line);
@@ -88,12 +87,6 @@ SourcePolicy Preferences::policy() const {
     if (scope == Scope::Exclude) result.names = excluded;
     if (scope == Scope::Include) result.names = included;
     return result;
-}
-
-bool valid_app(std::wstring_view app) noexcept {
-    return app.size() > 4 && app.size() <= 255 && same(app.substr(app.size()-4), L".exe") &&
-           app.front() != L' ' && app.find_first_of(L"\\/:*?\"<>|") == app.npos &&
-           std::ranges::none_of(app, [](wchar_t c){return c < 32;});
 }
 
 bool valid_keys(const Keys& keys) noexcept {
@@ -186,6 +179,15 @@ std::optional<Preferences> load_config(const std::filesystem::path& path) noexce
     }
     return prefs;
 } catch (...) { return {}; }
+
+ProfileReview review_profile(const std::filesystem::path& path, Preferences& draft) {
+    auto loaded=load_config(path);
+    if (!loaded) return ProfileReview::Rebuild;
+    loaded->wps=draft.wps;
+    loaded->wpp=draft.wpp;
+    draft=std::move(*loaded);
+    return ProfileReview::Reloaded;
+}
 
 static bool replace_file(const std::filesystem::path& path, std::string_view data) noexcept try {
     if (data.empty() || path.empty()) return false;

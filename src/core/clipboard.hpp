@@ -34,6 +34,9 @@ struct FormatNames {
 };
 
 // Immutable rules travel with the job. A settings change cancels old jobs.
+inline constexpr std::size_t max_source_apps=256;
+inline constexpr std::size_t max_app_units=255;
+bool valid_app(std::wstring_view name) noexcept;
 struct SourcePolicy {
     enum class Scope { Global, Exclude, Include };
     Scope scope{};
@@ -80,7 +83,7 @@ struct Snapshot {
     FormatRisk risk{};
     ClipboardError skipped{}; // An authorized input may be readable but ineligible for conversion.
     FormatNames format_names;
-    bool text_present{true}, dedicated{};
+    bool text_present{true}, dedicated{}, capture_allowed{};
     [[nodiscard]] bool limited_backup() const noexcept;
     [[nodiscard]] bool needs_confirmation() const noexcept {return risk!=FormatRisk::None;}
     [[nodiscard]] bool has_html() const noexcept { return !html_backup.empty(); }

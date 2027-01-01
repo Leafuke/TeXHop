@@ -1445,13 +1445,14 @@ TEST(T215) {
 namespace {
 using diagnostics::CaptureSession;
 using diagnostics::Part;
-Report captured(Pipeline& p,CaptureSession& session,bool native=false,Mode mode=Mode::Auto) {
+Report captured(Pipeline& p,CaptureSession& session,bool native=false,Mode mode=Mode::Auto,
+                std::shared_ptr<const SourcePolicy> sources={}) {
     const auto now=Clock::now();
     CHECK(session.arm(p.port.seq-1,now));
     session.observe(p.port.seq,false,now);
     auto token=session.bind(mode,p.port.seq,now);
     CHECK(!token.expired() && session.bind(mode,p.port.seq,now).expired());
-    return p.wait(p.worker.submit(mode,p.port.seq,{},{},native,native,token));
+    return p.wait(p.worker.submit(mode,p.port.seq,{},std::move(sources),native,native,token));
 }
 TEST(T217) {
     CaptureSession s;
@@ -1511,10 +1512,58 @@ TEST(T219) {
         }
         const auto r=captured(p,s);
         CHECK(r.commit.error==(i==3?Error::SourceDenied:Error::Protected));
-        CHECK(!p.port.body_reads && !p.port.empties && !s.original(Clock::now()));
+        CHECK(!p.port.body_reads && !p.port.inventories && !p.port.empties && !s.original(Clock::now()));
         CHECK(s.state()==CaptureSession::State::Rejected);
         s.observe(77,false,Clock::now());
         CHECK(s.bind(Mode::Auto,77,Clock::now()).expired());
+    }
+}
+TEST(T219_ManualCaptureScope) {
+    for (unsigned i=0;i<7;++i) {
+        Pipeline p;
+        CaptureSession s;
+        auto policy=std::make_shared<SourcePolicy>();
+        if (i==0) p.port.source.clear();
+        if (i==1) p.port.source=L"C:\\private\\ChatGPT.exe";
+        if (i==2) p.port.source=L"bad\u202e.exe";
+        if (i==3) {
+            policy->scope=SourcePolicy::Scope::Exclude;
+            policy->names={L"CHATgpt.exe"};
+        }
+        if (i==6) p.port.identity=0;
+        if (i==4 || i==5) {
+            policy->scope=SourcePolicy::Scope::Include;
+            policy->names={i==4?L"Other.exe":L"chatgpt.EXE"};
+        }
+        const auto r=captured(p,s,true,Mode::Manual,policy);
+        CHECK(r.commit.state==State::Published && r.commit.has_wps && r.commit.has_wpp);
+        CHECK(p.port.body_reads==1 && p.port.inventories==(i==5));
+        CHECK(bool(s.original(Clock::now()))==(i==5));
+        if (i!=5) {
+            CHECK(s.state()==CaptureSession::State::Rejected && std::string_view(s.rejected())=="source-denied");
+            s.observe(123,false,Clock::now());
+            CHECK(s.bind(Mode::Manual,123,Clock::now()).expired());
+        }
+        CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.at(F::Text)==unicode(input));
+    }
+}
+TEST(T219_DeniedExtraReads) {
+    for (unsigned i=0;i<4;++i) {
+        Pipeline p;
+        CaptureSession s;
+        p.port.source.clear();
+        if (i==0) {
+            p.port.at(F::Text).clear();
+            p.port.at(F::Html)=encode_cf_html("<p>synthetic</p>").value();
+        }
+        if (i==1) p.port.extra.dedicated_math=true;
+        if (i==2) p.port.replace(L"plain text");
+        if (i==3) p.port.at(F::Cloud)=Bytes(4);
+        const auto r=captured(p,s,false,Mode::Manual);
+        constexpr Error errors[]{Error::MissingText,Error::AlreadyStructured,Error::NoMath,Error::Protected};
+        CHECK(r.commit.error==errors[i] && !p.port.empties && p.port.body_reads==(i==2));
+        CHECK(!p.port.inventories && !s.original(Clock::now()) && s.state()==CaptureSession::State::Rejected);
+        CHECK(std::string_view(s.rejected())==(i==3 ? "protected":"source-denied") && r.read_detail==ReadDetail::None);
     }
 }
 TEST(T220) {
@@ -1580,7 +1629,47 @@ TEST(T223) {
     CHECK(p.wait(r.commit.job_id).commit.state==State::Published);
     const auto data=s.original(Clock::now());
     CHECK(data && data->event.decision_attempted && data->files[2]->contains("\\u0022attachment\\u0022"));
-    CHECK(p.port.body_reads==2 && p.port.empties==1);
+    CHECK(p.port.body_reads==2 && p.port.empties==1 && p.port.inventories==1);
+}
+TEST(T223_OriginalRecheck) {
+    for (bool denied:{false,true}) {
+        Pipeline p;
+        p.port.extra.unknown=true;
+        if (denied) p.port.source.clear();
+        CaptureSession session;
+        const auto prompt=captured(p,session,false,Mode::Manual);
+        CHECK(prompt.awaiting_confirmation);
+        session.poll(Clock::now());
+        CHECK(session.state()==(denied ? CaptureSession::State::Rejected : CaptureSession::State::Running));
+        p.port.source=denied ? L"ChatGPT.exe" : L"";
+        CHECK(p.worker.decide(prompt.commit.job_id,true));
+        CHECK(p.wait(prompt.commit.job_id).commit.state==State::Published);
+        CHECK(!session.original(Clock::now()) && p.port.inventories==!denied);
+        CHECK(std::string_view(session.rejected())=="source-denied");
+    }
+    for (auto error:{Error::CloseFailed,Error::ReadFailed,Error::ReadTimeout,Error::ReaderFailed,Error::Busy}) {
+        CaptureTicket ticket;
+        ticket.data[Part::Formats]="{}";
+        ticket.data[Part::Text]="sample";
+        Report report;
+        report.failure=FailureStage::Recheck;
+        report.commit.error=error;
+        ticket.finish(report);
+        CHECK(ticket.failed && !ticket.data[Part::Text] && !ticket.data[Part::Formats]);
+    }
+    for (bool denied:{false,true}) {
+        Pipeline p;
+        p.port.extra.unknown=true;
+        if (denied) p.port.source.clear();
+        CaptureSession s;
+        auto r=captured(p,s,false,Mode::Manual);
+        CHECK(r.awaiting_confirmation);
+        if (!denied) p.port.fail_close.insert(2);
+        CHECK(p.worker.decide(r.commit.job_id,true));
+        r=p.wait(r.commit.job_id);
+        CHECK(denied ? r.commit.state==State::Published : r.commit.error==Error::CloseFailed);
+        CHECK(!s.original(Clock::now()) && p.port.inventories==!denied);
+    }
 }
 TEST(T236) {
     // Keep all three generated formats through a manual confirmation. Even

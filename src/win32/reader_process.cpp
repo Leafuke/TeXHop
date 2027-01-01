@@ -29,7 +29,7 @@ bool serve(WinClipboard* clipboard,Read injected,Channel& wire,std::uint64_t gen
     policy->scope=static_cast<SourcePolicy::Scope>(h.scope);
     for (unsigned i=0;i<h.names;++i) {
         const auto& name=wire.names[i];
-        if (name[255]) return false;
+        if (name[max_app_units] || !valid_app(name)) return false;
         policy->names.emplace_back(name);
     }
     auto& r=wire.reply;
@@ -52,8 +52,10 @@ bool serve(WinClipboard* clipboard,Read injected,Channel& wire,std::uint64_t gen
     const auto& s=*result;
     const auto bytes=s.original.size()*sizeof(wchar_t);
     if (s.original.size()>max_text || s.html_backup.size()>max_cf_html_bytes ||
-        bytes+s.html_backup.size()>capacity || s.source_exe.size()>=256) return false;
-    if (req.collect) {
+        bytes+s.html_backup.size()>capacity || s.source_exe.size()>max_app_units) return false;
+    if (s.capture_allowed) {
+        if (!req.collect || !policy->allows(s.source_exe)) return false;
+        r.capture_allowed=1;
         if (s.format_names.names.size()>max_format_units) return false;
         r.format_units=static_cast<unsigned>(s.format_names.names.size());
         r.incomplete=s.format_names.incomplete;

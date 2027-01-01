@@ -255,16 +255,18 @@ void DiagnosticsDialog::capture_status(Clock::time_point now,bool recording) {
     const auto left=capture_ && (capture_->watching() || state==State::Ready)?
         std::chrono::ceil<std::chrono::seconds>(capture_->deadline()-now).count():0;
     const bool skip=history_.activity.skip_pending && capture_ && !capture_->active();
-    const CaptureStatus current{state,left,skip,history_.activity.paused,recording,capture_?capture_->rejected():nullptr};
+    const CaptureStatus current{state,left,skip,history_.activity.paused,recording,
+                                history_.activity.scope_invalid,capture_?capture_->rejected():nullptr};
     if (capture_status_==current) return;
     const bool buttons=!capture_status_ || capture_status_->state!=state ||
-        capture_status_->skip!=skip || capture_status_->paused!=current.paused;
+        capture_status_->skip!=skip || capture_status_->paused!=current.paused ||
+        capture_status_->scope_invalid!=current.scope_invalid;
     capture_status_=current;
     const bool ready=state==State::Ready,active=capture_ && capture_->active();
     if (buttons) {
         const auto action=ready?Msg::CaptureReview:active?Msg::CaptureCancel:Msg::CaptureStart;
         SetDlgItemTextW(window_,IDC_CAPTURE_ACTION,tr(action));
-        enable(window_,IDC_CAPTURE_ACTION,active || (capture_ && arm_ && !current.paused && !skip));
+        enable(window_,IDC_CAPTURE_ACTION,active || (capture_ && arm_ && !current.paused && !skip && !current.scope_invalid));
         SetDlgItemTextW(window_,IDC_CAPTURE_DISCARD,tr(Msg::CaptureDiscard));
         ShowWindow(GetDlgItem(window_,IDC_CAPTURE_DISCARD),ready?SW_SHOWNA:SW_HIDE);
         RECT r{10,29,ready?268L:356L,51};
@@ -295,6 +297,7 @@ void DiagnosticsDialog::capture_status(Clock::time_point now,bool recording) {
     }
     default: info=tr(recording?Msg::RecordPrivacy:Msg::RecordStopped);break;
     }
+    if (current.scope_invalid && !active) info=tr(Msg::ReviewScope);
     SetDlgItemTextW(window_,IDC_RECORD_HELP,skip?tr(Msg::SkipCapture):info.c_str());
 }
 
@@ -451,7 +454,7 @@ INT_PTR CALLBACK DiagnosticsDialog::dispatch(HWND hwnd,UINT message,WPARAM w,LPA
             ExportDialog(*capture).show(hwnd);
         } else if (capture->active()) {
             capture->discard();
-        } else if (self->arm_ && !capture->active() && !log.activity.skip_pending) {
+        } else if (self->arm_ && !capture->active() && !log.activity.skip_pending && !log.activity.scope_invalid) {
             ui::ShortcutScope blocked;
             if (MessageBoxW(hwnd,tr(Msg::CapturePrompt),tr(Msg::CaptureTitle),
                     MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES && !self->arm_())

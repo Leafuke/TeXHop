@@ -168,6 +168,44 @@ void check_partial_apply() {
     }
     select_language(Language::Chinese);
 }
+void check_profile_review() {
+    for (auto review:{ProfileReview::Rebuild,ProfileReview::Reloaded}) {
+        for (auto lang:{Language::Chinese,Language::English}) {
+            select_language(lang);
+            int saves{},warnings{},languages{};
+            SettingsDialog::Actions actions;
+            actions.preferences=[&](const Preferences&){++saves;return std::wstring{};};
+            actions.warning=[&](const wchar_t*){++warnings;};
+            actions.language=[&](Language next){++languages;select_language(next);return true;};
+            SettingsDialog view({},Login::Disabled,actions,review);
+            wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),
+                nullptr,SettingsDialog::dispatch,reinterpret_cast<LPARAM>(&view)));
+            const auto sources=GetDlgItem(window.get(),IDD_SOURCES);
+            const auto general=GetDlgItem(window.get(),IDD_GENERAL);
+            CHECK(sources && general && !view.dirty());
+            measure(window.get());
+            select_tab(window.get(),IDD_GENERAL);
+            SendDlgItemMessageW(general,IDC_LANGUAGE,CB_SETCURSEL,int(Language::System),0);
+            SendMessageW(window.get(),WM_COMMAND,MAKEWPARAM(IDC_LANGUAGE,CBN_SELCHANGE),0);
+            SendDlgItemMessageW(window.get(),IDC_APPLY,BM_CLICK,0,0);
+            CHECK(!saves && !warnings && languages==1 && !view.dirty());
+            SendDlgItemMessageW(general,IDC_AUTO,BM_CLICK,0,0);
+            SendDlgItemMessageW(window.get(),IDOK,BM_CLICK,0,0);
+            CHECK(view.open() && !saves && warnings==1 && view.dirty());
+            SendDlgItemMessageW(sources,IDC_REVIEW_PROFILE,BM_CLICK,0,0);
+            SendDlgItemMessageW(window.get(),IDC_APPLY,BM_CLICK,0,0);
+            CHECK(saves==1 && !view.dirty());
+            CHECK(!(GetWindowLongPtrW(GetDlgItem(sources,IDC_REVIEW_PROFILE),GWL_STYLE)&WS_VISIBLE));
+            SettingsDialog unchanged({},Login::Disabled,std::move(actions),review);
+            const auto other=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),
+                nullptr,SettingsDialog::dispatch,reinterpret_cast<LPARAM>(&unchanged));
+            CHECK(other && unchanged.open());
+            SendDlgItemMessageW(other,IDOK,BM_CLICK,0,0);
+            CHECK(saves==1 && !unchanged.open());
+        }
+    }
+    select_language(Language::Chinese);
+}
 void check_navigation() {
     static HWND activated{};
     ui::WindowManager windows([](HWND h){ activated=h; });
@@ -557,6 +595,7 @@ int main(int argc, char** argv) try {
     if (std::string_view(argv[1])!="--hidden" && std::string_view(argv[1])!="--bindings") return 2;
     if (std::string_view(argv[1])=="--hidden") {
         check_partial_apply();
+        check_profile_review();
         check_navigation();
         check_history_view();
         check_resources();
@@ -833,6 +872,11 @@ int main(int argc, char** argv) try {
         CHECK(!IsWindowEnabled(GetDlgItem(diag.get(),IDC_CAPTURE_ACTION)));
         measure(diag.get());
         log.activity.skip_pending=false;
+        log.activity.scope_invalid=true;
+        center.refresh();
+        CHECK(!IsWindowEnabled(GetDlgItem(diag.get(),IDC_CAPTURE_ACTION)));
+        measure(diag.get());
+        log.activity.scope_invalid=false;
         center.refresh();
         CHECK(IsWindowEnabled(GetDlgItem(diag.get(),IDC_CAPTURE_ACTION)));
         measure(diag.get());

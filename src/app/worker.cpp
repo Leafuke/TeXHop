@@ -232,6 +232,13 @@ std::expected<Snapshot,ClipboardError> Worker::read(Clipboard& clipboard,reader:
     }
     const auto captured = Clock::now();
     report.read_time += captured - start;
+    if (!snapshot && attempt_request.collect && request.mode==Mode::Manual &&
+        (report.read_detail==ReadDetail::SourceUnknown || report.read_detail==ReadDetail::Excluded ||
+         report.read_detail==ReadDetail::NotListed)) {
+        if (snapshot.error()!=ClipboardError::Cancelled && snapshot.error()!=ClipboardError::Expired)
+            if (auto slot=request.ticket.lock()) slot->deny_source();
+        report.read_detail={}; // The refusal applies to capture, not the conversion result.
+    }
     return snapshot;
 }
 
@@ -285,9 +292,13 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
         report.commit.error=ClipboardError::Cancelled;
         return report;
     }
-    collect(request,[&](auto& data){data.input(*snapshot);});
+    if (snapshot->capture_allowed)
+        collect(request,[&](auto& data){data.input(*snapshot);});
+    else if (auto slot=request.ticket.lock())
+        slot->deny_source(); // Also prevents collecting generated formats.
     // Format inventory belongs only to the authorized ticket, never to recovery.
     snapshot->format_names={};
+    snapshot->capture_allowed=false;
     if (snapshot->skipped!=ClipboardError::None) {
         report.commit.error=snapshot->skipped;
         report.failure=snapshot->dedicated || !snapshot->text_present ? FailureStage::Preflight : FailureStage::Selection;
@@ -403,6 +414,9 @@ ClipboardError Worker::recheck(Clipboard& clipboard,reader::Client* client,Pendi
     check.request_seq=original.snapshot_seq;
     const auto fresh=read(clipboard,client,check,pending.report);
     if (!fresh) return fresh.error();
+    if (fresh->source_exe!=pending.report.source_exe) {
+        if (auto slot=check.ticket.lock()) slot->deny_source();
+    }
     if (fresh->snapshot_seq!=original.snapshot_seq || fresh->owner!=original.owner ||
         fresh->format_mask!=original.format_mask || fresh->risk!=original.risk ||
         fresh->original!=original.original || fresh->html_backup!=original.html_backup ||

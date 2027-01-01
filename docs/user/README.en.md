@@ -123,6 +123,8 @@ Hover over the tray icon or open **Last conversion details**. The tray menu show
 
 Applied hotkeys work while viewing Diagnostics, details or Settings. Skip next copy only works when automatic conversion is on and running. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
 
+If the main settings cannot be read, only manual conversion is available. Automatic conversion, one-shot conversion and original capture stay off. Opening Settings retries the read. Review your filters, mode and shortcuts, confirm in **Sources** and apply. If the file is still unreadable, confirming and applying replaces it with the displayed settings. Changing only the language or closing the window preserves your filters.
+
 If TeXHop cannot read `skip-key.v1`, the Skip shortcut is inactive for this session. Changing other settings preserves its saved binding. When the file is accessible again, restart TeXHop or assign or clear the shortcut in Settings.
 
 Appearance, notification preferences and the guide flag are stored in `appearance.v1` alongside the existing settings. A missing or invalid file falls back to System default and Smart.
@@ -171,7 +173,7 @@ During a session, choose **Show details** for the listener state and counts for 
 ### Capturing one original input
 
 1. In **Diagnostics**, select **Capture once**. Read the notice and grant permission. This is separate from 15-minute recording and is off by default.
-2. Copy again within 60 seconds. In manual mode, also choose **Convert current clipboard**. Automatic and one-shot mode keep their usual behavior, including the 30-second one-shot limit. Capture can include text without math, existing equations and failed conversions. A filtered or protected copy or a superseded task uses up the authorization.
+2. Copy again within 60 seconds. In manual mode, also choose **Convert current clipboard**. Automatic and one-shot mode keep their usual behavior, including the 30-second one-shot limit. Capture can include text without math, existing equations and failed conversions. App filters always apply to capture. Manual conversion is still available for unknown or filtered sources, with no original retained by Diagnostics. Protected content also blocks conversion. Rejection or replacement ends the authorization.
 3. Wait for **Original ready**. Closing Diagnostics does not cancel capture. One completed capture stays in memory for five minutes. Copying again does not replace it. It cannot be used for restoration. Choose **Discard original** or **Clear records** to remove it early.
 4. Select **Review original**. Choose text, original HTML, format names and any generated HTML, WPS Writer or WPS Presentation files. Select a file to inspect its pages. Replaying rich text usually requires both text and original HTML. Generation and clipboard delivery are reported separately.
 5. Review the selection, check the agreement and use **Save as**. Changes require fresh confirmation. If you cancel the file picker or saving fails, retry before the original deadline. Saving successfully, quitting or expiry clears the capture. A save already submitted can finish.

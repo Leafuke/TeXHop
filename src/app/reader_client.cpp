@@ -121,7 +121,7 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
     if (req.sources) {
         h.scope=unsigned(req.sources->scope);
         for (const auto& name:req.sources->names) {
-            if (h.names==max_names || name.size()>=256) return fail(ReadDetail::PolicyInvalid,SourceDenied);
+            if (h.names==max_source_apps || !valid_app(name)) return fail(ReadDetail::PolicyInvalid,SourceDenied);
             std::copy_n(name.c_str(),name.size()+1,wire.names[h.names++]);
         }
     }
@@ -169,7 +169,10 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
     if (req.stop.stop_requested()) return std::unexpected(Cancelled);
     if (Clock::now()>=deadline || r.status==unsigned(Expired)) return std::unexpected(ReadTimeout);
     if (r.status) return fail(static_cast<ReadDetail>(r.detail),static_cast<ClipboardError>(r.status));
+    if (r.capture_allowed && req.sources && !req.sources->allows(r.source))
+        return fail(ReadDetail::Protocol);
     Snapshot s;
+    s.capture_allowed=r.capture_allowed!=0;
     s.text_present=!r.no_text;
     s.skipped=static_cast<ClipboardError>(r.skipped);
     s.dedicated=r.dedicated!=0;
