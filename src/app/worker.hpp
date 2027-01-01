@@ -67,8 +67,7 @@ public:
     Worker(const Worker&) = delete;
     Worker& operator=(const Worker&) = delete;
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
-        std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {},
-        bool wps=false, bool wpp=false,std::weak_ptr<CaptureTicket> ticket={},bool* replaced=nullptr);
+        JobOptions options={},bool* replaced=nullptr);
     void prewarm() noexcept;
     bool decide(std::uint64_t job,bool accept) noexcept;
     DWORD reader_pid() const noexcept {return reader_pid_.load();}
@@ -101,7 +100,7 @@ private:
     std::expected<Snapshot,ClipboardError> read(Clipboard& clipboard,reader::Client* client,
                                                 const Request& request,Report& report);
     void publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
-                 const RenderedFragment& fragment,Report& report,bool confirmed);
+                 const RenderedFragment& fragment,Report& report);
     std::atomic<std::uint64_t> decision_{},current_id_{};
     std::atomic<Phase> phase_{};
     std::atomic<DWORD> reader_pid_{};

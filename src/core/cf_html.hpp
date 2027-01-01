@@ -1,4 +1,5 @@
 #pragma once
+#include "core/limits.hpp"
 
 #include <cstddef>
 #include <expected>
@@ -8,7 +9,7 @@
 
 namespace texhop {
 
-inline constexpr std::size_t max_cf_html_bytes = (8u << 20) + (64u << 10);
+inline constexpr std::size_t max_cf_html_bytes = budget::output_bytes + (64u << 10);
 
 enum class CodecError { InvalidHeader, InvalidRange, InvalidEncoding, TooLarge };
 using CfHtmlBytes = std::vector<std::byte>;

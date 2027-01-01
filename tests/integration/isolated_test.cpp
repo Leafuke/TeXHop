@@ -197,7 +197,7 @@ int run(HDESK desktop, bool benchmark) {
         copy(owner.get(), source);
         const auto start = Clock::now();
         const auto r = complete(worker.submit(i == 1 ? Mode::Once : Mode::Manual,
-                                               GetClipboardSequenceNumber(), start + 30s));
+                                               GetClipboardSequenceNumber(),{.deadline=start+30s}));
         elapsed.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
         if (r.commit.state != CommitState::Published)
             std::fprintf(stderr, "capture/commit=%d conversion=%d\n", int(r.commit.error),
@@ -221,7 +221,7 @@ int run(HDESK desktop, bool benchmark) {
         CHECK(both && !both->wps().empty() && !both->wpp().empty() && both->html()==reference->html());
         for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
             copy(owner.get(),source);
-            const auto r=complete(worker.submit(mode,GetClipboardSequenceNumber(),{},{},true,true));
+            const auto r=complete(worker.submit(mode,GetClipboardSequenceNumber(),{.wps=true,.wpp=true}));
             CHECK(r.commit.has_wps && r.commit.has_wpp && r.conversion.wps_count==6);
             check_copy(owner.get(),source,both->html(),both->wps(),both->wpp());
             CHECK(complete(worker.submit(Mode::Restore,r.commit.written_seq)).commit.state==CommitState::Restored);

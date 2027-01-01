@@ -13,13 +13,13 @@
 namespace texhop {
 struct Limits {
     bool enable_single_dollar = true;
-    std::size_t max_input_bytes = 1u << 20;
-    std::size_t max_output_bytes = 8u << 20;
-    std::size_t max_formulas = 500;
-    std::size_t max_formula_bytes = 30'000;
+    std::size_t max_input_bytes = budget::input_bytes;
+    std::size_t max_output_bytes = budget::output_bytes;
+    std::size_t max_formulas = budget::formula_count;
+    std::size_t max_formula_bytes = budget::formula_bytes;
     std::size_t max_js_heap_bytes = 32u << 20;
     std::size_t max_js_stack_bytes = 1u << 20;
-    std::chrono::milliseconds conversion_timeout{2000};
+    std::chrono::milliseconds conversion_timeout=budget::conversion;
     bool wps{}, wpp{};
     bool compare_sources{}; // Only retain anchors while evaluating a plain candidate.
     bool native_math() const noexcept {return wps || wpp;}

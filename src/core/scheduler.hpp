@@ -43,11 +43,16 @@ private:
 
 // Cross-thread hand-off. No Win32 calls or JS execution run under this lock.
 // Every cancellation source is private to the job it was issued for.
+struct JobOptions {
+    std::optional<Clock::time_point> deadline;
+    std::shared_ptr<const SourcePolicy> sources;
+    bool wps{}, wpp{};
+    std::weak_ptr<CaptureTicket> ticket;
+};
 class Scheduler {
 public:
     [[nodiscard]] std::uint64_t submit(Mode mode, std::uint32_t sequence,
-        std::optional<Clock::time_point> deadline = {}, std::shared_ptr<const SourcePolicy> sources = {}, bool wps=false, bool wpp=false,
-        std::weak_ptr<CaptureTicket> ticket={},bool* replaced=nullptr);
+        JobOptions options={},bool* replaced=nullptr);
     void cancel() noexcept;
     void request_warmup() noexcept;
     [[nodiscard]] std::optional<std::stop_token> take_warmup();

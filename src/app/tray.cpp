@@ -558,7 +558,8 @@ private:
             capture_.observe(seq,worker_->window() && GetClipboardOwner()==worker_->window(),now);
         const auto ticket=capture_.bind(mode,seq,now);
         bool replaced{};
-        current_ = worker_->submit(mode, seq, until, sources_,prefs_.wps,prefs_.wpp,ticket,&replaced);
+        current_ = worker_->submit(mode,seq,{.deadline=until,.sources=sources_,.wps=prefs_.wps,
+                                              .wpp=prefs_.wpp,.ticket=ticket},&replaced);
         if (current_ && history_.active(now)) {
             ++history_.activity.submitted;
             if (replaced) ++history_.activity.replaced;
@@ -974,7 +975,7 @@ private:
 } // namespace
 } // namespace texhop
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) try {
+int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR args, _In_ int) try {
     using namespace texhop;
     const auto launched=Clock::now();
     const std::wstring_view options = args ? args : L"";
@@ -994,7 +995,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) try {
                     L"TeXHop", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
-    return texhop::Tray{}.run(instance,quiet,idle_test,launched);
+    return std::make_unique<texhop::Tray>()->run(instance,quiet,idle_test,launched);
 } catch (...) {
     using namespace texhop;
     MessageBoxW(nullptr, tr(Msg::StartupFailed), L"TeXHop", MB_OK | MB_ICONERROR);

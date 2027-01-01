@@ -49,7 +49,7 @@ TEST(T30_Worker) {
         changed.wait_for(guard, 3s, [&] { return release; });
     };
     const auto seq = port.seq;
-    const auto delayed = worker.submit(Mode::Once, seq, Clock::now() + 30s);
+    const auto delayed = worker.submit(Mode::Once,seq,{.deadline=Clock::now()+30s});
     {
         std::unique_lock guard(mutex);
         CHECK(changed.wait_for(guard, 3s, [&]{ return reading; }));

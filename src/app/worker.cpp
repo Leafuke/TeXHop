@@ -92,10 +92,8 @@ Worker::Worker(Observer observer, HDESK desktop, std::unique_ptr<Clipboard> inje
 }
 
 Worker::~Worker() { shutdown(); }
-std::uint64_t Worker::submit(Mode mode, std::uint32_t seq, std::optional<Clock::time_point> until,
-                             std::shared_ptr<const SourcePolicy> sources,bool wps,bool wpp,
-                             std::weak_ptr<CaptureTicket> ticket,bool* replaced) {
-    const auto id = scheduler_.submit(mode, seq, until, std::move(sources),wps,wpp,std::move(ticket),replaced);
+std::uint64_t Worker::submit(Mode mode,std::uint32_t seq,JobOptions options,bool* replaced) {
+    const auto id=scheduler_.submit(mode,seq,std::move(options),replaced);
     if (id) SetEvent(wake_.get());
     return id;
 }
@@ -214,7 +212,7 @@ std::expected<Snapshot,ClipboardError> Worker::read(Clipboard& clipboard,reader:
     report.read_attempted=true;
     auto attempt_request=request;
     attempt_request.read_detail=&report.read_detail;
-    const auto until=std::min(start+std::chrono::seconds(2),request.deadline.value_or(Clock::time_point::max()));
+    const auto until=std::min(start+budget::read,request.deadline.value_or(Clock::time_point::max()));
     auto attempt=[&]() -> std::expected<Snapshot,ClipboardError> {
         report.read_detail={};
         attempt_request.collect=!report.decision_attempted && !request.ticket.expired();
@@ -401,7 +399,7 @@ Report Worker::process(Clipboard& clipboard, const Request& request,reader::Clie
         }
         return report;
     }
-    publish(clipboard,request,*snapshot,*fragment,report,false);
+    publish(clipboard,request,*snapshot,*fragment,report);
     return report;
 }
 
@@ -432,7 +430,7 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
     auto& report=p.report;
     const auto now=Clock::now();
     const auto action=decision_.load()&3u;
-    const auto left=std::chrono::ceil<std::chrono::milliseconds>(p.since+60s-now);
+    const auto left=std::chrono::ceil<std::chrono::milliseconds>(p.since+budget::confirmation-now);
     if (!action && left>0ms && !p.request.stop.stop_requested()) {
         wait_for_work(wake_.get(),static_cast<DWORD>(left.count()));
         return;
@@ -445,11 +443,11 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
     else if (action!=1) report.commit.error=ClipboardError::Declined;
     else {
         report.manual_confirmed=true;
-        p.request.deadline=std::min(p.request.deadline.value_or(Clock::time_point::max()),now+4s);
+        p.request.deadline=std::min(p.request.deadline.value_or(Clock::time_point::max()),now+budget::after_confirmation);
         report.failure=FailureStage::Recheck;
         report.commit.error=recheck(clipboard,client,p);
         if (report.commit.error==ClipboardError::None)
-            publish(clipboard,p.request,p.snapshot,p.fragment,report,true);
+            publish(clipboard,p.request,p.snapshot,p.fragment,report);
     }
     report.elapsed=Clock::now()-report.started;
     if (report.commit.written_seq) report.sequence=report.commit.written_seq;
@@ -461,19 +459,19 @@ void Worker::resume(Clipboard& clipboard,reader::Client* client) {
 }
 
 void Worker::publish(Clipboard& clipboard,const Request& request,Snapshot& snapshot,
-                     const RenderedFragment& fragment,Report& report,bool confirmed) {
+                     const RenderedFragment& fragment,Report& report) {
     phase_=Phase::Publishing;
     const auto converted=Clock::now();
     const auto enter=[&]{return scheduler_.begin_commit(request.job_id,Clock::now());};
     report.publish_attempted=true;
-    report.limited_restore=confirmed || snapshot.limited_backup();
+    report.limited_restore=report.manual_confirmed || snapshot.limited_backup();
     const auto retry = [&] {
         if (report.publish_retries == delays.size()) return false;
         wait_for_work(wake_.get(),delays[report.publish_retries++]);
         return true;
     };
-    report.commit = clipboard.commit(request,snapshot,fragment.html(),enter,retry,confirmed,
-                                     fragment.wps(),fragment.wpp());
+    report.commit = clipboard.commit(request,snapshot,fragment.html(),enter,retry,
+        {.confirmed=report.manual_confirmed,.writer=fragment.wps(),.slides=fragment.wpp()});
     report.failure=report.commit.error!=ClipboardError::None || report.commit.state!=CommitState::Published ?
                    FailureStage::Publish : FailureStage::Unset;
     report.publish_time = Clock::now() - converted;

@@ -731,7 +731,7 @@ TEST(T111) {
     CHECK(snap.needs_confirmation());
     CHECK(r.commit(snap).error==Error::NeedsConfirmation && !p.empties);
     p.extra.excluded=true;
-    CHECK(r.service.commit(r.request,snap,fragment,[]{return true;},{},true).error==Error::Stale);
+    CHECK(r.service.commit(r.request,snap,fragment,[]{return true;},{},{.confirmed=true}).error==Error::Stale);
     CHECK(!p.empties);
 }
 TEST(T112) {

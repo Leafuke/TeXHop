@@ -25,7 +25,7 @@ TEST(T14) {
     CHECK(!gate.armed());
 
     Scheduler q;
-    const auto one = q.submit(Mode::Once, 27, t + 30s);
+    const auto one = q.submit(Mode::Once,27,{.deadline=t+30s});
     const auto req = q.take();
     CHECK(req && req->request_seq == 27);
     CHECK(!q.begin_commit(one, t + 30s));

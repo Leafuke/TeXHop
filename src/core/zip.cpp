@@ -7,10 +7,11 @@ namespace texhop {
 static std::uint32_t crc32(std::string_view bytes) noexcept {
     static constexpr auto table=[] {
         std::array<std::uint32_t,256> lookup{};
-        for (std::uint32_t i=0;i<256;++i) {
-            auto v=i;
+        std::uint32_t i{};
+        for (auto& entry:lookup) {
+            auto v=i++;
             for (int bit=0;bit<8;++bit) v=(v>>1)^((v&1u)?0xedb88320u:0u);
-            lookup[i]=v;
+            entry=v;
         }
         return lookup;
     }();

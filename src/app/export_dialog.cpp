@@ -159,12 +159,12 @@ void ExportDialog::save() {
     } else if (!package_) return;
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    wchar_t path[32768]{};
-    StringCchPrintfW(path,std::size(path),capture_?L"TeXHop-Raw-%04u%02u%02u-%02u%02u%02u.zip":L"TeXHop-Diagnostics-%04u%02u%02u-%02u%02u%02u.zip",
+    std::wstring path(32768,L'\0');
+    StringCchPrintfW(path.data(),path.size(),capture_?L"TeXHop-Raw-%04u%02u%02u-%02u%02u%02u.zip":L"TeXHop-Diagnostics-%04u%02u%02u-%02u%02u%02u.zip",
         now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
     OPENFILENAMEW dialog{sizeof(dialog)};
     dialog.hwndOwner=window_;
-    dialog.lpstrFile=path;
+    dialog.lpstrFile=path.data();
     dialog.nMaxFile=static_cast<DWORD>(std::size(path));
     dialog.lpstrFilter=tr(Msg::ExportFilter);
     dialog.lpstrDefExt=L"zip";
@@ -183,7 +183,7 @@ void ExportDialog::save() {
         EnableWindow(GetDlgItem(window_,id),FALSE);
     SetDlgItemTextW(window_,IDC_PREVIEW_LABEL,tr(Msg::ExportSaving));
     auto submit=[&](auto package) {
-        return jobs().submit([p=std::move(package),file=std::filesystem::path(path),stop=stop_.get_token()] {
+        return jobs().submit([p=std::move(package),file=std::filesystem::path(path.c_str()),stop=stop_.get_token()] {
             return p.save(file,stop);
         });
     };

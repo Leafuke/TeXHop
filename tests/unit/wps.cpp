@@ -241,7 +241,7 @@ TEST(T174) {
 }
 TEST(T175) {
     Scheduler s;
-    CHECK(s.submit(Mode::Auto,22,{},{},true));
+    CHECK(s.submit(Mode::Auto,22,{.wps=true}));
     const auto a=s.take();
     CHECK(a && a->wps);
     CHECK(s.submit(Mode::Manual,23));
@@ -366,10 +366,10 @@ TEST(T208) {
     r.wpp=true;
     CHECK(c.read(r,Clock::now()+2s).value().has_html());
     Scheduler s;
-    CHECK(s.submit(Mode::Auto,22,{},{},false,true));
+    CHECK(s.submit(Mode::Auto,22,{.wpp=true}));
     auto a=s.take();
     CHECK(a && a->wpp && !a->wps);
-    CHECK(s.submit(Mode::Restore,23,{},{},true,true));
+    CHECK(s.submit(Mode::Restore,23,{.wps=true,.wpp=true}));
     CHECK(a->stop.stop_requested());
     s.finish(a->job_id);
     CHECK(!s.take()->native_math());

@@ -28,7 +28,7 @@ inline void budget(bool ok) {
 
 // No caller can supply a tag name via text(). Only fixed XML goes to add().
 struct Buffer {
-    static constexpr std::size_t capacity=8u<<20;
+    static constexpr std::size_t capacity=texhop::budget::output_bytes;
     std::string xml;
     void add(std::string_view s) {
         budget(s.size()<=capacity-xml.size());

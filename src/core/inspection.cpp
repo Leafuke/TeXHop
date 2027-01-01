@@ -166,7 +166,8 @@ std::string describe(const Review& result) {
 // deleting selected attributes: text can also appear in styles or comments.
 std::optional<Snapshot> synthesize(const Profile& s,std::stop_token stop) {
     if (stop.stop_requested()) return {};
-    if (s.first>500 || s.inlines+s.displays+s.literal>500 || s.layout==Layout::Other) return {};
+    if (s.first>budget::formula_count || s.inlines+s.displays+s.literal>budget::formula_count ||
+        s.layout==Layout::Other) return {};
     std::string plain="样例 ", html="样例 ";
     auto both=[&](std::string_view token){plain+=token;html+=token;};
     if (!s.published_candidate) {

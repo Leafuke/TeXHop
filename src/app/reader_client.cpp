@@ -61,9 +61,10 @@ bool Client::start() {
     // Debug CRT wcscpy_s can fill the unused tail with nonzero bytes.
     if (desktop.size()>=std::size(channel_->desktop)) return false;
     std::copy_n(desktop.c_str(),desktop.size()+1,channel_->desktop);
-    wchar_t path[32768]{};
-    const auto n=GetModuleFileNameW(nullptr,path,static_cast<DWORD>(std::size(path)));
-    if (!n || n>=std::size(path)) return false;
+    std::wstring path(32768,L'\0');
+    const auto n=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
+    if (!n || n>=path.size()) return false;
+    path.resize(n);
     HANDLE shared[]{mapping_.get(),request_.get(),response_.get(),parent.get()};
     auto cmd=std::format(L"\"{}\" {} {} {} {} {}",path,option,
         reinterpret_cast<UINT_PTR>(shared[0]),reinterpret_cast<UINT_PTR>(shared[1]),
@@ -84,7 +85,7 @@ bool Client::start() {
     info.StartupInfo.wShowWindow=SW_HIDE;
     info.lpAttributeList=attrs;
     PROCESS_INFORMATION child{};
-    if (!CreateProcessW(path,cmd.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW,
+    if (!CreateProcessW(path.c_str(),cmd.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW,
                         nullptr,nullptr,&info.StartupInfo,&child)) return false;
     process_.reset(child.hProcess);
     CloseHandle(child.hThread);
@@ -112,7 +113,7 @@ std::expected<Snapshot,ClipboardError> Client::read(const Request& req,Clock::ti
     }
     if (Clock::now()>=deadline) return std::unexpected(ReadTimeout);
     auto& wire=*channel_;
-    const auto timeout=std::clamp(std::chrono::ceil<std::chrono::milliseconds>(deadline-Clock::now()),1ms,2000ms);
+    const auto timeout=std::clamp(std::chrono::ceil<std::chrono::milliseconds>(deadline-Clock::now()),1ms,budget::read);
     RequestHeader h{req.job_id,generation_,++attempt_,req.request_seq,unsigned(req.mode),0,0,
                     static_cast<std::uint32_t>(timeout.count())};
     // Only the MathML eligibility bit crosses into the read-only process.

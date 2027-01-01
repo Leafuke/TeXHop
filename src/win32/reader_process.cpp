@@ -16,11 +16,11 @@ bool parent_matches(HANDLE parent) {
         if (entry.th32ProcessID==GetCurrentProcessId()) break;
     } while (Process32NextW(snapshot.get(),&entry));
     if (entry.th32ProcessID!=GetCurrentProcessId() || entry.th32ParentProcessID!=pid) return false;
-    wchar_t image[32768]{},ours[32768]{};
-    DWORD n=32768,m=32768;
-    return QueryFullProcessImageNameW(parent,0,image,&n) &&
-        QueryFullProcessImageNameW(GetCurrentProcess(),0,ours,&m) && n==m &&
-        CompareStringOrdinal(image,-1,ours,-1,TRUE)==CSTR_EQUAL;
+    std::wstring image(32768,L'\0'),ours(32768,L'\0');
+    DWORD n=static_cast<DWORD>(image.size()),m=static_cast<DWORD>(ours.size());
+    return QueryFullProcessImageNameW(parent,0,image.data(),&n) &&
+        QueryFullProcessImageNameW(GetCurrentProcess(),0,ours.data(),&m) && n && n==m && n<image.size() &&
+        CompareStringOrdinal(image.data(),static_cast<int>(n),ours.data(),static_cast<int>(m),TRUE)==CSTR_EQUAL;
 }
 bool serve(WinClipboard* clipboard,Read injected,Channel& wire,std::uint64_t generation) {
     const auto h=wire.request;

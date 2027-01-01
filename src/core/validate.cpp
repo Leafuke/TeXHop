@@ -223,7 +223,7 @@ bool open_tag(IXmlReader* reader, std::vector<Element>& stack,
 // grows while a pointer to any of its elements remains on the path.
 struct Capture {
     std::vector<omml::Node*> path;
-    std::size_t remaining=150000;
+    std::size_t remaining=budget::xml_nodes;
     omml::Node* child() {
         omml::budget(remaining!=0);
         --remaining;
@@ -236,8 +236,9 @@ struct Capture {
         const bool attributes_present=hr==S_OK;
         while (hr==S_OK) {
             const wchar_t *key{},*value{};
-            omml::require(SUCCEEDED(reader->GetQualifiedName(&key,nullptr)) &&
-                          SUCCEEDED(reader->GetValue(&value,nullptr)) && key && value);
+            if (FAILED(reader->GetQualifiedName(&key,nullptr)) || !key ||
+                FAILED(reader->GetValue(&value,nullptr)) || !value)
+                throw ConvertReason{ConvertCode::InvalidStructure,{},{}};
             if (Text(key)!=L"xmlns") node->attrs.emplace_back(to_utf8(key).value(),to_utf8(value).value());
             hr=reader->MoveToNextAttribute();
         }
@@ -248,7 +249,7 @@ struct Capture {
     void text(IXmlReader* reader, bool math) {
         const wchar_t* s{};
         UINT n{};
-        omml::require(SUCCEEDED(reader->GetValue(&s,&n)) && s);
+        if (FAILED(reader->GetValue(&s,&n)) || !s) throw ConvertReason{ConvertCode::InvalidStructure,{},{}};
         if (math && path.back()->tag!="mi" && path.back()->tag!="mn" &&
             path.back()->tag!="mo" && path.back()->tag!="mtext") return;
         auto* node=math ? path.back() : child();
@@ -261,7 +262,7 @@ std::expected<void, ConvertCode> validate_fragment(const engine::Output& output,
                                                    const engine::Context& control,omml::Node* tree) {
     constexpr auto invalid = std::unexpected(ConvertCode::InvalidStructure);
     if (output.html.empty() || !(output.inline_count || output.display_count) ||
-        output.html.size() > (8u << 20) || output.html.find('\0') != std::string::npos ||
+        output.html.size() > budget::output_bytes || output.html.find('\0') != std::string::npos ||
         !valid_utf8(output.html)) return invalid;
     constexpr std::string_view begin="<texhop-root>", end="</texhop-root>";
     std::string xml;

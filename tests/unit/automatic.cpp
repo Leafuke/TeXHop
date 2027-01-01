@@ -29,14 +29,14 @@ struct Pipeline {
     [this](std::uint64_t) { ++parsed; }};
 
     Report run(Mode mode = Mode::Auto, std::shared_ptr<const SourcePolicy> policy = {}) {
-        auto job = worker.submit(mode, port.seq, {}, std::move(policy));
+        auto job = worker.submit(mode,port.seq,{.sources=std::move(policy)});
         return wait(job);
     }
     Report run_wps(Mode mode=Mode::Auto) {
-        return wait(worker.submit(mode,port.seq,{},{},true));
+        return wait(worker.submit(mode,port.seq,{.wps=true}));
     }
     Report run_wpp(Mode mode=Mode::Auto,bool writer=false) {
-        return wait(worker.submit(mode,port.seq,{},{},writer,true));
+        return wait(worker.submit(mode,port.seq,{.wps=writer,.wpp=true}));
     }
     Report wait(std::uint64_t job,bool idle=true) {
         std::unique_lock lock(mutex);
@@ -1368,7 +1368,7 @@ TEST(T195) {
     Pipeline p;
     const auto policy=std::make_shared<SourcePolicy>(Scope::Exclude,std::vector<std::wstring>{p.port.source});
     for (auto mode:{Mode::Once,Mode::Auto})
-        CHECK(p.wait(p.worker.submit(mode,p.port.seq,{},policy,true)).commit.error==Error::SourceDenied);
+        CHECK(p.wait(p.worker.submit(mode,p.port.seq,{.sources=policy,.wps=true})).commit.error==Error::SourceDenied);
     CHECK(!p.port.reads && !p.port.empties);
 }
 TEST(T196) {
@@ -1405,9 +1405,9 @@ TEST(T199) {
     req.wps=true;
     auto snapshot=cb.read(req).value();
     for (auto bad:{"","not a document"})
-        CHECK(cb.commit(req,snapshot,fragment,[]{return true;},{},false,bad).error==Error::PrepareFailed);
+        CHECK(cb.commit(req,snapshot,fragment,[]{return true;},{},{.writer=bad}).error==Error::PrepareFailed);
     req.wps=false;
-    CHECK(cb.commit(req,snapshot,fragment,[]{return true;},{},false,"PK\x03\x04").error==Error::PrepareFailed);
+    CHECK(cb.commit(req,snapshot,fragment,[]{return true;},{},{.writer="PK\x03\x04"}).error==Error::PrepareFailed);
     CHECK(!port.empties);
     port.audit();
 }
@@ -1482,7 +1482,7 @@ TEST(T212) {
     req.wpp=true;
     auto snap=cb.read(req).value();
     for (auto bad:{"","invalid"})
-        CHECK(cb.commit(req,snap,fragment,[]{return true;},{},false,{},bad).error==Error::PrepareFailed);
+        CHECK(cb.commit(req,snap,fragment,[]{return true;},{},{.slides=bad}).error==Error::PrepareFailed);
     CHECK(!port.empties);
     port.audit();
 }
@@ -1533,7 +1533,7 @@ Report captured(Pipeline& p,CaptureSession& session,bool native=false,Mode mode=
     session.observe(p.port.seq,false,now);
     auto token=session.bind(mode,p.port.seq,now);
     CHECK(!token.expired() && session.bind(mode,p.port.seq,now).expired());
-    return p.wait(p.worker.submit(mode,p.port.seq,{},std::move(sources),native,native,token));
+    return p.wait(p.worker.submit(mode,p.port.seq,{.sources=std::move(sources),.wps=native,.wpp=native,.ticket=token}));
 }
 TEST(T217) {
     CaptureSession s;

@@ -55,7 +55,8 @@ int probe(const Sample& sample,Options options={}) {
         Clipboard cb(std::move(backend),SessionId{});
         auto snapshot=cb.read(request);
         if (!snapshot) return 1;
-        auto result=cb.commit(request,*snapshot,converted->html(),[]{return true;},{},false,converted->wps(),converted->wpp());
+        auto result=cb.commit(request,*snapshot,converted->html(),[]{return true;},{},
+                              {.writer=converted->wps(),.slides=converted->wpp()});
         if (result.has_wps!=wps || result.has_wpp!=wpp || !result.has_marker || result.state!=CommitState::Published) return 1;
         std::vector<ZipPart> parts;
         const auto part=[&](sim::F format,const char* name) {

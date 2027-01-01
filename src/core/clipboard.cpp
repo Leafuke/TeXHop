@@ -13,11 +13,9 @@ using Format = ClipboardFormat;
 using Block = std::unique_ptr<ClipboardBlock>;
 using Capture = std::expected<Snapshot, ClipboardError>;
 
-constexpr std::size_t max_input = 1u << 20;
 // UTF-16 can require two bytes per ASCII input byte. Leave room for the
 // terminator and allocator padding, and bound the combined raw backup.
-constexpr std::size_t max_text = 2 * max_input + 32;
-constexpr std::size_t max_backup = 10u << 20;
+constexpr std::size_t max_text = 2 * budget::input_bytes + 32;
 static_assert(sizeof(wchar_t) == 2);
 
 ClipboardError status(const Request& request) noexcept {
@@ -155,11 +153,11 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
     }
 
     if (formats->html) {
-        const auto budget = std::min(max_cf_html_bytes, max_backup - text_bytes - 2 * sizeof(std::uint32_t));
-        auto bytes = port.copy(Format::Html, budget);
+        const auto available = std::min(max_cf_html_bytes, budget::snapshot_bytes - text_bytes - 2 * sizeof(std::uint32_t));
+        auto bytes = port.copy(Format::Html, available);
         if (!bytes) return std::unexpected(bytes.error());
         if (bytes->empty()) return std::unexpected(InvalidHtml);
-        if (bytes->size() > budget) return std::unexpected(TooLarge);
+        if (bytes->size() > available) return std::unexpected(TooLarge);
         snapshot.html_backup = std::move(*bytes);
     }
     // Ordinary text does not need an extra request for a private rich copy.
@@ -178,11 +176,11 @@ Capture capture(ClipboardPort& port, const Request& request, std::uint32_t last_
 }
 
 ClipboardError validate_text(std::wstring_view text) noexcept {
-    if (text.size() > max_input) return TooLarge;
+    if (text.size() > budget::input_bytes) return TooLarge;
     if (text.contains(L'\0')) return InvalidText;
     const auto bytes = utf8_length(text);
     if (!bytes) return InvalidText;
-    return static_cast<std::size_t>(*bytes) > max_input ? TooLarge : None;
+    return static_cast<std::size_t>(*bytes) > budget::input_bytes ? TooLarge : None;
 }
 
 struct PreparedWrite {
@@ -211,7 +209,7 @@ ClipboardError prepare(ClipboardPort& port, const Snapshot& snapshot, std::strin
     // zeroes and never add a text terminator.
     const auto binary=[&](Format format,std::string_view bytes,Block& block) {
         if (bytes.empty()) return None;
-        if (bytes.size()>(8u<<20)) return TooLarge;
+        if (bytes.size()>budget::output_bytes) return TooLarge;
         if (!bytes.starts_with("PK\x03\x04")) return PrepareFailed;
         block=port.prepare(format,std::as_bytes(std::span{bytes.data(),bytes.size()}));
         return block ? None : PrepareFailed;
@@ -375,8 +373,8 @@ ClipboardError input_status(const Snapshot& s,bool native_math) noexcept {
 
 CommitResult Clipboard::commit(const Request& request, const Snapshot& snapshot,
                                std::string_view html, const std::function<bool()>& enter_commit,
-                               const std::function<bool()>& retry_busy,bool confirmed,std::string_view wps,
-                               std::string_view wpp) noexcept {
+                               const std::function<bool()>& retry_busy,PublishOptions options) noexcept {
+    const auto [confirmed,wps,wpp]=options;
     CommitResult result{request.job_id};
     if (snapshot.skipped!=None) {result.error=snapshot.skipped; return result;}
     if (request.wps != !wps.empty() || request.wpp != !wpp.empty()) {

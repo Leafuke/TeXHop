@@ -113,6 +113,10 @@ struct CommitResult {
 
 class ClipboardPort;
 using SessionId = std::array<std::byte, 16>;
+struct PublishOptions {
+    bool confirmed{};
+    std::string_view writer{},slides{};
+};
 
 // Bound to a single worker. Retry only failed opens. No open session or
 // transferred block may cross a retry boundary.
@@ -133,8 +137,7 @@ public:
     [[nodiscard]] CommitResult commit(const Request& request, const Snapshot& snapshot,
                                       std::string_view html,
                                       const std::function<bool()>& enter_commit,
-                                      const std::function<bool()>& retry_busy = {}, bool confirmed=false,
-                                      std::string_view wps={}, std::string_view wpp={}) noexcept;
+                                      const std::function<bool()>& retry_busy = {}, PublishOptions options={}) noexcept;
 
     [[nodiscard]] CommitResult restore(const Request& request, const Snapshot& original,
         const std::function<bool()>& enter_commit) noexcept;

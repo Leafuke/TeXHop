@@ -33,7 +33,8 @@ std::size_t inspect_xml(View xml,const engine::Context& control) {
         check(control);
         if (type!=XmlNodeType_Element) continue;
         const wchar_t* name{};
-        require(SUCCEEDED(reader->GetQualifiedName(&name,nullptr)) && name);
+        if (FAILED(reader->GetQualifiedName(&name,nullptr)) || !name)
+            throw ConvertReason{ConvertCode::InvalidStructure,{},{}};
         if (std::wstring_view(name)==L"m:oMath") ++count;
     }
     require(hr==S_FALSE);

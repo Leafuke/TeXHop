@@ -8,7 +8,7 @@ std::uint32_t ClipboardFormats::mask() const noexcept {
     std::uint32_t result{};
     for (bool bit:{text,html,history,cloud,excluded,dedicated_math,unknown,chromium_token,
                    chromium_url,rtf,qq,wechat,chat_metadata,embedded,
-                   metafile,files,chat_object}) result=result*2+bit;
+                   metafile,files,chat_object}) result=(result<<1)|static_cast<std::uint32_t>(bit);
     return result;
 }
 

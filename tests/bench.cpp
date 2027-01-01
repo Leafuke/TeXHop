@@ -114,8 +114,11 @@ std::expected<Snapshot,ClipboardError> sample_read(const Request& r) {
     return source.read(r);
 }
 
-bool pipeline(const std::string& input,int repeats,bool rich=false,bool recording=false,
-              bool warm=false,bool ipc=false,bool wps=false,bool capture=false) {
+struct PipelineOptions {
+    bool rich{}, recording{}, warm{}, ipc{}, wps{}, capture{};
+};
+bool pipeline(const std::string& input,int repeats,PipelineOptions options={}) {
+    const auto [rich,recording,warm,ipc,wps,capture]=options;
     namespace sim = texhop::testing;
     auto adapter = std::make_unique<sim::Fake>();
     auto& port = *adapter;
@@ -147,7 +150,7 @@ bool pipeline(const std::string& input,int repeats,bool rich=false,bool recordin
         if (rich) port.at(sim::F::Html) = paired;
         const auto start = Clock::now();
         auto ticket=capture?std::make_shared<CaptureTicket>():nullptr;
-        const auto job = worker.submit(rich ? Mode::Auto : Mode::Manual, port.seq,{},{},wps,false,ticket);
+        const auto job = worker.submit(rich ? Mode::Auto : Mode::Manual, port.seq,{.wps=wps,.ticket=ticket});
         std::unique_lock lock(mutex);
         if (!ready.wait_for(lock, std::chrono::seconds(8), [&] { return report.has_value(); }))
             return false;
@@ -276,7 +279,7 @@ bool soak(bool sustained,bool ipc=false,bool wps=false) {
         traffic(port,type);
         if (type==7) port.busy.insert(port.opens+(ipc?1:2));
         const auto job=worker.submit(type==4?Mode::Restore:type==1?Mode::Auto:Mode::Manual,
-                                     port.seq,{},traffic_policy,wps);
+                                     port.seq,{.sources=traffic_policy,.wps=wps});
         std::unique_lock lock(guard);
         if (!ready.wait_for(lock,8s,[&]{return report.has_value();}) ||
             report->worker_stopped || report->commit.job_id!=job) return false;
@@ -319,20 +322,20 @@ int main(int argc, char** argv) {
     if (option=="--capture-size") return capture_size()?0:1;
     if (option=="--capture") {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
-        return pipeline(text+"\n"+text,100,true,false,false,false,false,true)?0:1;
+        return pipeline(text+"\n"+text,100,{.rich=true,.capture=true})?0:1;
     }
     if (option=="--wps-stress") return soak(false,true,true)?0:1;
     if (option=="--wps-rich" || option=="--wps-ipc") {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
         const bool ipc=option=="--wps-ipc";
-        return pipeline(text+(ipc?"":"\n")+text,100,true,false,false,ipc,true)?0:1;
+        return pipeline(text+(ipc?"":"\n")+text,100,{.rich=true,.ipc=ipc,.wps=true})?0:1;
     }
     if (option=="--ipc-idle") return idle_reader()?0:1;
     if (option=="--ipc-stress" || option=="--ipc-soak") return soak(option=="--ipc-soak",true)?0:1;
-    if (option=="--ipc") return pipeline(base,100,false,false,false,true)?0:1;
+    if (option=="--ipc") return pipeline(base,100,{.ipc=true})?0:1;
     if (option=="--ipc-rich" || option=="--ipc-warm" || option=="--ipc-cold") {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
-        return pipeline(text+text,option=="--ipc-rich"?100:1,true,false,option=="--ipc-warm",true)?0:1;
+        return pipeline(text+text,option=="--ipc-rich"?100:1,{.rich=true,.warm=option=="--ipc-warm",.ipc=true})?0:1;
     }
     if (option=="--soak" || option=="--stress") return soak(option=="--soak")?0:1;
     if (option=="--cases") {
@@ -354,7 +357,8 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--pipeline") return pipeline(base, 100) ? 0 : 1;
     if (option=="--rich" || option=="--record" || option=="--cold" || option=="--warm") {
         const auto text = std::string(texhop::resource(IDR_LECTURE_TEXT));
-        return pipeline(text + "\n" + text, (option=="--cold" || option=="--warm")?1:100, true,option=="--record",option=="--warm") ? 0 : 1;
+        return pipeline(text + "\n" + text, (option=="--cold" || option=="--warm")?1:100,
+            {.rich=true,.recording=option=="--record",.warm=option=="--warm"}) ? 0 : 1;
     }
     std::string ten, many;
     for (int i = 0; i < 83; ++i) {

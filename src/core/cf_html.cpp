@@ -101,7 +101,7 @@ std::size_t tag_end(View text, std::size_t pos) noexcept {
 } // namespace
 
 EncodedHtml encode_cf_html(View fragment) {
-    if (fragment.size() > (8u << 20)) return std::unexpected(CodecError::TooLarge);
+    if (fragment.size() > budget::output_bytes) return std::unexpected(CodecError::TooLarge);
     if (fragment.empty() || fragment.contains('\0') || !valid_utf8(fragment))
         return std::unexpected(CodecError::InvalidEncoding);
     constexpr auto start = header.size() + prefix.size();
