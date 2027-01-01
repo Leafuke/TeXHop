@@ -286,6 +286,106 @@ TEST(T57) {
     auto many = Converter{}.convert(batch + "$\\unavailable$");
     CHECK(many && many->converted()==19 && many->report().literal==1);
 }
+TEST(T262_EmptyItems) {
+    const auto text="A"s+std::string(300000,' ')+"\r\n$z$";
+    std::string page="<p>A</p><ul>";
+    for (unsigned i=0;i<1200;++i) page+="<li></li>";
+    page+="</ul><p>$z$</p>";
+    const auto result=rich(text,page);
+    CHECK(result && result->converted()==1 && occurrences(result->html(),"<li>")==1200);
+}
+TEST(T262_EmptyTables) {
+    const auto empty="<table><tr><td></td><td></td></tr></table>"s;
+    CHECK(rich("\t\n$z$",empty+"<p>$z$</p>"));
+    const auto duplicate=rich("\t\n$z$",empty+empty+"<p>$z$</p>");
+    CHECK(!duplicate && duplicate.error().code==ConvertCode::SourceMismatch);
+}
+TEST(T262_Wrappers) {
+    for (const auto* extra:{"<annotation>+1</annotation>","<annotation-xml>+1</annotation-xml>","<img alt='x-1'>"}) {
+        const auto page="<span data-math-source='x'>$x$"s+extra+"</span> $y$";
+        const auto bad=rich("$x$ $y$",page);
+        CHECK(!bad && bad.error().code==ConvertCode::UnsupportedRich);
+    }
+    CHECK(!rich("x2 $z$","x<span data-math-source='2'><sup><math><mn>2</mn></math></sup></span> $z$"));
+    CHECK(!rich("x $z$","<math><semantics style='display:none'><mi>x</mi></semantics></math> $z$"));
+    const auto wrapped=rich("x2 $z$","x<sup><math><mn>2</mn></math></sup> $z$");
+    CHECK(wrapped && wrapped->html().contains("<sup><math"));
+    constexpr auto page=R"(<span data-math-source='\text{A B}'>A B</span> $z$)";
+    CHECK(!rich(R"(\text{AB} $z$)",page));
+    CHECK(rich(R"(\text{A B} $z$)",page));
+}
+TEST(T262_OriginalSpelling) {
+    for (const auto* html:{R"(<p>$\text{AB}$</p>)",
+                          R"(<span data-math-source='\text{AB}'>$\text{AB}$</span>)"}) {
+        const auto invalid=rich("\u200b$\\text{A B}$",html);
+        CHECK(!invalid && invalid.error().code==ConvertCode::SourceMismatch);
+    }
+    const auto split=rich(R"(\ (x\ ) $z$)",R"(<p>\(x\) $z$</p>)");
+    CHECK(!split && split.error().code==ConvertCode::SourceMismatch);
+    const auto valid=rich("\u200b$x$","<p>$x$</p>");
+    CHECK(valid && valid->converted()==1);
+}
+TEST(T262_ExternalDepth) {
+    for (unsigned levels:{93u,94u}) {
+        std::string page="<math><mi>x</mi>";
+        for (unsigned i=0;i<levels;++i) page+="<mrow>";
+        page+="<mi>y</mi>";
+        for (unsigned i=0;i<levels;++i) page+="</mrow>";
+        page+="</math> $z$";
+        const DecodedHtml selection{page,page,page};
+        const auto result=Converter{}.convert("xy $z$",{},{},{},&selection);
+        if (levels==93) CHECK(result && result->report().preserved==1);
+        else CHECK(!result && result.error().code==ConvertCode::LimitExceeded);
+    }
+}
+
+TEST(T262_CodeProtection) {
+    for (const auto* code:{"<code data-math-source='x'>$x$</code>",
+                          "<pre role='heading' aria-level='2'>$x$</pre>",
+                          "<code role='math' data-tex='x'>$x$</code>",
+                          "<pre data-math-source='x'><i>$x$</i></pre>"}) {
+        const auto page=std::string{code}+" $y$";
+        const auto valid=rich("$x$ $y$",page);
+        CHECK(valid && valid->converted()==1 && valid->html().contains("<code>$x$</code>"));
+        const auto alone=rich("$x$",code);
+        CHECK(!alone && alone.error().code==ConvertCode::NoMath);
+    }
+}
+
+TEST(T262_DualScripts) {
+    const auto page=[](View style) {
+        return "<span class='katex'><span class='katex-mathml'><math><semantics>"s+
+            "<msup><mi>x</mi><mn>2</mn></msup><annotation encoding='application/x-tex'>x^2</annotation>"+
+            "</semantics></math></span><span class='katex-html' aria-hidden='true'>x<span style='vertical-align:"+
+            std::string(style)+"'>2</span></span></span> $y$";
+    };
+    for (auto style:{"super","baseline","-0.1em"}) {
+        const auto valid=rich("$x^2$ $y$",page(style));
+        CHECK(valid && valid->report().preserved==1);
+    }
+    const auto bad=rich("$x^2$ $y$",page("sub"));
+    CHECK(!bad && bad.error().code==ConvertCode::SourceMismatch && bad.error().formula_number==1);
+    auto visible=page("super");
+    visible.replace(visible.find("aria-hidden='true'"),18,"aria-hidden='false'");
+    CHECK(!rich("$x^2$ $y$",visible));
+}
+
+TEST(T262) {
+    for (const auto* extra:{"+1","<span>+1</span>","<br>","<img alt='x'>"}) {
+        const auto page="<span data-math-source='x'><span><math><mi>x</mi></math>"s+
+                        extra+"</span></span> $y$";
+        for (const auto* text:{"x+1 $y$","$x$ $y$"}) {
+            const auto rejected=rich(text,page);
+            CHECK(!rejected && rejected.error().code==ConvertCode::UnsupportedRich);
+        }
+    }
+    for (const auto* page:{"<span data-math-source='x'><math><mi>x</mi></math></span> $y$",
+                           "<span data-math-source='x'> <span><math><mi>x</mi></math> </span></span> $y$"}) {
+        const auto preserved=rich("$x$ $y$",page);
+        CHECK(preserved && preserved->converted()==1 && preserved->report().preserved==1);
+    }
+}
+
 TEST(T250) {
     CHECK(!rich("$x-1$ $y$","<span data-math-source='x-1'>$x<span hidden>-</span>1$</span> $y$"));
     CHECK(!rich("$x-1$ $y$","<span data-math-source='x-1'>$x<span style='display:none'>-</span>1$</span> $y$"));

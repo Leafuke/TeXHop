@@ -76,12 +76,12 @@ void Engine::load(unsigned id, std::vector<uint8_t>* compiled) const {
 
 void Engine::load_scripts(const RenderControl& control) const {
     // Keep only immutable resource bytecode. Pure Markdown never loads parse5.
-    static constexpr std::array<unsigned, 8> scripts{
+    static constexpr std::array<unsigned, 7> scripts{
         IDR_KATEX, IDR_MARKDOWN, IDR_TEX_PLUGIN, IDR_MATH_RULES, IDR_KATEX_BRIDGE,
-        IDR_CONVERT, IDR_PARSE5, IDR_RICH_INPUT};
+        IDR_CONVERT, IDR_PARSE5};
     thread_local std::array<std::vector<uint8_t>, scripts.size()> compiled;
     for (std::size_t i = 0; i < scripts.size(); ++i) {
-        if (!control.rich && (scripts[i] == IDR_PARSE5 || scripts[i] == IDR_RICH_INPUT)) continue;
+        if (!control.rich && scripts[i] == IDR_PARSE5) continue;
         if (const auto why = control.interruption()) throw JsFailure{*why};
         load(scripts[i], &compiled[i]);
     }

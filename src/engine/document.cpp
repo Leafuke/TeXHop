@@ -1,5 +1,7 @@
 #include "engine/document.hpp"
 #include "engine/katex.hpp"
+#include "engine/html.hpp"
+#include "core/rich/selection.hpp"
 #include "core/document.hpp"
 #include "core/text.hpp"
 #include <algorithm>
@@ -28,26 +30,7 @@ ConvertCode parse_code(std::string_view name) noexcept {
 ConvertReason reason_from(const Value& result) {
     ConvertReason reason{parse_code(result.property("code").string(64)),
         result.property("inputByte").number(), result.property("formulaNumber").number()};
-    const auto kind = result.property("conflict");
-    if (!JS_IsUndefined(kind.get())) {
-        const auto label = kind.string(32);
-        if (reason.code != ConvertCode::SourceMismatch) throw JsFailure{ConvertCode::InvalidStructure};
-        if (label == "Exponent") reason.conflict = Conflict::Exponent;
-        else if (label == "Subscript") reason.conflict = Conflict::Subscript;
-        else if (label == "Sign") reason.conflict = Conflict::Sign;
-        else if (label == "Value") reason.conflict = Conflict::Value;
-        else throw JsFailure{ConvertCode::InvalidStructure};
-    }
     return reason;
-}
-
-bool flag(const Value& object,const char* name) {
-    const auto v=object.property(name);
-    return !v.missing() && v.boolean();
-}
-std::string optional_text(const Value& object,const char* name,std::size_t max) {
-    const auto v=object.property(name);
-    return v.missing()?std::string{}:v.string(max);
 }
 
 // Never serialize the script graph. Retain just the document's bounded
@@ -86,21 +69,11 @@ class Reader {
             loc.property("display").boolean()!=display || loc.property("number").size()!=n+1) invalid();
         auto& f=doc.formulas.emplace_back();
         f.tex=token.property("content").wide(limits.max_formula_bytes);
-        f.literal=optional_text(token,"literal",budget::input_bytes);
-        f.native=optional_text(token,"native",limits.max_formula_bytes);
-        f.rich=flag(token,"rich");
+        f.literal=token.property("literal").string(limits.max_input_bytes);
         f.display=display;
-        f.confirmed=flag(token,"confirmedLiteral");
-        const auto evidence=token.property("evidence");
-        if (!evidence.missing()) {
-            f.evidence=true;
-            f.has_source=flag(evidence,"source");
-            f.dual=flag(evidence,"dual");
-        }
         if (anchors) {
             const auto range=prepared.property("range").call(entry.get());
-            if (range.missing() || !f.native.empty()) anchors=false;
-            else {
+            if (!range.missing()) {
                 f.range=Utf16Range{range.property("begin").size(),range.property("end").size()};
                 if (f.range->end>units) invalid();
             }
@@ -137,15 +110,13 @@ class Reader {
             }
             return b;
         }
-        if (type=="math_block" || type=="rich_formula") {
-            const bool rich=type=="rich_formula";
-            Block b{rich?Group::RichEquation:Group::Display};
-            b.number=record(token,token,!rich || token.property("display").boolean());
+        if (type=="math_block") {
+            Block b{Group::Display};
+            b.number=record(token,token,true);
             return b;
         }
         if (type=="fence" || type=="code_block") return {Group::Code,content(token)};
         if (type=="hr") return {Group::Rule};
-        if (type=="rich_markup") return {Group::RichMarkup,content(token)};
         if (!type.ends_with("_open") && !type.ends_with("_close")) invalid();
         Block b{type.ends_with("_open")?Group::Open:Group::Close,token.property("tag").string(32)};
         if (type=="ordered_list_open") {
@@ -165,17 +136,11 @@ class Reader {
 public:
     Reader(JSContext* context,const Value& result,const Limits& caps,const RenderControl& policy)
         :ctx(context),prepared(result),limits(caps),control(policy),formulas(result.property("formulas")) {}
-    Document parse(View source) {
-        const auto route=prepared.property("route").size();
-        if (route>2) invalid();
-        doc.path=static_cast<InputPath>(route);
-        doc.dual=prepared.property("dual").boolean();
-        doc.has_objects=prepared.property("hasObjects").boolean();
-        if (prepared.property("unverified").boolean()) doc.proof=SourceProof::UnicodeOnly;
+    Document parse(View source,bool ranges) {
         total=formulas.property("length").size();
-        if (!total) text::reject(ConvertCode::NoMath);
+        if (!total) return {};
         if (total>limits.max_formulas) text::reject(ConvertCode::LimitExceeded);
-        anchors=limits.compare_sources || doc.has_objects || doc.proof==SourceProof::UnicodeOnly;
+        anchors=ranges;
         if (anchors) units=static_cast<std::size_t>(utf16_length(source).value_or(0));
         doc.formulas.reserve(total);
         const auto tokens=prepared.property("tokens");
@@ -190,25 +155,47 @@ public:
     }
 };
 
-class Backend final : public FormulaBackend {
+class Backend final : public FormulaBackend,public rich::Markdown {
     JSContext* ctx;
-    const Value& prepared;
+    View source;
+    const Limits& limits;
     const RenderControl& control;
-    Value string(View s) const { return Value(ctx,JS_NewStringLen(ctx,s.data(),s.size())); }
+    const Html& html;
+    const Value& adapter;
+    mutable std::optional<Value> prepared;
 public:
-    Backend(JSContext* context,const Value& result,const RenderControl& policy)
-        :ctx(context),prepared(result),control(policy) {}
+    Backend(JSContext* context,View input,const Limits& caps,const RenderControl& policy,
+            const Html& parser,const Value& bridge)
+        :ctx(context),source(input),limits(caps),control(policy),html(parser),adapter(bridge) {}
     math::Equation typeset(const Formula& f,bool dual) const override {
         return equation(ctx,f.tex,f.display,dual,control);
     }
-    void verify(std::size_t number,View markup,const math::FormulaResult* expected) const override {
-        const auto result=prepared.property("verify").call(JS_NewUint32(ctx,static_cast<uint32_t>(number)),
-            string(markup).get(),string(expected?View{expected->markup}:View{""}).get(),
-            string(expected?View{expected->visual}:View{""}).get());
-        if (!result.missing()) throw reason_from(result);
+    void verify(std::size_t number,const Formula& f,View markup,const math::FormulaResult* expected) const override {
+        rich::verify_formula(html,number,f,markup,expected);
     }
     std::optional<std::size_t> input_byte(std::size_t number) const override {
-        return prepared.property("offset").call(JS_NewUint32(ctx,static_cast<uint32_t>(number))).size();
+        if (!prepared) invalid();
+        return prepared->property("offset").call(JS_NewUint32(ctx,static_cast<uint32_t>(number))).size();
+    }
+    Document parse(bool ranges) const override {
+        const auto& result=prepared.emplace(adapter.property("parse").call());
+        if (!result.property("code").missing()) throw reason_from(result);
+        return Reader(ctx,result,limits,control).parse(source,ranges);
+    }
+    rich::Scan delimiters(rich::Text run) const override {
+        rich::Scan scan;
+        const auto result=adapter.property("delimiters").call(Value::from(ctx,run).get());
+        const auto spans=result.property("spans");
+        const auto length=spans.property("length").size();
+        if (length%4 || length>4*(limits.max_formulas+1)) invalid();
+        scan.items.reserve(length/4);
+        for (std::size_t i=0;i<length;i+=4) {
+            const auto begin=spans.item(i).size(),end=spans.item(i+1).size(),width=spans.item(i+2).size();
+            scan.items.push_back({{begin,end},static_cast<unsigned>(width),spans.item(i+3).boolean()});
+        }
+        const auto code=result.property("code");
+        if (!code.missing()) scan.failure=parse_code(code.string(64));
+        return scan;
     }
 };
 } // namespace
@@ -220,20 +207,20 @@ RenderOutput process_document(const Engine& js,View source,const Limits& limits,
     auto* ctx=js.ctx();
     const Value input(ctx,JS_NewStringLen(ctx,source.data(),source.size()));
     const Value options(ctx,JS_NewObjectProto(ctx,JS_NULL));
-    if (const auto* rich=control.rich) {
-        const auto range=html_selection(*rich);
-        if (!range) text::reject(ConvertCode::InvalidInput);
-        options.set("html",JS_NewStringLen(ctx,rich->context.data(),rich->context.size()));
-        options.set("begin",JS_NewUint32(ctx,static_cast<uint32_t>(range->begin)));
-        options.set("end",JS_NewUint32(ctx,static_cast<uint32_t>(range->end)));
-    }
     options.set("enableSingleDollar",JS_NewBool(ctx,limits.enable_single_dollar));
     options.set("maxInputBytes",JS_NewUint32(ctx,static_cast<uint32_t>(limits.max_input_bytes)));
     options.set("maxFormulas",JS_NewUint32(ctx,static_cast<uint32_t>(limits.max_formulas)));
     options.set("maxFormulaBytes",JS_NewUint32(ctx,static_cast<uint32_t>(limits.max_formula_bytes)));
-    const auto prepared=js.function("parseDocument").call(input.get(),options.get());
-    if (!prepared.property("code").missing()) throw reason_from(prepared);
-    const auto document=Reader(ctx,prepared,limits,control).parse(source);
-    return write_document(document,limits,control,Backend(ctx,prepared,control));
+    const auto adapter=js.function("markdownAdapter").call(input.get(),options.get());
+    const Html html(js,control);
+    const Backend backend(ctx,source,limits,control,html,adapter);
+    if (control.rich) {
+        const auto range=html_selection(*control.rich);
+        if (!range) text::reject(ConvertCode::InvalidInput);
+        auto document=rich::read_selection({text::wide(source),text::wide(control.rich->context),*range,
+                                            limits,control,html,backend});
+        return write_document(document,limits,control,backend);
+    }
+    return write_document(backend.parse(limits.compare_sources),limits,control,backend);
 }
 } // namespace texhop::engine

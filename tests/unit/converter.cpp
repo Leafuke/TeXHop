@@ -68,7 +68,7 @@ TEST(B03) {
     CHECK(headers->OptionalHeader.SizeOfStackReserve == 8u << 20);
     CHECK(headers->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
     for (const unsigned id : {IDR_KATEX, IDR_MARKDOWN, IDR_TEX_PLUGIN, IDR_CONVERT, IDR_MATH_RULES,
-                             IDR_RICH_INPUT, IDR_KATEX_BRIDGE, IDR_PARSE5})
+                             IDR_KATEX_BRIDGE, IDR_PARSE5})
         CHECK(!resource(id).empty());
 #ifdef _DLL
     CHECK(false);

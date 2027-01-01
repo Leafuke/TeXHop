@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 namespace texhop::engine {
 struct JsFailure { ConvertCode code; };
@@ -18,6 +19,7 @@ public:
         if (JS_IsException(owned)) js_error(ctx);
     }
     ~Value() { JS_FreeValue(ctx_, value_); }
+    Value(Value&& other) noexcept :ctx_(other.ctx_),value_(std::exchange(other.value_,JS_UNDEFINED)) {}
     Value(const Value&) = delete;
     Value& operator=(const Value&) = delete;
     JSValue get() const noexcept { return value_; }
@@ -28,6 +30,12 @@ public:
     }
     static Value borrow(JSContext* ctx,JSValueConst value) { return Value(ctx,JS_DupValue(ctx,value)); }
     JSValue dup() const noexcept { return JS_DupValue(ctx_,value_); }
+    static Value from(JSContext* ctx,std::wstring_view value) {
+        if (value.empty()) return Value(ctx,JS_NewStringLen(ctx,"",0));
+        std::vector<std::uint16_t> units(value.size());
+        std::memcpy(units.data(),value.data(),value.size()*sizeof(wchar_t));
+        return Value(ctx,JS_NewStringUTF16(ctx,units.data(),units.size()));
+    }
     std::wstring wide(std::size_t max_units) const {
         if (!JS_IsString(value_)) throw JsFailure{ConvertCode::EngineError};
         std::size_t n{};

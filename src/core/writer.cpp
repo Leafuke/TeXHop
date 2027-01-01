@@ -92,24 +92,24 @@ class Writer {
     }
     void verify(const Formula& f,View markup) const {
         if (!f.evidence) return;
-        if (f.native.empty() || !f.has_source) {
-            backend.verify(seen,markup,nullptr);
+        if (f.native.empty() || !f.evidence->has_source) {
+            backend.verify(seen,f,markup,nullptr);
             return;
         }
-        const auto expected=backend.typeset(f,f.dual);
+        const auto expected=backend.typeset(f,f.evidence->visual.has_value());
         if (!expected) {
             const auto code=expected.error();
             throw reason(code==ConvertCode::ParseFailed?ConvertCode::UnsupportedRich:code,seen);
         }
-        backend.verify(seen,markup,&*expected);
+        backend.verify(seen,f,markup,&*expected);
     }
     void formula(std::size_t number,bool display) {
         control.check();
         if (number!=++seen || seen>doc.formulas.size()) invalid();
         const Formula& f=doc.formulas[seen-1];
         if (f.display!=display || f.rich!=(doc.path==InputPath::Rich) ||
-            (!f.evidence && (!f.native.empty() || f.has_source || f.dual)) ||
-            (!f.rich && f.evidence) || (f.dual && f.native.empty())) invalid();
+            (!f.evidence && !f.native.empty()) || (!f.rich && f.evidence) ||
+            (f.evidence && f.evidence->visual && f.native.empty())) invalid();
         const auto bytes=utf8_length(f.tex);
         if (!bytes || !*bytes) invalid();
         if (static_cast<std::size_t>(*bytes)>limits.max_formula_bytes || f.native.size()>limits.max_formula_bytes)
@@ -138,7 +138,7 @@ class Writer {
         if (markup.empty()) invalid();
         verify(f,markup);
         remember(f,false);
-        const bool has_tex=f.native.empty() || f.has_source;
+        const bool has_tex=f.native.empty() || f.evidence->has_source;
         if (limits.native_math()) {
             const View literal=has_tex ? View{f.literal} : View{};
             if (literal.size()>limits.max_input_bytes-source_bytes) text::reject(ConvertCode::LimitExceeded);

@@ -40,7 +40,7 @@ set(scripts_path "${CMAKE_CURRENT_SOURCE_DIR}")
 set(resource_hashes "")
 foreach(item IN ITEMS third_party/js/katex.min.js third_party/js/markdown-it.umd.min.js
                       third_party/js/cdn.umd.js third_party/js/parse5.min.js
-                      scripts/math-rules.js scripts/katex.js scripts/rich-input.js scripts/convert.js)
+                      scripts/math-rules.js scripts/katex.js scripts/convert.js)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scripts_path}/${item}")
     file(SHA256 "${scripts_path}/${item}" digest)
     string(APPEND resource_hashes "${digest} ")
@@ -62,6 +62,10 @@ add_library(texhop_core STATIC
     src/core/converter.cpp src/core/inspection.cpp src/core/unicode.cpp src/core/resource.cpp
     src/core/validate.cpp src/core/omml/equation.cpp src/core/omml/document.cpp src/core/omml/presentation.cpp
     src/core/math/render.cpp src/core/math/office.cpp src/core/zip.cpp src/core/writer.cpp
+    src/core/rich/dom.cpp src/core/rich/style.cpp src/core/rich/atom.cpp src/core/rich/shape.cpp
+    src/core/rich/match.cpp src/core/rich/table.cpp
+    src/core/rich/selection.cpp src/core/rich/layout.cpp src/core/rich/runs.cpp src/core/rich/walk.cpp
+    src/engine/html.cpp
     src/engine/js_host.cpp src/engine/katex.cpp src/engine/document.cpp src/engine/quickjs_engine.cpp
     src/core/cf_html.cpp src/core/format_policy.cpp src/core/clipboard.cpp src/core/scheduler.cpp)
 texhop_target(texhop_core)
@@ -108,7 +112,7 @@ if(BUILD_TESTING)
     target_link_libraries(texhop_contract PRIVATE texhop_core qjs)
 
     add_executable(texhop_tests tests/main.cpp tests/unit/reader.cpp tests/unit/inspection.cpp tests/unit/diagnostics.cpp tests/unit/converter.cpp tests/unit/renderer.cpp
-        tests/unit/clipboard.cpp tests/unit/scheduler.cpp tests/unit/worker.cpp tests/unit/automatic.cpp tests/unit/preferences.cpp tests/unit/rich.cpp tests/unit/wps.cpp tests/fixtures.rc)
+        tests/unit/clipboard.cpp tests/unit/scheduler.cpp tests/unit/worker.cpp tests/unit/automatic.cpp tests/unit/preferences.cpp tests/unit/rich.cpp tests/unit/rich_model.cpp tests/unit/wps.cpp tests/fixtures.rc)
     texhop_target(texhop_tests)
     target_link_libraries(texhop_tests PRIVATE texhop_windows qjs)
     foreach(id B01 B02 B03 T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15
@@ -124,7 +128,7 @@ if(BUILD_TESTING)
                T201 T202 T203 T204 T205 T206 T207 T208 T209 T210 T211 T212 T213 T214 T215 T216
                T217 T218 T219 T220 T221 T222 T223 T224 T225 T226 T227 T228
                T229 T230 T231 T232 T233 T234 T235 T236 T237 T238 T239 T240 T241 T242 T243
-               T244 T245 T246 T247 T248 T249 T250 T251 T252 T253 T254 T255 T256 T257 T258 T259 T260)
+               T244 T245 T246 T247 T248 T249 T250 T251 T252 T253 T254 T255 T256 T257 T258 T259 T260 T261 T262)
         add_test(NAME ${id} COMMAND texhop_tests ${id})
         set_tests_properties(${id} PROPERTIES TIMEOUT 60)
     endforeach()

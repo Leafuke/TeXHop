@@ -13,6 +13,7 @@ inline constexpr std::size_t formula_bytes=30'000;
 inline constexpr std::size_t xml_nodes=150'000;
 inline constexpr std::size_t html_nodes=50'000;
 inline constexpr std::size_t html_depth=96;
+inline constexpr std::size_t math_depth=128;
 inline constexpr auto conversion=std::chrono::milliseconds(2000);
 inline constexpr auto read=std::chrono::milliseconds(2000);
 inline constexpr auto automatic=std::chrono::seconds(4);

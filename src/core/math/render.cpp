@@ -150,7 +150,7 @@ bool valid_tree(View tree,Labels& labels,const RenderControl& control) {
         const auto name=word(tag);
         const bool empty=tag.ends_with('/');
         if (empty) tag.remove_suffix(1);
-        if (stack.size()>=128 || (empty && name!="mspace") || !element(name) || !fields(tag)) return false;
+        if (stack.size()>=budget::math_depth || (empty && name!="mspace") || !element(name) || !fields(tag)) return false;
         if (stack.empty()) {
             if (name!="mrow" && name!="mtable") return false;
         } else {

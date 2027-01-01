@@ -1,5 +1,6 @@
 #pragma once
 #include "core/math/render.hpp"
+#include "core/evidence.hpp"
 
 namespace texhop {
 // All parser objects stay in their own task. Formulas have stable one-based
@@ -9,7 +10,8 @@ struct Formula {
     std::string literal;
     std::string native;
     std::optional<Utf16Range> range;
-    bool display{},rich{},confirmed{},evidence{},has_source{},dual{};
+    bool display{},rich{},confirmed{};
+    std::optional<FormulaEvidence> evidence;
 };
 struct Inline {
     enum class Kind {
@@ -42,7 +44,8 @@ struct Document {
 class FormulaBackend {
 public:
     virtual math::Equation typeset(const Formula& formula,bool dual) const=0;
-    virtual void verify(std::size_t number,std::string_view markup,const math::FormulaResult* expected) const=0;
+    virtual void verify(std::size_t number,const Formula& formula,std::string_view markup,
+                        const math::FormulaResult* expected) const=0;
     virtual std::optional<std::size_t> input_byte(std::size_t number) const=0;
 protected:
     ~FormulaBackend()=default;

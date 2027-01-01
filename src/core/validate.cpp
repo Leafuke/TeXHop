@@ -277,7 +277,7 @@ std::expected<void, ConvertCode> validate_fragment(const RenderOutput& output,
     ComPtr<IXmlReader> reader;
     if (!stream || FAILED(CreateXmlReader(IID_PPV_ARGS(&reader), nullptr)) ||
         FAILED(reader->SetProperty(XmlReaderProperty_DtdProcessing, DtdProcessing_Prohibit)) ||
-        FAILED(reader->SetProperty(XmlReaderProperty_MaxElementDepth, 128)) ||
+        FAILED(reader->SetProperty(XmlReaderProperty_MaxElementDepth, budget::math_depth)) ||
         FAILED(reader->SetInput(stream.Get()))) return std::unexpected(ConvertCode::EngineError);
 
     std::vector<Element> stack;

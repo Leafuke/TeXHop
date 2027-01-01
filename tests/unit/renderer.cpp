@@ -60,7 +60,7 @@ struct Probe final : FormulaBackend {
         if (f.tex==L"bad") return std::unexpected(ConvertCode::ParseFailed);
         return math::FormulaResult{"<math><mrow><mi>x</mi></mrow></math>"};
     }
-    void verify(std::size_t number,std::string_view markup,const math::FormulaResult* expected) const override {
+    void verify(std::size_t number,const Formula&,std::string_view markup,const math::FormulaResult* expected) const override {
         CHECK(!expected && markup.contains("<mi>x</mi>"));
         ++checks;
         if (number==conflict) throw ConvertReason{ConvertCode::SourceMismatch,{},number,Conflict::Value};
@@ -80,7 +80,8 @@ TEST(T260) {
     for (auto& f:doc.formulas) {
         f.tex=L"x";
         f.literal="$x$";
-        f.rich=f.evidence=true;
+        f.rich=true;
+        f.evidence.emplace();
     }
     for (std::size_t i=1;i<=2;++i) {
         Block b{Block::Kind::RichEquation};
@@ -100,7 +101,7 @@ TEST(T260) {
         f.rich=native;
         f.tex=L"bad";
         f.literal="unconfirmed";
-        f.evidence=false;
+        f.evidence.reset();
         if (native) f.native="<math><mi>x</mi></math>";
         Probe incomplete;
         rejected=false;
@@ -114,7 +115,8 @@ TEST(T260) {
     doc.formulas.emplace_back();
     for (std::size_t i=0;i<3;++i) {
         auto& f=doc.formulas[i];
-        f.rich=f.evidence=false;
+        f.rich=false;
+        f.evidence.reset();
         f.tex=i==2?L"x":L"bad";
         f.literal=i==2?"$x$":"$bad$";
         doc.blocks[1].children.push_back({Inline::Kind::Equation,{},i+1});

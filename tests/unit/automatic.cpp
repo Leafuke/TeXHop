@@ -1085,6 +1085,20 @@ TEST(T126) {
         else CHECK(report.commit.error==Error::Stale);
     }
 }
+TEST(T262_Atomicity) {
+    for (const auto mode:{Mode::Auto,Mode::Once,Mode::Manual}) {
+        Pipeline p;
+        p.port.replace(L"x+1 $y$");
+        p.port.at(F::Html)=encode_cf_html(
+            "<span data-math-source='x'><math><mi>x</mi></math>+1</span> $y$").value();
+        const auto before=p.port.contents;
+        const auto result=p.run(mode);
+        CHECK(result.commit.state==State::Unchanged && result.conversion_error &&
+              result.conversion_error->code==ConvertCode::UnsupportedRich);
+        CHECK(!result.plain_fallback && p.port.empties==0 && p.port.contents==before);
+    }
+}
+
 TEST(T253) {
     for (auto mode:{Mode::Manual,Mode::Once,Mode::Auto}) {
         for (auto same:{false,true}) {

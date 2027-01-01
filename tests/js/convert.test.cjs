@@ -1023,6 +1023,12 @@ test("WPS does not invent TeX from visible native text or renumber across litera
                "SourceMismatch");
 });
 
+test("T262. Prefix blank consumes no part of a delimited equation", () => {
+  const result=selected("\u200b$x$","<p>$x$<img></p>");
+  assert.deepEqual(result.occurrences,[{begin:1,end:4,display:0,literal:0,tex:"x"}]);
+  assert.equal(selected("\\ (x\\ ) $z$","<p>\\(x\\) $z$</p>").code,"SourceMismatch");
+});
+
 test("Reject truncated test frames, invalid lengths, flags and fault numbers", () => {
   const frame = request(1,{text:"$x$"});
   const source="🧲 $x$";

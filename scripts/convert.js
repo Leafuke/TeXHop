@@ -1,32 +1,39 @@
-// Task-local access to vendor token identities and locations. C++ consumes
-// the selected plan once. No HTML assembly or formula caching in this layer.
-globalThis.parseDocument = (source, options) => {
+// A task-local adapter for markdown-it. Parse5, layout and rich comparison
+// are independent of the Markdown token graph.
+globalThis.markdownAdapter = (source, options) => {
   "use strict";
-  const {bytes,Rejection,Document,createParser}=globalThis.texHopRules;
-  try {
-    const doc=new Document(source,options);
-    const md=createParser(options.enableSingleDollar);
-    doc.escape=md.utils.escapeHtml;
-    const tokens=options.html===undefined ? md.parse(source,doc) :
-      globalThis.readRich(md,doc,source,options);
-    return {
-      tokens, formulas:doc.formulas, route:doc.route || 0, dual:!!doc.dual,
-      hasObjects:!!doc.hasObjects, unverified:!!doc.unverified,
-      listStart: token => token.attrGet("start"),
-      range: entry => doc.range(entry),
-      offset: number => bytes(source,doc.position(doc.formulas[number-1].location)),
-      verify(number,markup,expected,visual) {
-        const {token,location}=doc.formulas[number-1];
-        try {
-          globalThis.verifyRichFormula(token,markup,location,()=>({markup:expected,visual}));
-        } catch (error) {
-          if (error instanceof Rejection) return error.reason;
-          throw error;
-        }
+  const {bytes,Rejection,Document,createParser,scanText}=globalThis.texHopRules;
+  const md=createParser(options.enableSingleDollar);
+  return {
+    parse() {
+      try {
+        const doc=new Document(source,options);
+        return {
+          tokens:md.parse(source,doc), formulas:doc.formulas,
+          listStart:token => token.attrGet("start"),
+          range:entry => doc.range(entry),
+          offset:number => bytes(source,doc.position(doc.formulas[number-1].location))
+        };
+      } catch (error) {
+        if (error instanceof Rejection) return error.reason;
+        throw error;
       }
-    };
-  } catch (error) {
-    if (error instanceof Rejection) return error.reason;
-    throw error;
-  }
+    },
+    delimiters(run) {
+      const spans=[];
+      let offset=0;
+      try {
+        scanText(md,run,text => offset+=text.length,token => {
+          const end=offset+token.literal.length;
+          spans.push(offset,end,token.markup.length,token.type==="math_display");
+          offset=end;
+          if (spans.length>4*options.maxFormulas) throw new Rejection("LimitExceeded");
+        });
+        return {spans};
+      } catch (error) {
+        if (error instanceof Rejection) return {spans,code:error.reason.code};
+        throw error;
+      }
+    }
+  };
 };
