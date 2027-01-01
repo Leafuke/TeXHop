@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <filesystem>
+#include <expected>
 #include <array>
 
 namespace texhop {
@@ -33,6 +34,9 @@ struct Preferences {
     std::vector<std::wstring> excluded, included;
     Keys keys{};
     bool wps{}, wpp{};
+    // False when the fifth chord was not loaded, including a legacy conflict.
+    // Zero then describes the current session, not a request to clear it.
+    bool skip_known{true};
     SourcePolicy policy() const;
     bool operator==(const Preferences&) const = default;
 };
@@ -46,7 +50,9 @@ bool valid_keys(const Keys& keys) noexcept;
 std::wstring shortcut_name(WORD key);
 std::filesystem::path user_config();
 std::optional<Preferences> load_config(const std::filesystem::path& path) noexcept;
-bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;
+bool save_main_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;
+enum class SaveError { Write, SkipRollback };
+std::expected<void,SaveError> save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept;
 
 // Keep old registrations alive until the whole new set can be registered.
 // A chord that changes action can keep the same Win32 ID.

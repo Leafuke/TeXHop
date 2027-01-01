@@ -115,10 +115,63 @@ void measure(HWND dialog) {
     }
     DeleteDC(dc);
 }
+void check_partial_apply() {
+    for (auto lang:{Language::Chinese,Language::English}) {
+        select_language(lang);
+        Preferences live;
+        live.skip_known=false;
+        int saves{},logins{},warnings{};
+        bool allow_login{},allow_prefs{true};
+        SettingsDialog::Actions actions;
+        actions.preferences=[&](const Preferences& next) {
+            if (!allow_prefs) return std::wstring(tr(Msg::SaveFailed));
+            live=next;
+            ++saves;
+            return std::wstring{};
+        };
+        actions.login=[&](bool enabled) { ++logins; return enabled && allow_login; };
+        actions.warning=[&](const wchar_t*) { ++warnings; };
+        SettingsDialog view(live,Login::Disabled,std::move(actions));
+        wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),
+            nullptr,SettingsDialog::dispatch,reinterpret_cast<LPARAM>(&view)));
+        CHECK(window && !IsWindowVisible(window.get()));
+        const auto general=GetDlgItem(window.get(),IDD_GENERAL);
+        auto click=[&](int id){SendDlgItemMessageW(id==IDC_APPLY?window.get():general,id,BM_CLICK,0,0);};
+        click(IDC_AUTO);
+        click(IDC_LOGIN);
+        click(IDC_APPLY);
+        CHECK(live.automatic && !live.skip_known && saves==1 && logins==1 && warnings==1 && view.dirty());
+        click(IDC_APPLY);
+        CHECK(saves==1 && logins==2 && warnings==2 && view.dirty());
+        click(IDC_LOGIN);
+        CHECK(!view.dirty());
+        click(IDC_AUTO);
+        CHECK(view.dirty() && IsWindowEnabled(GetDlgItem(window.get(),IDC_APPLY)));
+        click(IDC_APPLY);
+        CHECK(!live.automatic && !live.skip_known && saves==2 && logins==2 && !view.dirty());
+        allow_login=true;
+        click(IDC_LOGIN);
+        click(IDC_APPLY);
+        CHECK(saves==2 && logins==3 && !view.dirty());
+        select_tab(window.get(),IDD_HOTKEYS);
+        measure(window.get());
+        CHECK(!view.dirty());
+        SendDlgItemMessageW(GetDlgItem(window.get(),IDD_HOTKEYS),IDC_CLEAR5,BM_CLICK,0,0);
+        CHECK(view.dirty());
+        allow_prefs=false;
+        click(IDC_APPLY);
+        CHECK(view.dirty() && !live.skip_known && warnings==3);
+        allow_prefs=true;
+        SendDlgItemMessageW(window.get(),IDOK,BM_CLICK,0,0);
+        CHECK(!view.open() && live.skip_known && !live.keys[skip_shortcut] && saves==3);
+        window.release(); // IDOK destroyed the dialog.
+    }
+    select_language(Language::Chinese);
+}
 void check_navigation() {
     static HWND activated{};
     ui::WindowManager windows([](HWND h){ activated=h; });
-    SettingsDialog prefs({},Login::Disabled,[](const Preferences&,auto){return std::wstring{};});
+    SettingsDialog prefs({},Login::Disabled,{});
     RecentConversion recent;
     DetailsDialog details(recent,[]{return false;});
     diagnostics::History log;
@@ -502,7 +555,12 @@ int main(int argc, char** argv) try {
     select_language(Language::Chinese);
     if (std::string_view(argv[1])=="--ui-bench") { benchmark(); return 0; }
     if (std::string_view(argv[1])!="--hidden" && std::string_view(argv[1])!="--bindings") return 2;
-    if (std::string_view(argv[1])=="--hidden") {check_navigation(); check_history_view(); check_resources();}
+    if (std::string_view(argv[1])=="--hidden") {
+        check_partial_apply();
+        check_navigation();
+        check_history_view();
+        check_resources();
+    }
     CHECK(!ui::use_dark(Theme::Dark,true,true) && !ui::use_dark(Theme::Light,true,false));
     CHECK(ui::use_dark(Theme::System,true,false) && !ui::use_dark(Theme::System,false,false));
     for (auto lang:{Language::Chinese,Language::English}) {
@@ -560,13 +618,17 @@ int main(int argc, char** argv) try {
     Preferences applied;
     int count{};
     std::optional<bool> login;
-    SettingsDialog view({}, Login::Disabled, [&](const Preferences& prefs, std::optional<bool> state) {
+    SettingsDialog::Actions actions;
+    actions.preferences=[&](const Preferences& prefs) {
         applied = prefs;
-        login = state;
+        login.reset();
         ++count;
         return std::wstring{};
-    },[&](Language next) { ++changes; select_language(next); return true; },
-        [&](Appearance){ ++styles; return true; });
+    };
+    actions.login=[&](bool enabled) { login=enabled; return true; };
+    actions.language=[&](Language next) { ++changes; select_language(next); return true; };
+    actions.style=[&](Appearance){ ++styles; return true; };
+    SettingsDialog view({}, Login::Disabled, std::move(actions));
     wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
         nullptr, SettingsDialog::dispatch, reinterpret_cast<LPARAM>(&view)));
     const auto dialog = window.get();

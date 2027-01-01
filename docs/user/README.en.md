@@ -98,7 +98,7 @@ Right-click **π → Settings**. Use `Ctrl+Tab` and `Ctrl+Shift+Tab` to switch t
 - **Display language** is under **Settings → General**. Select **System default**, **简体中文** or **English**. Under the system option, a Chinese display language selects Simplified Chinese. Other languages select English. Applying a change updates the interface immediately. Your copied text and equations stay in their original language.
 - **Sources** filters the copying application by executable file name. An allowlist accepts only listed applications. A blocklist excludes the listed ones. All websites in one browser share its rule. For an unrecognized source, try manual conversion.
 - **Hotkeys** are unassigned by default. In **Settings → Hotkeys**, enter a shortcut or choose **Use suggested shortcuts**, then **Apply**. The suggestions use `Ctrl+Alt+Shift` with **M** to convert, **R** to restore, **P** to pause or resume, **A** to toggle automatic conversion and **S** to skip the next copy or cancel a pending skip. If a key is in use, change or clear it.
-- **Start when I log in to Windows** applies to the current account. It is independent of automatic conversion. If you move TeXHop, use **Fix path** in General and apply the change. Disable sign-in startup before removing the program.
+- **Start when I log in to Windows** applies to the current account. If updating startup fails, saved changes to automatic conversion, app filters and shortcuts stay in effect. You can retry startup on its own or change other settings back and apply them again. If you move the portable edition, use **Fix path** in General. Disable sign-in startup before removing the portable edition.
 
 ## Copying from Firefox, Office, or chat input boxes
 
@@ -122,6 +122,8 @@ TeXHop handles `\(...\)`, `\[...\]`, `$...$` and `$$...$$`. A web selection can 
 Hover over the tray icon or open **Last conversion details**. The tray menu shows only registered shortcuts. If another app has claimed a shortcut at startup, the others remain usable. Once the combination is free, reopen Settings and choose **Apply** to retry, or change or clear the shortcut.
 
 Applied hotkeys work while viewing Diagnostics, details or Settings. Skip next copy only works when automatic conversion is on and running. Hotkeys are suspended during key entry, applying settings, Quick start, export and file selection. Suppressed commands never run later. Restore always applies to the current valid clipboard, regardless of the diagnostic row selected.
+
+If TeXHop cannot read `skip-key.v1`, the Skip shortcut is inactive for this session. Changing other settings preserves its saved binding. When the file is accessible again, restart TeXHop or assign or clear the shortcut in Settings.
 
 Appearance, notification preferences and the guide flag are stored in `appearance.v1` alongside the existing settings. A missing or invalid file falls back to System default and Smart.
 

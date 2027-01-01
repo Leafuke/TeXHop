@@ -158,7 +158,12 @@ std::optional<Preferences> load_config(const std::filesystem::path& path) noexce
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!file) {
         const auto error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return Preferences{};
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+            Preferences defaults;
+            // An orphaned side file must not activate a shortcut on its own.
+            defaults.skip_known=load_skip_key(path)==0;
+            return defaults;
+        }
         return {};
     }
     LARGE_INTEGER size{};
@@ -169,9 +174,15 @@ std::optional<Preferences> load_config(const std::filesystem::path& path) noexce
         n != bytes.size()) return {};
     auto prefs=decode(bytes);
     if (prefs) {
-        prefs->keys[skip_shortcut]=load_skip_key(path).value_or(0);
+        const auto key=load_skip_key(path);
+        prefs->skip_known=key.has_value();
+        prefs->keys[skip_shortcut]=key.value_or(0);
         // An older version may have reused this chord for one of its four actions.
-        if (!valid_keys(prefs->keys)) prefs->keys[skip_shortcut]=0;
+        if (!valid_keys(prefs->keys)) {
+            const auto last=prefs->keys.end()-1;
+            if (std::find(prefs->keys.begin(),last,*last)!=last) prefs->skip_known=false;
+            *last=0;
+        }
     }
     return prefs;
 } catch (...) { return {}; }
@@ -200,18 +211,27 @@ static bool save_skip_key(const std::filesystem::path& config, WORD key) noexcep
     return replace_file(config.parent_path()/skip_file,{data,sizeof(data)});
 } catch (...) { return false; }
 
-bool save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
-    if (path.empty()) return false;
+bool save_main_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
     const auto data=encode(prefs);
-    if (!data) return false;
-    const auto before=load_skip_key(path);
-    if (!before) return false;
-    const auto next=prefs.keys[skip_shortcut];
-    if (*before!=next && !save_skip_key(path,next)) return false;
-    if (replace_file(path,*data)) return true;
-    if (*before!=next) save_skip_key(path,*before);
-    return false;
+    return data && replace_file(path,*data);
 } catch (...) { return false; }
+
+std::expected<void,SaveError> save_config(const std::filesystem::path& path, const Preferences& prefs) noexcept try {
+    constexpr auto failed=std::unexpected(SaveError::Write);
+    if (path.empty()) return failed;
+    const auto data=encode(prefs);
+    if (!data) return failed;
+    const auto next=prefs.keys[skip_shortcut];
+    if (!prefs.skip_known && !next) {
+        if (!replace_file(path,*data)) return failed;
+        return {};
+    }
+    const auto before=load_skip_key(path);
+    if (!before || (*before!=next && !save_skip_key(path,next))) return failed;
+    if (replace_file(path,*data)) return {};
+    if (*before!=next && !save_skip_key(path,*before)) return std::unexpected(SaveError::SkipRollback);
+    return failed;
+} catch (...) { return std::unexpected(SaveError::Write); }
 
 static bool read_flag(const std::filesystem::path& config,const wchar_t* name,std::string_view on) noexcept try {
     if (config.empty()) return false;

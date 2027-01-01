@@ -395,13 +395,24 @@ TEST(T232) {
     CHECK(!save_config(path,bad) && load_config(path)==expected);
     bad.keys[skip_shortcut]=old.keys[0];
     CHECK(!save_config(path,bad) && load_config(path)==expected);
+    auto unreadable=old;
+    unreadable.skip_known=false;
     {
         wil::unique_hfile lock(CreateFileW(side.c_str(),GENERIC_READ,0,nullptr,
                                           OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
-        CHECK(lock && load_config(path)==old);
+        CHECK(lock && load_config(path)==unreadable);
+        CHECK(save_main_config(path,unreadable));
         CHECK(!save_config(path,old)); // Do not claim that the locked key was cleared.
     }
     CHECK(load_config(path)==expected);
+    // The lock can be gone by the time a different change is applied.
+    const auto stamp=fs::last_write_time(side);
+    unreadable.automatic=false;
+    auto toggled=expected;
+    toggled.automatic=false;
+    CHECK(save_config(path,unreadable) && load_config(path)==toggled);
+    CHECK(fs::last_write_time(side)==stamp);
+    CHECK(save_main_config(path,old) && load_config(path)==expected);
     // Denying replacement of the main file must roll back the fifth chord.
     {
         wil::unique_hfile lock(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
@@ -409,10 +420,21 @@ TEST(T232) {
         CHECK(lock && !save_config(path,old) && load_config(path)==expected);
     }
     CHECK(save_config(path,old) && load_config(path)==old);
-    for (auto bytes:{"","THK1","THK2S\x07","THK1S\x07!","THK1M\x07","THK1C\x02","THK1S\xff"}) {
+    { std::ofstream out(side,std::ios::binary); out<<"THK1M\x07"; }
+    auto conflict=load_config(path).value();
+    CHECK(!conflict.skip_known && !conflict.keys[skip_shortcut]);
+    conflict.keys[0]=chord('N');
+    conflict.skip_known=true; // explicit Clear while the conflicting chord is inactive
+    CHECK(save_config(path,conflict) && load_config(path)==conflict);
+    CHECK(save_config(path,expected) && fs::remove(path));
+    auto orphan=load_config(path).value();
+    CHECK(!orphan.skip_known && !orphan.keys[skip_shortcut]);
+    CHECK(save_config(path,old) && load_config(path)==old);
+    for (auto bytes:{"","THK1","THK2S\x07","THK1S\x07!","THK1C\x02","THK1S\xff"}) {
         { std::ofstream out(side,std::ios::binary); out<<bytes; }
         CHECK(load_config(path)==old);
     }
     CHECK(fs::remove(side) && fs::create_directory(side));
-    CHECK(!save_config(path,expected) && load_config(path)==old);
+    unreadable.automatic=true;
+    CHECK(!save_config(path,expected) && load_config(path)==unreadable);
 }

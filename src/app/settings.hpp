@@ -8,11 +8,14 @@ namespace texhop {
 // never repair or change a user's startup registration as a side effect.
 class SettingsDialog {
 public:
-    using Apply = std::function<std::wstring(const Preferences&, std::optional<bool>)>;
-    using ApplyLanguage = std::function<bool(Language)>;
-    using ApplyStyle = std::function<bool(Appearance)>;
-    SettingsDialog(Preferences current, Login login, Apply on_apply, ApplyLanguage apply_language = {},
-                   ApplyStyle apply_style = {});
+    struct Actions {
+        std::function<std::wstring(const Preferences&)> preferences;
+        std::function<bool(bool)> login;
+        std::function<bool(Language)> language;
+        std::function<bool(Appearance)> style;
+        std::function<void(const wchar_t*)> warning;
+    };
+    SettingsDialog(Preferences current, Login login, Actions actions);
     void sync_automatic(bool enabled, bool saved);
     bool dirty() const;
     bool navigate(const MSG& msg);
@@ -41,12 +44,10 @@ private:
     HWND hwnd_{};
     Preferences saved_, draft_;
     Login login_{};
-    Apply apply_;
-    ApplyLanguage apply_language_;
-    ApplyStyle apply_style_;
+    Actions actions_;
     Appearance appearance_;
     std::array<HWND,4> pages_{};
     int page_{IDD_GENERAL};
-    bool login_touched_{}, retry_save_{};
+    bool login_touched_{}, retry_save_{}, skip_cleared_{};
 };
 } // namespace texhop

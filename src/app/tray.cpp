@@ -73,7 +73,10 @@ public:
             config_ = user_config();
             ui::appearance=load_appearance(config_);
             if (auto saved = load_config(config_)) prefs_ = *saved;
-            else config_invalid_ = true;
+            else {
+                config_invalid_ = true;
+                prefs_.skip_known=false;
+            }
             prefs_.wps=load_wps(config_);
             prefs_.wpp=load_wpp(config_);
         }
@@ -88,6 +91,8 @@ public:
             set_status(Msg::Unreadable, true, true);
         } else if (!hotkeys_->register_available(prefs_.keys)) {
             set_status(Msg::HotkeyLost, true, true);
+        } else if (!prefs_.skip_known) {
+            set_status(Msg::SkipKeyUnreadable, true, true);
         } else if (has_icon_ && !quiet && (!prefs_.automatic || listening_)) {
             if (should_introduce(config_,quiet)) {
 #ifdef TEXHOP_STORE
@@ -336,11 +341,11 @@ private:
         prefs_.automatic = !prefs_.automatic;
         if (prefs_.automatic) start_auto();
         else set_status(Msg::NowManual, false);
-        const bool saved=save_config(config_,prefs_);
+        const bool saved=save_main_config(config_,prefs_);
         sync_settings(saved);
         if (!saved) set_status(Msg::ModeNotSaved, true, true);
     }
-    std::wstring apply_preferences(const Preferences& next, std::optional<bool> login) {
+    std::wstring apply_preferences(const Preferences& next) {
         auto policy = std::make_shared<SourcePolicy>(next.policy());
         const auto previous=hotkeys_->active_keys();
         if (!hotkeys_->apply(next.keys))
@@ -348,10 +353,17 @@ private:
         const bool writer_changed=prefs_.wps!=next.wps, slides_changed=prefs_.wpp!=next.wpp;
         const bool writer_ok=!writer_changed || save_wps(config_,next.wps);
         const bool slides_ok=writer_ok && (!slides_changed || save_wpp(config_,next.wpp));
-        if (!slides_ok || !save_config(config_, next)) {
+        const bool skip_changed=next.skip_known!=prefs_.skip_known ||
+                                next.keys[skip_shortcut]!=prefs_.keys[skip_shortcut];
+        std::expected<void,SaveError> saved;
+        if (!slides_ok) saved=std::unexpected(SaveError::Write);
+        else if (skip_changed) saved=save_config(config_,next);
+        else if (!save_main_config(config_,next)) saved=std::unexpected(SaveError::Write);
+        if (!saved) {
             const bool rolled_back = hotkeys_->apply(previous);
             const bool writer_restored=!writer_changed || !writer_ok || save_wps(config_,prefs_.wps);
             const bool slides_restored=!slides_changed || !slides_ok || save_wpp(config_,prefs_.wpp);
+            if (saved.error()==SaveError::SkipRollback) return tr(Msg::SkipKeyRollback);
             if (!writer_restored || !slides_restored) return tr(Msg::WpsRollback);
             return rolled_back ? tr(Msg::SaveFailed) :
                 tr(Msg::KeyRollback);
@@ -367,17 +379,18 @@ private:
             if (paused_) set_status(Msg::PausedSettings, false);
             else if (prefs_.automatic) start_auto();
             else set_status(Msg::ManualReady, false);
+        } else if (status_key_==Msg::SkipKeyUnreadable && next.skip_known && !current_ && !result_status_) {
+            set_status(paused_ ? Msg::PauseStatus : prefs_.automatic ? Msg::AutoReady : Msg::ManualReady,false);
         }
         update_guide();
-        if (login && !change_login(*login))
-            return tr(Msg::LoginSave);
         return {};
     }
     void settings() {
         if (config_.empty() || windows_.activate(windows_.find(IDD_SETTINGS))) return;
-        settings_=std::make_unique<SettingsDialog>(prefs_, login_state(), [this](const Preferences& value, std::optional<bool> login) {
-            return apply_preferences(value, login);
-        }, [this](Language choice) {
+        SettingsDialog::Actions actions;
+        actions.preferences=[this](const Preferences& value) { return apply_preferences(value); };
+        actions.login=[](bool enabled) { return change_login(enabled); };
+        actions.language=[this](Language choice) {
             if (!save_language(config_,choice)) return false;
             select_language(choice);
             update_deadline();
@@ -401,13 +414,15 @@ private:
                 else toast_.hide();
             }
             return true;
-        }, [this](Appearance appearance) {
+        };
+        actions.style=[this](Appearance appearance) {
             if (!save_appearance(config_,appearance)) return false;
             toast_.hide();
             ui::appearance=appearance;
             windows_.visit([](int id,HWND h){if (id!=IDD_SETTINGS) ui::refresh(h);});
             return true;
-        });
+        };
+        settings_=std::make_unique<SettingsDialog>(prefs_, login_state(), std::move(actions));
         settings_->sync_automatic(prefs_.automatic,settings_current());
         if (!windows_.open(hwnd_,IDD_SETTINGS,SettingsDialog::dispatch,settings_.get()))
             set_status(Msg::SettingsFailed,true,true);

@@ -49,9 +49,9 @@ LRESULT CALLBACK hotkey_hint(HWND field, UINT msg, WPARAM w, LPARAM l, UINT_PTR 
 }
 }
 
-SettingsDialog::SettingsDialog(Preferences current, Login login, Apply apply, ApplyLanguage choose, ApplyStyle style)
-    : saved_(current), draft_(std::move(current)), login_(login), apply_(std::move(apply)),
-      apply_language_(std::move(choose)), apply_style_(std::move(style)), appearance_(ui::appearance) {}
+SettingsDialog::SettingsDialog(Preferences current, Login login, Actions actions)
+    : saved_(current), draft_(std::move(current)), login_(login), actions_(std::move(actions)),
+      appearance_(ui::appearance) {}
 
 void SettingsDialog::sync_automatic(bool enabled, bool saved) {
     draft_.automatic=saved_.automatic=enabled;
@@ -73,7 +73,7 @@ Keys SettingsDialog::keys() const {
 bool SettingsDialog::dirty() const {
     if (!hwnd_) return false;
     const auto general=sheet(IDD_GENERAL);
-    return login_touched_ || appearance_!=ui::appearance ||
+    return login_touched_ || skip_cleared_ || appearance_!=ui::appearance ||
         draft_.scope!=saved_.scope || draft_.excluded!=saved_.excluded || draft_.included!=saved_.included ||
         (IsDlgButtonChecked(general,IDC_WPP)==BST_CHECKED)!=saved_.wpp ||
         (IsDlgButtonChecked(general,IDC_WPS)==BST_CHECKED)!=saved_.wps ||
@@ -201,7 +201,8 @@ void SettingsDialog::translate_page(int id) {
         break;
     case IDD_HOTKEYS:
         labels({{421,Msg::KeyConvert},{422,Msg::KeyRestore},{423,Msg::KeyPause},
-            {424,Msg::KeyToggle},{IDC_SKIP_LABEL,Msg::KeySkip},{IDC_SUGGEST,Msg::Suggested},{434,Msg::KeyGuide}});
+            {424,Msg::KeyToggle},{IDC_SKIP_LABEL,Msg::KeySkip},{IDC_SUGGEST,Msg::Suggested},
+            {434,saved_.skip_known ? Msg::KeyGuide : Msg::SkipKeyUnreadable}});
         for (int i=0;i<shortcut_count;++i) {
             InvalidateRect(GetDlgItem(h,IDC_HOTKEY1+i),nullptr,FALSE);
             SetDlgItemTextW(h,IDC_CLEAR1+i,tr(Msg::Clear));
@@ -213,7 +214,8 @@ void SettingsDialog::translate_page(int id) {
 void SettingsDialog::show_login() {
     const auto h=sheet(IDD_GENERAL);
     ShowWindow(GetDlgItem(h,IDC_REPAIR),login_==Login::Moved?SW_SHOWNA:SW_HIDE);
-    CheckDlgButton(h,IDC_LOGIN,(login_==Login::Enabled || login_==Login::Moved || login_==Login::Enforced)?BST_CHECKED:BST_UNCHECKED);
+    if (!login_touched_)
+        CheckDlgButton(h,IDC_LOGIN,(login_==Login::Enabled || login_==Login::Moved || login_==Login::Enforced)?BST_CHECKED:BST_UNCHECKED);
     EnableWindow(GetDlgItem(h,IDC_LOGIN),login_==Login::Enabled || login_==Login::Disabled || login_==Login::Moved);
     SetDlgItemTextW(h,IDC_LOGIN_INFO,tr(login_==Login::Moved?Msg::Moved:
         login_==Login::Blocked || login_==Login::Enforced?Msg::StartupManaged:
@@ -298,6 +300,7 @@ void SettingsDialog::processes() {
 }
 
 void SettingsDialog::warn(const wchar_t* text) const {
+    if (actions_.warning) return actions_.warning(text);
     ui::ShortcutScope blocked;
     MessageBoxW(hwnd_, text, tr(Msg::SettingsTitle), MB_OK | MB_ICONWARNING);
 }
@@ -342,6 +345,7 @@ void SettingsDialog::apply(bool close) {
     draft_.wps=IsDlgButtonChecked(general,IDC_WPS)==BST_CHECKED;
     draft_.automatic=IsDlgButtonChecked(general,IDC_AUTO)==BST_CHECKED;
     draft_.keys=keys();
+    draft_.skip_known=saved_.skip_known || skip_cleared_ || draft_.keys[skip_shortcut]!=0;
     if (!valid_keys(draft_.keys)) {
         page(IDD_HOTKEYS);
         warn(tr(Msg::InvalidKeys));
@@ -352,28 +356,34 @@ void SettingsDialog::apply(bool close) {
     const auto index=SendDlgItemMessageW(general,IDC_LANGUAGE,CB_GETCURSEL,0,0);
     if (index<0 || index>2) { warn(tr(Msg::LangSave)); return; }
     const auto choice=static_cast<Language>(index);
-    const bool changed=retry_save_ || login.has_value() || draft_!=saved_;
+    const bool changed=retry_save_ || draft_!=saved_;
     const bool style_changed=appearance_!=ui::appearance;
     if (changed) {
-        const auto problem=apply_(draft_,login);
+        if (!actions_.preferences) { warn(tr(Msg::SaveFailed)); return; }
+        const auto problem=actions_.preferences(draft_);
         if (!problem.empty()) { warn(problem.c_str()); return; }
+        // The tray and disk already reflect these changes even if a later
+        // operation fails. Retrying login must not re-register hotkeys.
         saved_=draft_;
         retry_save_=false;
+        skip_cleared_=false;
+        if (sheet(IDD_HOTKEYS)) translate_page(IDD_HOTKEYS);
     }
     if (login) {
+        if (!actions_.login || !actions_.login(*login)) { warn(tr(Msg::LoginSave)); return; }
         login_ = *login ? Login::Enabled : Login::Disabled;
         login_touched_ = false;
         show_login();
     }
     if (choice!=language) {
-        if (!apply_language_ || !apply_language_(choice)) {
-            warn(tr(changed ? Msg::LangPartial : Msg::LangSave));
+        if (!actions_.language || !actions_.language(choice)) {
+            warn(tr(changed || login ? Msg::LangPartial : Msg::LangSave));
             return;
         }
         translate();
     }
     if (style_changed) {
-        if (!apply_style_ || !apply_style_(appearance_)) { warn(tr(Msg::StyleSave)); return; }
+        if (!actions_.style || !actions_.style(appearance_)) { warn(tr(Msg::StyleSave)); return; }
         ui::appearance=appearance_;
         ui::refresh(hwnd_);
         for (auto h:pages_) if (h) ui::refresh(h);
@@ -393,6 +403,7 @@ bool SettingsDialog::command(int id, int event) {
     }
     if (id>=IDC_HOTKEY1 && id<=IDC_HOTKEY5) return event==EN_CHANGE;
     if (id >= IDC_CLEAR1 && id <= IDC_CLEAR5 && event == BN_CLICKED) {
+        if (id==IDC_CLEAR5 && !saved_.skip_known) skip_cleared_=true;
         SendDlgItemMessageW(sheet(IDD_HOTKEYS), IDC_HOTKEY1 + (id-IDC_CLEAR1), HKM_SETHOTKEY, 0, 0);
         return true;
     }
