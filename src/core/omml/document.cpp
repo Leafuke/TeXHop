@@ -87,7 +87,8 @@ class Document : public Buffer {
     bool open{};
     std::size_t last_properties{},next{};
     Buffer relationships,definitions,numbers;
-    unsigned links{},lists{},pending_number{},ordinal{},depth{},quote{};
+    unsigned links{},lists{},pending_number{},depth{},quote{};
+    std::optional<unsigned> ordinal;
     void start_paragraph(View spacing={},bool rule=false) {
         if (open) return;
         open=true;
@@ -167,7 +168,19 @@ class Document : public Buffer {
         } catch (const Unsupported&) {
             if (source.literal.empty()) throw ConvertReason{ConvertCode::WpsUnsupported,{},source.number};
             if (!r.wps_literal++) r.first_wps_issue=source.number;
-            run(source.literal,style);
+            // Text nodes already passed XML newline normalization. A literal
+            // comes straight from the original Unicode source and may use CRLF.
+            if (!source.literal.contains('\r')) run(source.literal,style);
+            else {
+                std::string normalized;
+                normalized.reserve(source.literal.size());
+                char last{};
+                for (auto c:source.literal) {
+                    if (last!='\r' || c!='\n') normalized+=c=='\r' ? '\n' : c;
+                    last=c;
+                }
+                run(normalized,style);
+            }
         }
         if (display) finish_paragraph();
     }
@@ -195,7 +208,7 @@ class Document : public Buffer {
             const auto value=item.attr("value");
             if (!value.empty()) position=number(value);
             if (!id || !value.empty()) id=numbering(ordered,position);
-            ordinal=ordered ? position++ : 0;
+            ordinal=ordered ? std::optional{position++} : std::nullopt;
             pending_number=id;
             for (const auto& child:item.children) {
                 if (pending_number && (child.tag=="ol" || child.tag=="ul" || child.tag=="table")) start_paragraph();

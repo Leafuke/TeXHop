@@ -10,6 +10,7 @@
 - `Fixed` Empty cells, list numbers, visible math and source positions are checked. An unverified hidden attribute cannot replace selected text. Manual conversion can use the Unicode text for ambiguous table boundaries without conflicting values.
 - `Privacy` Single capture always respects app filters. No original is retained for unknown sources.
 - `Settings` Retry startup separately after a failed change. Review filters after a settings read failure. Toggling automatic mode preserves the Skip shortcut.
+- `Fixed` Single line breaks no longer repeat in WPS Writer and Presentation. Presentation keeps zero-based list numbers and explicit restarts.
 
 ## 0.12.1 · 2026-12-29
 

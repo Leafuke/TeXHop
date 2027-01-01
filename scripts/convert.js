@@ -279,7 +279,7 @@
           this.firstFailure ??= e;
           ++this.literal;
           this.remember(entry,true);
-          const text = this.doc.escape(token.literal).replace(/\r\n?|\n/g, "<br />\n");
+          const text = this.doc.escape(token.literal).replace(/\r\n?|\n/g, "<br />");
           this.append(display ? "<p>" + text + "</p>" : text, entry.location);
           return;
         }
@@ -344,7 +344,7 @@
           case "link_open": case "link_close": break;
           case "image": case "text": this.append(escape(token.content)); break;
           case "code_inline": this.append("<code>" + escape(token.content) + "</code>"); break;
-          case "hardbreak": case "softbreak": this.append("<br />\n"); break;
+          case "hardbreak": case "softbreak": this.append("<br />"); break;
           case "math_inline": this.formula(owner, token, false); break;
           default:
             if (!marks.has(token.tag) || !token.nesting) invalid();

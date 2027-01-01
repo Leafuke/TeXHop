@@ -20,7 +20,7 @@ Presentation::Presentation() {
         R"(<a:txSp><a:txBody><a:bodyPr wrap="square"><a:spAutoFit/></a:bodyPr><a:lstStyle/>)");
 }
 
-void Presentation::start_paragraph(unsigned indent,bool rule,bool item,unsigned ordinal) {
+void Presentation::start_paragraph(unsigned indent,bool rule,bool item,std::optional<unsigned> ordinal) {
     if (in_row) {
         if (new_line) line_break();
         new_line=false;
@@ -36,7 +36,7 @@ void Presentation::start_paragraph(unsigned indent,bool rule,bool item,unsigned 
     }
     // Explicit numbering keeps nested lists and value overrides when the
     // receiving placeholder has its own numbering defaults.
-    if (item && ordinal) run(std::to_string(ordinal)+". ",{});
+    if (item && ordinal) run(std::to_string(*ordinal)+". ",{});
     if (rule) run("────────",{});
 }
 void Presentation::finish_paragraph() {
@@ -82,7 +82,7 @@ void Presentation::formula(std::string_view math) {
 // and merged positions as tab stops within the single editable text object.
 void Presentation::begin_row() {
     require(!in_row);
-    start_paragraph(0,false,false,0);
+    start_paragraph(0,false,false,std::nullopt);
     in_row=true;
     columns=0;
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/omml/tree.hpp"
 #include "core/zip.hpp"
+#include <optional>
 
 namespace texhop::omml {
 struct Style {
@@ -20,7 +21,7 @@ class Presentation : private Buffer {
     unsigned columns{};
 public:
     Presentation();
-    void start_paragraph(unsigned indent,bool rule,bool item,unsigned ordinal);
+    void start_paragraph(unsigned indent,bool rule,bool item,std::optional<unsigned> ordinal);
     void finish_paragraph();
     void run(std::string_view value,const Style& style);
     void formula(std::string_view math);

@@ -829,6 +829,12 @@
       doc.record(token,0,token,t.display);
       events.push({token,s});
     }
+    function oneBreak(position) {
+      const start=seen.offset(position);
+      let end=start;
+      while (end<text.length && /\s/.test(text[end])) ++end;
+      return /^[ \t]*(?:\r\n?|\n)[ \t]*$/.test(text.slice(start,end));
+    }
     // A delimiter can cross spans (e.g. a browser colors a variable).
     // Locate it once on the joined run, then redistribute only the prose
     // to its original styles. Block boundaries normally end the run. The
@@ -839,6 +845,7 @@
       const segments = pending;
       pending = [];
       const string = segments.map(e => e.str).join("");
+      const decorated=string.includes("\n\n");
       let cursor = 0, index = 0, offset = 0;
       function take(length, prose) {
         const initialScript = segments[index]?.s.script;
@@ -849,13 +856,17 @@
           const segment = segments[index];
           if (!segment) fail();
           const size = Math.min(segment.str.length - offset, until - cursor);
-          if (tabs && segment.s.cell) {
-            if (segment.br) tabs.boundary("br","",position);
-            else position+=folded(segment.str.slice(offset,offset+size)).length;
-          }
+          if (tabs && segment.s.cell && segment.br) tabs.boundary("br","",position);
           if (prose) {
             if (segment.br) events.push({br:true});
-            else addText(segment.str.slice(offset,offset+size),segment.s);
+            else {
+              let part=segment.str.slice(offset,offset+size);
+              // Ignore only a source-formatting LF after an explicit break
+              // when Unicode confirms a single line break at that position.
+              if (decorated && !segment.s.code && events.at(-1)?.br && part.startsWith("\n") &&
+                  oneBreak(position)) part=part.slice(1);
+              addText(part,segment.s);
+            }
           } else if (segment.br) {
             (breaks ??= new Set()).add(cursor - start);
           } else if (segment.s.script !== initialScript &&
@@ -865,6 +876,8 @@
             const script = segment.s.script || initialScript;
             conflict(doc.formulas.length+1,script==="sup" ? "Exponent" : "Subscript");
           }
+          if ((decorated || tabs) && !segment.br)
+            position+=folded(segment.str.slice(offset,offset+size)).length;
           cursor += size;
           offset += size;
           if (offset === segment.str.length) { ++index; offset = 0; }

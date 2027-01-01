@@ -314,6 +314,41 @@ TEST(T206) {
     auto b=slides("**甲** $x$ & \x60y\x60\n\n---\n\n> $z$");
     CHECK(b && b->wpp().contains(" b=\"1\"") && b->wpp().contains("Consolas") && b->wpp().contains("&amp;"));
 }
+TEST(T256) {
+    auto check=[](const Conversion& r,std::size_t count) {
+        CHECK(r && occurrences(r->wps(),"<w:br/>")==count);
+        CHECK(occurrences(r->wpp(),"<a:br/>")==count);
+        CHECK(!r->html().contains("<br />\n"));
+    };
+    for (const auto eol:{"\n","\r\n","\r"}) {
+        check(slides("甲 $x$"s+eol+"乙",{},true),1);
+        check(slides("甲 $x$  "s+eol+"乙",{},true),1);
+        check(slides("甲 $x$ \\[\\bad"s+eol+"z\\]",{},true),1);
+        check(slides("甲 $x$"s+eol+"乙","<p>甲 $x$<br>乙</p>",true),1);
+        check(slides("甲 $x$"s+eol+"乙","<p>甲 $x$<br>\n乙</p>",true),1);
+        check(slides("甲 $x$"s+eol+eol+"乙","<p>甲 $x$<br><br>乙</p>",true),2);
+        check(slides("$x$"s+eol+eol+"\x60\x60\x60"+eol+"a"+eol+"b"+eol+"\x60\x60\x60",{},true),2);
+        auto literal="\\[\\phantom{x}"s+eol+"+a\\]";
+        auto native=slides("甲 $x$ "+literal,"<p>甲 $x$ \\[\\phantom{x}<br>+a\\]</p>",true);
+        check(native,1);
+        CHECK(native->report().wps_literal==1 && native->wps().contains("\\phantom{x}</w:t>") &&
+              native->wpp().contains("\\phantom{x}</a:t>"));
+    }
+}
+TEST(T257) {
+    for (bool wrap:{false,true}) {
+        auto list="<ol start='0'><li>甲 $x$</li><li>乙</li><li value='0'>丙</li></ol>"s;
+        if (wrap) list="<table><tr><td>"+list+"</td></tr></table>";
+        auto r=slides("0.甲 $x$ 1.乙 0.丙",list,true);
+        CHECK(r && occurrences(r->wpp(),">0. </a:t>")==2 && occurrences(r->wpp(),">1. </a:t>")==1);
+        CHECK(!r->wpp().contains("<a:buChar") && !r->wpp().contains("•"));
+        CHECK(occurrences(r->wps(),"<w:start w:val=\"0\"/>")==2);
+    }
+    auto zero=slides("0. 甲 $x$\n1. 乙",{},true);
+    CHECK(zero && zero->wpp().contains(">0. ") && zero->wpp().contains(">1. "));
+    auto bullet=slides("- 甲 $x$\n- 乙",{},true);
+    CHECK(bullet && occurrences(bullet->wpp(),"<a:buChar")==2 && !bullet->wpp().contains(">0. "));
+}
 TEST(T207) {
     Limits l;
     l.wpp=true;
