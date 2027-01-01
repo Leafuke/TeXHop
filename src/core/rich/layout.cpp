@@ -38,6 +38,7 @@ class Output {
         if (value.empty()) return;
         if (remaining<value.size()) limit();
         remaining-=value.size();
+        doc.text_bytes+=value.size();
         if (doc.blocks.empty() || doc.blocks.back().kind!=Block::Kind::RichMarkup)
             doc.blocks.push_back({Block::Kind::RichMarkup});
         doc.blocks.back().value+=value;

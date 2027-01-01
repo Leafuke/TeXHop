@@ -53,6 +53,10 @@ class Writer {
         }
         out.html+=data;
     }
+    void prose(View value) {
+        if (value.find_first_of("&<>\"")==View::npos) append(value);
+        else append(text::escape(value));
+    }
     void remember(const Formula& f,bool literal) {
         if (!anchors) return;
         if (!f.range || !f.native.empty()) {
@@ -178,7 +182,7 @@ class Writer {
             switch (t.kind) {
             case Line::LinkOpen: ++depth; break;
             case Line::LinkClose: --depth; break;
-            case Line::Text: case Line::Image: append(text::escape(t.value)); break;
+            case Line::Text: case Line::Image: prose(t.value); break;
             case Line::Code: append("<code>"+text::escape(t.value)+"</code>"); break;
             case Line::SoftBreak: case Line::HardBreak: append("<br />"); break;
             case Line::Equation: formula(t.number,false); break;
@@ -229,6 +233,7 @@ public:
     Writer(const Document& d,const Limits& l,const RenderControl& c,const FormulaBackend& b)
         :doc(d),limits(l),control(c),backend(b),
          anchors(l.compare_sources || d.has_objects || d.proof==SourceProof::UnicodeOnly) {
+        out.html.reserve(std::min(d.text_bytes,l.max_output_bytes));
         out.report.path=d.path;
         out.report.has_objects=d.has_objects;
         out.report.proof=d.proof;

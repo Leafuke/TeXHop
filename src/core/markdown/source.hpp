@@ -36,6 +36,7 @@ public:
     void enter(Owner next);
     void record(std::size_t index,std::optional<Text> content,Text literal,bool display);
     [[noreturn]] void ambiguous(std::size_t line);
+    void release_owner() { owner={}; }
     std::size_t count() const noexcept { return positions.size(); }
     Position at(std::size_t number) const;
     std::size_t input_byte(std::size_t number) const { return byte(at(number).begin); }

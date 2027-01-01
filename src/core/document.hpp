@@ -35,6 +35,7 @@ struct Document {
     InputPath path{};
     bool has_objects{},dual{};
     SourceProof proof{};
+    std::size_t text_bytes{}; // Known UTF-8 bytes before escaping or rendering equations.
     std::vector<Block> blocks;
     std::vector<Formula> formulas;
 };

@@ -119,6 +119,7 @@ Value MarkdownRules::parse(const Value& adapter,bool ranges) {
     ContextData data(ctx,this);
     try {
         auto result=adapter.property("parse").call();
+        positions.release_owner();
         owner.reset();
         inline_owner.reset();
         inline_text.reset();

@@ -22,7 +22,7 @@ class Reader {
     const Limits& limits;
     const RenderControl& control;
     Value formulas;
-    std::size_t events{},bytes{};
+    std::size_t events{};
     std::size_t total{};
     const markdown::SourceMap& locations;
     Document doc;
@@ -34,8 +34,8 @@ class Reader {
         return n;
     }
     std::string content(const Value& token) {
-        auto data=token.property("content").string(budget::output_bytes-bytes);
-        bytes+=data.size();
+        auto data=token.property("content").string(budget::output_bytes-doc.text_bytes);
+        doc.text_bytes+=data.size();
         if (!valid_utf8(data)) invalid();
         return data;
     }

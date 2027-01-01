@@ -36,11 +36,10 @@ void usage(HANDLE process=GetCurrentProcess()) {
     }
 }
 
-bool run(const std::string& input, std::size_t count, int repeats, const DecodedHtml* rich=nullptr,bool wps=false) {
+bool run(const std::string& input, std::size_t count, int repeats, const DecodedHtml* rich=nullptr,
+         const Limits& limits={}) {
     ConversionTimes total{};
-    std::string reference,docx;
-    Limits limits;
-    limits.wps=wps;
+    std::string reference,docx,slides;
     std::vector<double> times;
     for (int i = 0; i < repeats; ++i) {
         const auto start = Clock::now();
@@ -58,13 +57,13 @@ bool run(const std::string& input, std::size_t count, int repeats, const Decoded
         if (output->inline_count() + output->display_count() != count) return false;
         if (!i) reference = output->html();
         if (reference != output->html()) return false;
-        if (wps) {
-            if (output->report().wps_count!=count || output->wps().empty()) return false;
-            if (!i) docx=output->wps();
-            if (docx!=output->wps()) return false;
-        }
+        if (output->wps().empty()==limits.wps || output->wpp().empty()==limits.wpp) return false;
+        if (limits.native_math() && output->report().wps_count!=count) return false;
+        if (!i) { docx=output->wps(); slides=output->wpp(); }
+        if (docx!=output->wps() || slides!=output->wpp()) return false;
     }
-    if (wps) std::printf("wps_bytes=%zu ",docx.size());
+    if (limits.wps) std::printf("wps_bytes=%zu ",docx.size());
+    if (limits.wpp) std::printf("wpp_bytes=%zu ",slides.size());
     const auto first = times.front();
     std::ranges::sort(times);
     std::printf("formulas=%zu input_bytes=%zu output_bytes=%zu runs=%d first=%.3f median=%.3f p95=%.3f",
@@ -324,6 +323,17 @@ int main(int argc, char** argv) {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
         return pipeline(text+"\n"+text,100,{.rich=true,.capture=true})?0:1;
     }
+    if (option=="--formats") {
+        const std::string text(resource(IDR_LECTURE_TEXT)),page(resource(IDR_LECTURE_HTML));
+        const auto source=text+"\n"+text;
+        const auto paired=page+page;
+        const DecodedHtml rich{paired,paired,paired};
+        for (const auto& limits:{Limits{},Limits{.wps=true},Limits{.wpp=true},Limits{.wps=true,.wpp=true}}) {
+            std::printf("format=%s ",limits.wps?(limits.wpp?"both":"writer"):(limits.wpp?"slides":"html"));
+            if (!run(source,6,100,&rich,limits)) return 1;
+        }
+        return 0;
+    }
     if (option=="--wps-stress") return soak(false,true,true)?0:1;
     if (option=="--wps-rich" || option=="--wps-ipc") {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
@@ -369,11 +379,12 @@ int main(int argc, char** argv) {
     usage();
     const bool wps=option=="--wps-limits";
     const int repeats=wps?3:runs;
-    if (!run(base,6,repeats,nullptr,wps) || !run(ten,60,repeats,nullptr,wps) ||
-        !run(many,500,repeats,nullptr,wps)) return 1;
+    const Limits limits{.wps=wps};
+    if (!run(base,6,repeats,nullptr,limits) || !run(ten,60,repeats,nullptr,limits) ||
+        !run(many,500,repeats,nullptr,limits)) return 1;
     std::string filler;
     for (int i = 0; i < 8; ++i) filler += "圆形线圈的磁矩大小和圆心处的外磁场大小分别为，";
     filler += "\n\n";
     while (many.size() + filler.size() <= (1u << 20)) many += filler;
-    return run(many,500,wps || option=="--quick"?3:20,nullptr,wps) ? 0 : 1;
+    return run(many,500,wps || option=="--quick"?3:20,nullptr,limits) ? 0 : 1;
 }
