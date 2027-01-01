@@ -1,6 +1,7 @@
 #include "engine/document.hpp"
 #include "engine/katex.hpp"
 #include "engine/html.hpp"
+#include "engine/markdown.hpp"
 #include "core/rich/selection.hpp"
 #include "core/document.hpp"
 #include "core/text.hpp"
@@ -13,26 +14,6 @@ using Line=Inline::Kind;
 using Group=Block::Kind;
 [[noreturn]] void invalid() { text::reject(ConvertCode::InvalidStructure); }
 
-ConvertCode parse_code(std::string_view name) noexcept {
-    if (name == "AlreadyStructured") return ConvertCode::AlreadyStructured;
-    if (name == "SourceMismatch") return ConvertCode::SourceMismatch;
-    if (name == "UnsupportedRich") return ConvertCode::UnsupportedRich;
-    if (name == "NoMath") return ConvertCode::NoMath;
-    if (name == "InvalidInput") return ConvertCode::InvalidInput;
-    if (name == "AmbiguousTable") return ConvertCode::AmbiguousTable;
-    if (name == "UnclosedDelimiter") return ConvertCode::UnclosedDelimiter;
-    if (name == "ParseFailed") return ConvertCode::ParseFailed;
-    if (name == "ForbiddenCommand") return ConvertCode::ForbiddenCommand;
-    if (name == "InvalidStructure") return ConvertCode::InvalidStructure;
-    if (name == "LimitExceeded") return ConvertCode::LimitExceeded;
-    return ConvertCode::EngineError;
-}
-ConvertReason reason_from(const Value& result) {
-    ConvertReason reason{parse_code(result.property("code").string(64)),
-        result.property("inputByte").number(), result.property("formulaNumber").number()};
-    return reason;
-}
-
 // Never serialize the script graph. Retain just the document's bounded
 // content, and check each formula's identity and owning token in order.
 class Reader {
@@ -42,8 +23,8 @@ class Reader {
     const RenderControl& control;
     Value formulas;
     std::size_t events{},bytes{};
-    std::size_t total{},units{};
-    bool anchors{};
+    std::size_t total{};
+    const markdown::SourceMap& locations;
     Document doc;
 
     std::size_t count(const Value& tokens) {
@@ -63,21 +44,14 @@ class Reader {
         const auto n=doc.formulas.size();
         if (n>=total) invalid();
         const auto entry=formulas.item(n);
-        const auto loc=entry.property("location");
         if (!JS_IsStrictEqual(ctx,entry.property("token").get(),token.get()) ||
-            !JS_IsStrictEqual(ctx,loc.property("owner").get(),owner.get()) ||
-            loc.property("display").boolean()!=display || loc.property("number").size()!=n+1) invalid();
+            !JS_IsStrictEqual(ctx,entry.property("owner").get(),owner.get()) ||
+            entry.property("display").boolean()!=display) invalid();
         auto& f=doc.formulas.emplace_back();
         f.tex=token.property("content").wide(limits.max_formula_bytes);
         f.literal=token.property("literal").string(limits.max_input_bytes);
         f.display=display;
-        if (anchors) {
-            const auto range=prepared.property("range").call(entry.get());
-            if (!range.missing()) {
-                f.range=Utf16Range{range.property("begin").size(),range.property("end").size()};
-                if (f.range->end>units) invalid();
-            }
-        }
+        f.range=locations.at(n+1).range;
         return n+1;
     }
     Inline part(const Value& owner,const Value& token) {
@@ -134,14 +108,14 @@ class Reader {
         return b;
     }
 public:
-    Reader(JSContext* context,const Value& result,const Limits& caps,const RenderControl& policy)
-        :ctx(context),prepared(result),limits(caps),control(policy),formulas(result.property("formulas")) {}
-    Document parse(View source,bool ranges) {
+    Reader(JSContext* context,const Value& result,const Limits& caps,const RenderControl& policy,
+           const markdown::SourceMap& map)
+        :ctx(context),prepared(result),limits(caps),control(policy),formulas(result.property("formulas")),locations(map) {}
+    Document parse() {
         total=formulas.property("length").size();
+        if (total!=locations.count()) invalid();
         if (!total) return {};
         if (total>limits.max_formulas) text::reject(ConvertCode::LimitExceeded);
-        anchors=ranges;
-        if (anchors) units=static_cast<std::size_t>(utf16_length(source).value_or(0));
         doc.formulas.reserve(total);
         const auto tokens=prepared.property("tokens");
         const auto n=count(tokens);
@@ -157,16 +131,15 @@ public:
 
 class Backend final : public FormulaBackend,public rich::Markdown {
     JSContext* ctx;
-    View source;
     const Limits& limits;
     const RenderControl& control;
     const Html& html;
     const Value& adapter;
-    mutable std::optional<Value> prepared;
+    MarkdownRules& rules;
 public:
-    Backend(JSContext* context,View input,const Limits& caps,const RenderControl& policy,
+    Backend(JSContext* context,MarkdownRules& native,const Limits& caps,const RenderControl& policy,
             const Html& parser,const Value& bridge)
-        :ctx(context),source(input),limits(caps),control(policy),html(parser),adapter(bridge) {}
+        :ctx(context),limits(caps),control(policy),html(parser),adapter(bridge),rules(native) {}
     math::Equation typeset(const Formula& f,bool dual) const override {
         return equation(ctx,f.tex,f.display,dual,control);
     }
@@ -174,28 +147,14 @@ public:
         rich::verify_formula(html,number,f,markup,expected);
     }
     std::optional<std::size_t> input_byte(std::size_t number) const override {
-        if (!prepared) invalid();
-        return prepared->property("offset").call(JS_NewUint32(ctx,static_cast<uint32_t>(number))).size();
+        return rules.locations().input_byte(number);
     }
     Document parse(bool ranges) const override {
-        const auto& result=prepared.emplace(adapter.property("parse").call());
-        if (!result.property("code").missing()) throw reason_from(result);
-        return Reader(ctx,result,limits,control).parse(source,ranges);
+        const auto result=rules.parse(adapter,ranges);
+        return Reader(ctx,result,limits,control,rules.locations()).parse();
     }
     rich::Scan delimiters(rich::Text run) const override {
-        rich::Scan scan;
-        const auto result=adapter.property("delimiters").call(Value::from(ctx,run).get());
-        const auto spans=result.property("spans");
-        const auto length=spans.property("length").size();
-        if (length%4 || length>4*(limits.max_formulas+1)) invalid();
-        scan.items.reserve(length/4);
-        for (std::size_t i=0;i<length;i+=4) {
-            const auto begin=spans.item(i).size(),end=spans.item(i+1).size(),width=spans.item(i+2).size();
-            scan.items.push_back({{begin,end},static_cast<unsigned>(width),spans.item(i+3).boolean()});
-        }
-        const auto code=result.property("code");
-        if (!code.missing()) scan.failure=parse_code(code.string(64));
-        return scan;
+        return rules.delimiters(adapter,run);
     }
 };
 } // namespace
@@ -206,18 +165,15 @@ RenderOutput process_document(const Engine& js,View source,const Limits& limits,
         text::reject(ConvertCode::InvalidInput);
     auto* ctx=js.ctx();
     const Value input(ctx,JS_NewStringLen(ctx,source.data(),source.size()));
-    const Value options(ctx,JS_NewObjectProto(ctx,JS_NULL));
-    options.set("enableSingleDollar",JS_NewBool(ctx,limits.enable_single_dollar));
-    options.set("maxInputBytes",JS_NewUint32(ctx,static_cast<uint32_t>(limits.max_input_bytes)));
-    options.set("maxFormulas",JS_NewUint32(ctx,static_cast<uint32_t>(limits.max_formulas)));
-    options.set("maxFormulaBytes",JS_NewUint32(ctx,static_cast<uint32_t>(limits.max_formula_bytes)));
-    const auto adapter=js.function("markdownAdapter").call(input.get(),options.get());
+    const auto original=text::wide(source);
+    MarkdownRules rules(ctx,original,limits,control);
+    const auto adapter=js.function("markdownAdapter").call(input.get(),rules.api().get());
     const Html html(js,control);
-    const Backend backend(ctx,source,limits,control,html,adapter);
+    const Backend backend(ctx,rules,limits,control,html,adapter);
     if (control.rich) {
         const auto range=html_selection(*control.rich);
         if (!range) text::reject(ConvertCode::InvalidInput);
-        auto document=rich::read_selection({text::wide(source),text::wide(control.rich->context),*range,
+        auto document=rich::read_selection({original,text::wide(control.rich->context),*range,
                                             limits,control,html,backend});
         return write_document(document,limits,control,backend);
     }

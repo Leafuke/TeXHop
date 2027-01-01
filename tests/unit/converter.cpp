@@ -67,7 +67,7 @@ TEST(B03) {
     const auto* headers = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
     CHECK(headers->OptionalHeader.SizeOfStackReserve == 8u << 20);
     CHECK(headers->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
-    for (const unsigned id : {IDR_KATEX, IDR_MARKDOWN, IDR_TEX_PLUGIN, IDR_CONVERT, IDR_MATH_RULES,
+    for (const unsigned id : {IDR_KATEX, IDR_MARKDOWN, IDR_TEX_PLUGIN, IDR_MARKDOWN_BRIDGE,
                              IDR_KATEX_BRIDGE, IDR_PARSE5})
         CHECK(!resource(id).empty());
 #ifdef _DLL

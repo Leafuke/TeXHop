@@ -10,15 +10,6 @@ struct Errors {
     std::optional<ConvertCode> error;
 };
 
-// Swapped only during synchronous parse5 calls. Preserve any enclosing
-// Markdown client; neither callback can throw across the QuickJS C ABI.
-struct ErrorScope {
-    JSContext* ctx;
-    void* previous;
-    ErrorScope(JSContext* c,Errors& state):ctx(c),previous(JS_GetContextOpaque(c)) { JS_SetContextOpaque(c,&state); }
-    ~ErrorScope() { JS_SetContextOpaque(ctx,previous); }
-};
-
 JSValue parse_error(JSContext* ctx,JSValueConst,int argc,JSValueConst* args) noexcept {
     auto* state=static_cast<Errors*>(JS_GetContextOpaque(ctx));
     if (!state || argc!=1) return JS_ThrowTypeError(ctx,"Invalid parser diagnostic");
@@ -114,7 +105,7 @@ rich::Tree Html::parse(Text html,std::optional<Utf16Range> selection) const {
     if (selection && (selection->begin>=selection->end || selection->end>html.size() || !valid_text(html))) fail();
     const Value options(ctx,JS_NewObjectProto(ctx,JS_NULL));
     Errors state{selection.value_or(Utf16Range{})};
-    ErrorScope scope(ctx,state);
+    ContextData scope(ctx,&state);
     if (selection) {
         options.set("sourceCodeLocationInfo",JS_TRUE);
         options.set("scriptingEnabled",JS_FALSE);

@@ -69,6 +69,10 @@ public:
         if (JS_IsException(owned)) js_error(ctx_);
         if (JS_SetPropertyStr(ctx_, value_, name, owned) < 0) js_error(ctx_);
     }
+    void set(std::uint32_t index,JSValue owned) const {
+        if (JS_IsException(owned)) js_error(ctx_);
+        if (JS_SetPropertyUint32(ctx_,value_,index,owned)<0) js_error(ctx_);
+    }
     std::optional<std::size_t> number() const {
         if (JS_IsUndefined(value_) || JS_IsNull(value_)) return {};
         double val{};
@@ -89,6 +93,18 @@ public:
 private:
     JSContext* ctx_;
     JSValue value_;
+};
+
+// Nesting is synchronous. A parse5 error handler and the Markdown hooks
+// always restore whichever context was active before the vendor call.
+class ContextData {
+    JSContext* ctx;
+    void* previous;
+public:
+    ContextData(JSContext* c,void* state):ctx(c),previous(JS_GetContextOpaque(c)) { JS_SetContextOpaque(c,state); }
+    ContextData(const ContextData&)=delete;
+    ContextData& operator=(const ContextData&)=delete;
+    ~ContextData() { JS_SetContextOpaque(ctx,previous); }
 };
 
 class Engine {
