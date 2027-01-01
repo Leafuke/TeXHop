@@ -127,4 +127,6 @@
 
 [主题模块](../src/app/theme.cpp)为自有窗口维护画刷和字体。保留原生输入、通知和键盘语义，随窗口销毁释放。主题和 DPI 变化后重新计算配色与字体。高对比度让系统控件接管绘制，标题栏和滚动条的系统主题不可用时仍保留文字与背景配色。
 
+[商店版登录启动](../src/app/store.cpp)在界面线程发起 [StartupTask](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptask) 查询与变更。[请求管理](../src/app/startup.hpp)先显示设置，等待期间禁用登录项，变更期间防止重复应用。完成委托只唤醒带代次的窗口消息，支持同线程立即完成与其他线程完成。界面线程取回结果，更新前重新检查系统状态。每次请求共用 3 秒期限，定时器只处理超时。关窗后解除通知，旧消息不能更新新窗口。Windows 的 [Cancel](https://learn.microsoft.com/en-us/windows/win32/api/asyncinfo/nf-asyncinfo-iasyncinfo-cancel) 仅请求取消。已提交的启用任务仍未结束时，拒绝重复改变启动项，稍后重新查询实际状态。
+
 [反馈规则](../src/app/feedback.hpp)在检查任务号、实际写入版本和现有原文资格后决定是否显示。智能提示沿用 200 毫秒阈值。恢复不完整警告不受提示偏好影响。快捷键按[窗口状态](../src/app/interaction.hpp)分流，编辑和导出时保留注册并清除被屏蔽的旧消息。设置草稿不影响已生效的来源和快捷键。

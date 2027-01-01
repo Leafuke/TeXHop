@@ -5,11 +5,18 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (!$SdkBin) {
     $kits=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
     $SdkBin=Get-ChildItem (Join-Path $kits 'bin') -Directory |
-        Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'x64/makeappx.exe')) } |
+        Where-Object {
+            $_.Name -match '^10\.0\.\d+\.\d+$' -and
+                (Test-Path -LiteralPath (Join-Path $_.FullName 'x64/makeappx.exe') -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $_.FullName 'x64/makepri.exe') -PathType Leaf)
+        } |
         Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 |
         ForEach-Object { Join-Path $_.FullName 'x64' }
 }
 if (!$SdkBin) { throw 'Windows SDK not found.' }
+foreach ($tool in 'makeappx.exe','makepri.exe') {
+    if (!(Test-Path -LiteralPath (Join-Path $SdkBin $tool) -PathType Leaf)) { throw "Missing SDK tool $tool" }
+}
 $cache=Get-Content -Raw -LiteralPath (Join-Path $Build 'CMakeCache.txt')
 if ($cache -notmatch '(?m)^TEXHOP_STORE:BOOL=ON\s*$') { throw 'Build with -DTEXHOP_STORE=ON first.' }
 $exe=Get-Item -LiteralPath (Join-Path $Build 'Release/TeXHop.exe')
@@ -17,6 +24,9 @@ $version=[version]$exe.VersionInfo.ProductVersion
 $project=Get-Content -Raw -LiteralPath (Join-Path $root 'CMakeLists.txt')
 if ($project -cnotmatch 'project\(TeXHop VERSION ([\d.]+) ' -or $Matches[1] -cne $version.ToString()) {
     throw 'Mismatched program version.'
+}
+if ($version.Major -ge 65535 -or $version.Minor -gt 65535 -or $version.Build -gt 65535) {
+    throw 'Project version exceeds the Store package version range.'
 }
 $packageVersion=[version]::new(($version.Major+1),$version.Minor,$version.Build,0)
 $out=New-Item -ItemType Directory -Force -Path $Output
@@ -44,20 +54,8 @@ if ($LASTEXITCODE -or !(Test-Path -LiteralPath $pri)) {throw 'MakePRI indexing f
 Copy-Item -LiteralPath $exe.FullName -Destination $payload.FullName
 $name="TexHop-$packageVersion-x64.msix"
 $package=Join-Path $work.FullName $name
-& (Join-Path $SdkBin 'makeappx.exe') pack /d $payload.FullName /p $package /h SHA256
+& (Join-Path $SdkBin 'makeappx.exe') pack /d $payload.FullName /p $package /h SHA256 /no
 if ($LASTEXITCODE) {throw 'MakeAppx validation failed.'}
-$zip=[IO.Compression.ZipFile]::OpenRead($package)
-try {
-    foreach ($path in 'TeXHop.exe','resources.pri','AppxManifest.xml','Assets/StoreLogo.png',
-                       'Assets/Square150x150Logo.png','Assets/Square44x44Logo.png') {
-        $item=$zip.GetEntry($path)
-        if (!$item) {throw "Missing $path"}
-        $stream=$item.Open()
-        try {$actual=(Get-FileHash -InputStream $stream).Hash} finally {$stream.Dispose()}
-        if ($actual -ne (Get-FileHash -LiteralPath (Join-Path $payload.FullName $path)).Hash) {
-            throw "Unexpected package content for $path"
-        }
-    }
-} finally {$zip.Dispose()}
+& (Join-Path $PSScriptRoot 'Test-Msix.ps1') -Package $package -Payload $payload.FullName -MakePri $makepri -Executable $exe.FullName
 Copy-Item -LiteralPath $package,(Join-Path $work.FullName 'AppIcon.png') -Destination $out.FullName -Force
 Get-FileHash -LiteralPath (Join-Path $out.FullName $name)

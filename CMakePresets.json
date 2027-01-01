@@ -13,6 +13,15 @@
       }
     },
     {
+      "name": "store",
+      "inherits": "windows",
+      "binaryDir": "${sourceDir}/out/msix-build",
+      "cacheVariables": {
+        "TEXHOP_STORE": "ON",
+        "BUILD_TESTING": "OFF"
+      }
+    },
+    {
       "name": "interactive",
       "inherits": "windows",
       "binaryDir": "${sourceDir}/out/interactive",
@@ -22,6 +31,12 @@
     }
   ],
   "buildPresets": [
+    {
+      "name": "store",
+      "configurePreset": "store",
+      "configuration": "Release",
+      "targets": ["TeXHop"]
+    },
     {
       "name": "release",
       "configurePreset": "windows",

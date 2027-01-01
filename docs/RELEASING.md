@@ -64,3 +64,17 @@ gh run download $run --name WinGet-v0.12.1 --dir $dir
 ```
 
 另用隔离的 Windows 标准用户验证登录启动、路径移动与修复、常驻旧版升级及退出后重试。卸载前取消登录启动并退出，检查命令别名、安装文件及当前用户 Run 项，另验忘记关闭登录启动的残留情况。应用偏好与手动保存的报告由用户决定是否删除。
+
+## Microsoft Store 未签名包
+
+在单独的构建目录执行，与便携版分开。确保 `packaging/msix/` 的应用清单和中英文资源、[Store 实现](../src/app/store.cpp)、[启动请求](../src/app/startup.hpp)、[图标脚本](../tools/New-Icons.ps1)、[打包脚本](../tools/Package-Msix.ps1)和[校验脚本](../tools/Test-Msix.ps1)都进入同一提交。使用同时提供 MakePRI 和 MakeAppx 的 Windows SDK。
+
+```powershell
+cmake --preset store
+cmake --build --preset store --parallel
+pwsh -NoProfile -File tools/Package-Msix.ps1
+```
+
+预设只编译启用 `TEXHOP_STORE` 的 Release 主程序。项目版本 `M.m.p` 映射到 `(M+1).m.p.0`，如 0.13.0 对应 1.13.0.0。此映射保证首段非零并为 Store 保留末段。发布前核对新版本号高于先前提交的同架构包，详见 [Microsoft 包版本规则](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements)。
+
+[Windows 工作流](../.github/workflows/windows.yml)中的 Store 作业从干净检出构建，检查身份、体系结构、能力、登录任务、`--quiet`、默认关闭、双语描述、PNG 尺寸及完整文件清单。打包脚本用 [MakePRI](https://learn.microsoft.com/en-us/windows/uwp/app-resources/makepri-exe-command-options) 回读资源索引，以 [MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool) 校验未签名包，另核对每个载荷文件的 SHA-256。产物保留在该作业本地，便携版发布工件不含 MSIX。安装、实际登录启动、签名、商店认证和提交需另行验收。

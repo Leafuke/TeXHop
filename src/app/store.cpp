@@ -1,5 +1,4 @@
 #include "app/preferences.hpp"
-#include <objbase.h>
 #include <memory>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.h>
@@ -9,24 +8,83 @@
 namespace texhop::store {
 namespace {
 using namespace winrt::Windows::ApplicationModel;
+using namespace winrt::Windows::Foundation;
 
-// Keep StartupTask calls on the UI apartment. The completion callback can
-// outlive a timed-out request, so it owns a reference to the event.
-template<class T>
-T result(const winrt::Windows::Foundation::IAsyncOperation<T>& op) {
-    auto done=std::make_shared<wil::unique_handle>(CreateEventW(nullptr,TRUE,FALSE,nullptr));
-    if (!*done) winrt::throw_last_error();
-    op.Completed([done](auto const&, auto) noexcept { SetEvent(done->get()); });
-    HANDLE event=done->get();
-    DWORD index{};
-    const auto hr=CoWaitForMultipleHandles(0,3000,1,&event,&index);
-    if (FAILED(hr)) {
-        op.Cancel();
-        winrt::throw_hresult(hr);
+Login classify(StartupTaskState state) noexcept {
+    switch (state) {
+    case StartupTaskState::Disabled: return Login::Disabled;
+    case StartupTaskState::Enabled: return Login::Enabled;
+    case StartupTaskState::DisabledByUser:
+    case StartupTaskState::DisabledByPolicy: return Login::Blocked;
+    case StartupTaskState::EnabledByPolicy: return Login::Enforced;
+    default: return Login::Unavailable;
     }
-    return op.GetResults();
 }
-StartupTask task() { return result(StartupTask::GetAsync(L"TexHopLogin")); }
+
+// Owned by the tray's factory on its STA. Cancel is best effort. Never start
+// another change while a previously submitted enable is still in flight.
+struct StartupState {
+    IAsyncOperation<StartupTaskState> enabling{nullptr};
+    bool submitting{};
+};
+
+class Operation final : public LoginOperation {
+public:
+    Operation(std::shared_ptr<StartupState> state, std::optional<bool> change)
+        : state_(std::move(state)), change_(change) {}
+
+    std::optional<Login> advance(const Wake& wake,std::chrono::steady_clock::time_point until) noexcept override try {
+        if (cancelled_) return Login::Unavailable;
+        if (enabling_) {
+            if (enabling_.Status()!=AsyncStatus::Completed) return Login::Unavailable;
+            const auto result=enabling_.GetResults();
+            if (state_->enabling==enabling_) state_->enabling=nullptr;
+            return classify(result);
+        }
+        if (!lookup_) {
+            auto& previous=state_->enabling;
+            if (state_->submitting || (previous && previous.Status()==AsyncStatus::Started))
+                return Login::Unavailable;
+            previous=nullptr;
+            lookup_=StartupTask::GetAsync(TEXHOP_STARTUP_TASK);
+            lookup_.Completed([wake](auto const&,auto) noexcept { wake(); });
+            return {};
+        }
+        if (lookup_.Status()!=AsyncStatus::Completed) return Login::Unavailable;
+        const auto task=lookup_.GetResults();
+        const auto state=task.State();
+        if (!change_ || cancelled_ || std::chrono::steady_clock::now()>=until) return classify(state);
+        if (state_->submitting || state_->enabling) return Login::Unavailable;
+        state_->submitting=true;
+        auto release=wil::scope_exit([&]{state_->submitting=false;});
+        if (*change_ && state==StartupTaskState::Disabled) {
+            enabling_=task.RequestEnableAsync();
+            state_->enabling=enabling_;
+            if (cancelled_) { enabling_.Cancel(); return Login::Unavailable; }
+            enabling_.Completed([wake](auto const&,auto) noexcept { wake(); });
+            return {};
+        }
+        if (!*change_ && state==StartupTaskState::Enabled) {
+            task.Disable();
+            return classify(task.State());
+        }
+        return classify(state);
+    } catch (...) { return Login::Unavailable; }
+
+    void cancel() noexcept override {
+        cancelled_=true;
+        try {
+            if (enabling_) enabling_.Cancel();
+            else if (lookup_) lookup_.Cancel();
+        } catch (...) {}
+    }
+private:
+    std::shared_ptr<StartupState> state_;
+    std::optional<bool> change_;
+    bool cancelled_{};
+    IAsyncOperation<StartupTask> lookup_{nullptr};
+    IAsyncOperation<StartupTaskState> enabling_{nullptr};
+};
 }
 
 std::filesystem::path config() noexcept try {
@@ -35,26 +93,9 @@ std::filesystem::path config() noexcept try {
     return std::filesystem::path(path.c_str()) / L"settings.v1";
 } catch (...) { return {}; }
 
-Login startup() noexcept try {
-    switch (task().State()) {
-    case StartupTaskState::Disabled: return Login::Disabled;
-    case StartupTaskState::Enabled: return Login::Enabled;
-    case StartupTaskState::DisabledByUser:
-    case StartupTaskState::DisabledByPolicy: return Login::Blocked;
-    case StartupTaskState::EnabledByPolicy: return Login::Enforced;
-    default: return Login::Unavailable;
-    }
-} catch (...) { return Login::Unavailable; }
-
-bool set_startup(bool enabled) noexcept try {
-    const auto item=task();
-    const auto state=item.State();
-    if (enabled) {
-        if (state==StartupTaskState::Enabled) return true;
-        return state==StartupTaskState::Disabled &&
-               result(item.RequestEnableAsync())==StartupTaskState::Enabled;
-    }
-    if (state==StartupTaskState::Enabled) item.Disable();
-    return item.State()==StartupTaskState::Disabled;
-} catch (...) { return false; }
+BeginLogin startup() {
+    return [state=std::make_shared<StartupState>()](std::optional<bool> change) {
+        return std::make_shared<Operation>(state,change);
+    };
 }
+} // namespace texhop::store

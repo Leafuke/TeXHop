@@ -398,7 +398,13 @@ private:
                 return tr(Msg::ProfileRecovered);
             return apply_preferences(value);
         };
+#ifdef TEXHOP_STORE
+        const auto initial=Login::Unavailable;
+        actions.begin_login=startup_task_;
+#else
+        const auto initial=login_state();
         actions.login=[](bool enabled) { return change_login(enabled); };
+#endif
         actions.language=[this](Language choice) {
             if (!save_language(config_,choice)) return false;
             select_language(choice);
@@ -431,7 +437,7 @@ private:
             windows_.visit([](int id,HWND h){if (id!=IDD_SETTINGS) ui::refresh(h);});
             return true;
         };
-        settings_=std::make_unique<SettingsDialog>(std::move(draft),login_state(),std::move(actions),review);
+        settings_=std::make_shared<SettingsDialog>(std::move(draft),initial,std::move(actions),review);
         if (!config_invalid_) settings_->sync_automatic(prefs_.automatic,settings_current());
         if (!windows_.open(hwnd_,IDD_SETTINGS,SettingsDialog::dispatch,settings_.get()))
             set_status(Msg::SettingsFailed,true,true);
@@ -854,6 +860,7 @@ private:
     void quit() noexcept {
         if (quitting_) return;
         quitting_ = true;
+        if (const auto settings=windows_.find(IDD_SETTINGS)) DestroyWindow(settings);
         capture_.discard();
         hotkeys_.reset();
         invalidate();
@@ -943,7 +950,10 @@ private:
     std::shared_ptr<const SourcePolicy> sources_{std::make_shared<SourcePolicy>()};
     bool working_{}, error_{}, config_invalid_{}, mode_unsaved_{}, menu_open_{}, modern_{};
     ui::WindowManager windows_;
-    std::unique_ptr<SettingsDialog> settings_;
+#ifdef TEXHOP_STORE
+    BeginLogin startup_task_=store::startup();
+#endif
+    std::shared_ptr<SettingsDialog> settings_;
     Preferences prefs_;
     std::filesystem::path config_;
     std::unique_ptr<Hotkeys> hotkeys_;

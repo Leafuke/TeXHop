@@ -13,6 +13,28 @@ permissions:
   contents: read
 
 jobs:
+  store:
+    name: Verify unsigned Store package
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select the verified CMake version
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'texhop-cmake'
+          python -m pip install --target $tools --only-binary=:all: --no-deps cmake==4.5.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path $tools 'cmake/data/bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: cmake --preset store
+      - run: cmake --build --preset store --parallel
+      - name: Validate manifest, resource index and package contents
+        run: ./tools/Package-Msix.ps1
+
   build:
     runs-on: windows-2025
     timeout-minutes: 25

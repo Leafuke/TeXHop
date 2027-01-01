@@ -404,7 +404,7 @@ Login classify_login(std::wstring_view command, std::wstring_view target) {
 
 Login login_state(HKEY user) {
 #ifdef TEXHOP_STORE
-    if (user==HKEY_CURRENT_USER) return store::startup();
+    if (user==HKEY_CURRENT_USER) return Login::Unavailable; // Store uses StartupTask exclusively.
 #endif
     const auto target = target_command();
     wchar_t value[512]{};
@@ -418,7 +418,7 @@ Login login_state(HKEY user) {
 
 bool change_login(bool enable, HKEY user) {
 #ifdef TEXHOP_STORE
-    if (user==HKEY_CURRENT_USER) return store::set_startup(enable);
+    if (user==HKEY_CURRENT_USER) return false;
 #endif
     const auto previous = login_state(user);
     if (previous == Login::Unavailable) return false;

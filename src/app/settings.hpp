@@ -1,16 +1,18 @@
 #pragma once
 #include "app/preferences.hpp"
+#include "app/startup.hpp"
 #include "ids.h"
 #include "app/language.hpp"
 
 namespace texhop {
 // Changes are staged until Apply or OK. An unchanged login checkbox must
 // never repair or change a user's startup registration as a side effect.
-class SettingsDialog {
+class SettingsDialog : public std::enable_shared_from_this<SettingsDialog> {
 public:
     struct Actions {
         std::function<std::wstring(const Preferences&)> preferences;
         std::function<bool(bool)> login;
+        BeginLogin begin_login;
         std::function<bool(Language)> language;
         std::function<bool(Appearance)> style;
         std::function<void(const wchar_t*)> warning;
@@ -38,12 +40,17 @@ private:
     void browse();
     void put_keys(const Keys& keys);
     void show_login();
+    void start_login(std::optional<bool> change,bool close);
+    void finish_login(Login result);
     void apply(bool close);
     void warn(const wchar_t* text) const;
     bool command(int id, int event);
     HWND hwnd_{};
     Preferences saved_, draft_;
     Login login_{};
+    StartupRequest startup_;
+    std::optional<bool> login_change_;
+    bool close_after_login_{};
     Actions actions_;
     Appearance appearance_;
     std::array<HWND,4> pages_{};

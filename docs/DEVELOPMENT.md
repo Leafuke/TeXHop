@@ -22,7 +22,7 @@
 - [设置](../src/app/settings.cpp)使用 `SysTabControl32`。四个 `DS_CONTROL` 子对话框按资源编号排列，在首次访问时创建。通过对应页面的句柄查找控件，跨页操作不能假定所有控件已经存在。只在展开进程下拉框时枚举运行程序。
 - [诊断中心](../src/app/center.cpp)使用 `LVS_OWNERDATA`，在 `LVN_GETDISPINFO` 中提供单元格文本。只在导出时复制选中的事件。修改后验证插入、淘汰、选中、切换语言和关闭重开。不要为列表增加第二个轮询定时器。
 - [主题](../src/app/theme.cpp)优先使用 Windows 标准控件。深色模式只补绘系统无法正确显示的文字、分组和选项卡。改变资源布局时同步检查深色、系统高对比度回退和双语文字宽度。
-- [手动确认](../src/app/confirmation.hpp)只在创建时复制任务号和格式风险枚举。用 `texhop_settings_test.exe --hidden` 核对真实控件，用 `--ui-bench` 比较初始化和刷新耗时。均无需启动托盘实例。
+- [手动确认](../src/app/confirmation.hpp)只在创建时复制任务号、来源核对结论和格式风险枚举。用 `texhop_settings_test.exe --hidden` 核对真实控件，用 `--ui-bench` 比较初始化和刷新耗时。均无需启动托盘实例。
 
 ## v0.11.0 的 WPS 入口
 

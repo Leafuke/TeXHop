@@ -91,7 +91,9 @@ void SettingsDialog::update_apply() const {
     const auto apply=GetDlgItem(hwnd_,IDC_APPLY);
     // A failed registration or mode write can be retried as-is.
     // It is not an unsaved edit and should not prompt on exit.
-    const auto enable=retry_save_ || dirty();
+    const bool saving=login_change_.has_value();
+    const auto enable=!saving && (retry_save_ || dirty());
+    EnableWindow(GetDlgItem(hwnd_,IDOK),!saving);
     if (enable!=!!IsWindowEnabled(apply)) {
         if (!enable && GetFocus()==apply) SendMessageW(hwnd_,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(GetDlgItem(hwnd_,IDOK)),TRUE);
         EnableWindow(apply,enable);
@@ -104,16 +106,30 @@ INT_PTR CALLBACK SettingsDialog::page_proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l)
 }
 
 INT_PTR CALLBACK SettingsDialog::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept try {
-    auto* self=reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(hwnd,DWLP_USER));
+    auto* self=reinterpret_cast<SettingsDialog*>(msg==WM_INITDIALOG ? l : GetWindowLongPtrW(hwnd,DWLP_USER));
+    if (!self) return FALSE;
+    // An STA call may re-enter the tray, close this dialog and open another
+    // one. Keep the dispatched instance alive until this stack unwinds.
+    [[maybe_unused]] const auto lifetime=self->weak_from_this().lock();
     if (msg==WM_INITDIALOG) {
-        self=reinterpret_cast<SettingsDialog*>(l);
         SetWindowLongPtrW(hwnd,DWLP_USER,l);
         self->hwnd_=hwnd;
         self->init();
         return TRUE;
     }
-    if (!self) return FALSE;
-    if (msg==WM_NCDESTROY) { self->hwnd_=nullptr; self->pages_={}; }
+    if (msg==WM_NCDESTROY) {
+        SetWindowLongPtrW(hwnd,DWLP_USER,0);
+        self->login_change_.reset();
+        self->hwnd_=nullptr;
+        self->pages_={};
+        self->startup_.cancel();
+        return FALSE;
+    }
+    if (self->startup_.handles(msg,w)) {
+        if (const auto result=self->startup_.receive(msg,w);result && self->hwnd_==hwnd)
+            self->finish_login(*result);
+        return TRUE;
+    }
     if (msg==WM_CLOSE) { DestroyWindow(hwnd); return TRUE; }
     if (msg==WM_SIZE && self->sheet(self->page_)) self->layout();
     if (msg==WM_NOTIFY) {
@@ -155,6 +171,7 @@ void SettingsDialog::init() {
     translate();
     page(IDD_GENERAL);
     if (review_!=ProfileReview::None) page(IDD_SOURCES);
+    if (actions_.begin_login) start_login({},false);
     update_apply();
 }
 
@@ -222,13 +239,46 @@ void SettingsDialog::translate_page(int id) {
 
 void SettingsDialog::show_login() {
     const auto h=sheet(IDD_GENERAL);
-    ShowWindow(GetDlgItem(h,IDC_REPAIR),login_==Login::Moved?SW_SHOWNA:SW_HIDE);
+    const bool busy=startup_.pending();
+    const bool retry=login_==Login::Unavailable && actions_.begin_login;
+    ShowWindow(GetDlgItem(h,IDC_REPAIR),!busy && (login_==Login::Moved || retry) ? SW_SHOWNA:SW_HIDE);
+    SetDlgItemTextW(h,IDC_REPAIR,tr(retry ? Msg::LoginRetry : Msg::Repair));
     if (!login_touched_)
         CheckDlgButton(h,IDC_LOGIN,(login_==Login::Enabled || login_==Login::Moved || login_==Login::Enforced)?BST_CHECKED:BST_UNCHECKED);
-    EnableWindow(GetDlgItem(h,IDC_LOGIN),login_==Login::Enabled || login_==Login::Disabled || login_==Login::Moved);
-    SetDlgItemTextW(h,IDC_LOGIN_INFO,tr(login_==Login::Moved?Msg::Moved:
+    EnableWindow(GetDlgItem(h,IDC_LOGIN),!busy &&
+        (login_==Login::Enabled || login_==Login::Disabled || login_==Login::Moved));
+    SetDlgItemTextW(h,IDC_LOGIN_INFO,tr(busy ? (login_change_?Msg::LoginSaving:Msg::LoginChecking) :
+        retry ? Msg::LoginUnknown : login_==Login::Moved?Msg::Moved:
         login_==Login::Blocked || login_==Login::Enforced?Msg::StartupManaged:
         login_==Login::Unavailable?Msg::Unavailable:Msg::LoginHint));
+}
+
+void SettingsDialog::start_login(std::optional<bool> change,bool close) {
+    if (startup_.pending()) return;
+    login_change_=change;
+    close_after_login_=close;
+    std::shared_ptr<LoginOperation> operation;
+    try { operation=actions_.begin_login(change); } catch (...) {}
+    if (!startup_.start(hwnd_,std::move(operation))) {
+        finish_login(Login::Unavailable);
+        return;
+    }
+    show_login();
+    update_apply();
+}
+
+void SettingsDialog::finish_login(Login result) {
+    const auto change=std::exchange(login_change_,std::nullopt);
+    const bool close=std::exchange(close_after_login_,false);
+    login_=result;
+    const bool applied=!change || result==(*change ? Login::Enabled : Login::Disabled);
+    // If Windows reports an opposite but editable value, preserve the
+    // unchecked/checked draft for a retry. A managed or unknown state wins.
+    login_touched_=!applied && (result==Login::Enabled || result==Login::Disabled);
+    show_login();
+    update_apply();
+    if (!applied) warn(tr(Msg::LoginSave));
+    else if (close && !dirty() && !retry_save_) DestroyWindow(hwnd_);
 }
 
 void SettingsDialog::notice_hint() {
@@ -348,6 +398,7 @@ void SettingsDialog::put_keys(const Keys& values) {
 }
 
 void SettingsDialog::apply(bool close) {
+    if (login_change_) return;
     ui::ShortcutScope blocked;
     const auto general=sheet(IDD_GENERAL);
     draft_.wpp=IsDlgButtonChecked(general,IDC_WPP)==BST_CHECKED;
@@ -387,7 +438,7 @@ void SettingsDialog::apply(bool close) {
         }
         if (sheet(IDD_HOTKEYS)) translate_page(IDD_HOTKEYS);
     }
-    if (login) {
+    if (login && !actions_.begin_login) {
         if (!actions_.login || !actions_.login(*login)) { warn(tr(Msg::LoginSave)); return; }
         login_ = *login ? Login::Enabled : Login::Disabled;
         login_touched_ = false;
@@ -395,7 +446,7 @@ void SettingsDialog::apply(bool close) {
     }
     if (choice!=language) {
         if (!actions_.language || !actions_.language(choice)) {
-            warn(tr(changed || login ? Msg::LangPartial : Msg::LangSave));
+            warn(tr(changed || (login && !actions_.begin_login) ? Msg::LangPartial : Msg::LangSave));
             return;
         }
         translate();
@@ -406,7 +457,8 @@ void SettingsDialog::apply(bool close) {
         ui::refresh(hwnd_);
         for (auto h:pages_) if (h) ui::refresh(h);
     }
-    if (close) DestroyWindow(hwnd_);
+    if (login && actions_.begin_login) start_login(login,close);
+    else if (close) DestroyWindow(hwnd_);
 }
 
 bool SettingsDialog::command(int id, int event) {
@@ -433,6 +485,11 @@ bool SettingsDialog::command(int id, int event) {
         if (event==CBN_DROPDOWN) processes();
         return false;
     case IDC_REPAIR:
+        if (startup_.pending()) break;
+        if (actions_.begin_login && login_==Login::Unavailable) {
+            start_login({},false);
+            break;
+        }
         if (login_ == Login::Moved) {
             CheckDlgButton(general, IDC_LOGIN, BST_CHECKED);
             login_touched_ = true;
@@ -440,7 +497,7 @@ bool SettingsDialog::command(int id, int event) {
         }
         break;
     case IDC_LOGIN:
-        if (event==BN_CLICKED)
+        if (event==BN_CLICKED && !startup_.pending() && IsWindowEnabled(GetDlgItem(general,IDC_LOGIN)))
             login_touched_=(IsDlgButtonChecked(general,IDC_LOGIN)==BST_CHECKED)!=(login_==Login::Enabled || login_==Login::Moved);
         break;
     case IDC_SCOPE:

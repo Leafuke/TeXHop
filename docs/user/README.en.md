@@ -30,7 +30,7 @@ Open **π → Settings → General** in the Windows tray. Select **Enable WPS Wr
 
 ## Quick start
 
-**Microsoft Store edition**. Open TexHop from Start. Quick start appears on first launch. Find π in the notification area after closing it. The editions keep separate preferences. Only one instance runs per session, so exit the other edition from the tray before switching. If Windows has disabled sign-in startup, check **Settings → Apps → Startup**.
+**Microsoft Store edition**. Open TexHop from Start. Quick start appears on first launch. Find π in the notification area after closing it. The editions keep separate preferences. Only one instance runs per session, so exit the other edition from the tray before switching. You can edit other settings while Windows checks or changes sign-in startup. If the state is unknown, select **Retry**. Closing the window or a timeout may leave a submitted change in effect. Check the refreshed state or visit **Settings → Apps → Startup**.
 
 On the first regular launch, a tray notification can take you to **Quick start**. You can always open it from the π menu. **Try once** prepares the next copy for 30 seconds. You can also choose automatic or manual mode. Closing the page leaves your mode unchanged. Silent startup skips the guide. People upgrading without saved preferences may see one invitation.
 

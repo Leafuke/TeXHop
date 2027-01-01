@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <thread>
 
 namespace {
 using namespace texhop;
@@ -205,6 +206,170 @@ void check_profile_review() {
         }
     }
     select_language(Language::Chinese);
+}
+struct SimulatedLogin final : LoginOperation {
+    Login result{Login::Disabled};
+    Wake signal;
+    std::function<void()> reenter;
+    int advances{},steps{1};
+    bool immediate{},cancelled{};
+    std::optional<Login> advance(const Wake& wake,std::chrono::steady_clock::time_point) noexcept override {
+        if (++advances<=steps) {
+            signal=wake;
+            if (reenter) reenter();
+            if (immediate) signal();
+            return {};
+        }
+        return result;
+    }
+    void cancel() noexcept override { cancelled=true; }
+};
+
+MSG login_message(HWND window) {
+    MSG message{};
+    CHECK(PeekMessageW(&message,window,StartupRequest::completed,StartupRequest::completed,PM_REMOVE));
+    return message;
+}
+
+void check_async_login() {
+    using Clock=std::chrono::steady_clock;
+    std::shared_ptr<SimulatedLogin> work;
+    std::optional<bool> requested;
+    int requests{},saves{},warnings{};
+    SettingsDialog::Actions actions;
+    actions.begin_login=[&](std::optional<bool> change) {
+        requested=change;
+        ++requests;
+        return work=std::make_shared<SimulatedLogin>();
+    };
+    actions.preferences=[&](const Preferences&) {++saves;return std::wstring{};};
+    actions.warning=[&](const wchar_t*) {++warnings;};
+    SettingsDialog view({},Login::Unavailable,actions);
+    wil::unique_hwnd window(CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),
+        nullptr,SettingsDialog::dispatch,reinterpret_cast<LPARAM>(&view)));
+    const auto h=window.get(),general=GetDlgItem(h,IDD_GENERAL),login=GetDlgItem(general,IDC_LOGIN);
+    auto advance=[&] {
+        const auto msg=login_message(h);
+        DispatchMessageW(&msg);
+        return msg.wParam;
+    };
+    CHECK(h && login && !IsWindowVisible(h) && !IsWindowEnabled(login) && !work->advances);
+    CHECK(!requested && requests==1 && IsWindowEnabled(GetDlgItem(general,IDC_AUTO)));
+    work->immediate=true;
+    const auto first=advance();
+    CHECK(work->advances==1 && !IsWindowEnabled(login));
+    CHECK(advance()==first && work->advances==2 && IsWindowEnabled(login));
+    SendDlgItemMessageW(general,IDC_AUTO,BM_CLICK,0,0);
+    SendDlgItemMessageW(general,IDC_LOGIN,BM_CLICK,0,0);
+    SendDlgItemMessageW(h,IDOK,BM_CLICK,0,0);
+    CHECK(saves==1 && requests==2 && requested==true && view.open());
+    CHECK(!IsWindowEnabled(login) && !IsWindowEnabled(GetDlgItem(h,IDOK)));
+    SendMessageW(h,WM_COMMAND,IDC_APPLY,0);
+    SendMessageW(h,WM_COMMAND,IDOK,0);
+    CHECK(requests==2 && saves==1);
+    const auto second=advance();
+    CHECK(first!=second && work->advances==1);
+    SendMessageW(h,StartupRequest::completed,first,0);
+    SendMessageW(h,WM_TIMER,first,0);
+    CHECK(work->advances==1 && !work->cancelled);
+    SendDlgItemMessageW(general,IDC_WPS,BM_CLICK,0,0); // edit after OK, keep it
+    work->result=Login::Enabled;
+    std::thread(work->signal).join();
+    CHECK(work->advances==1 && !IsWindowEnabled(login));
+    CHECK(advance()==second && view.open() && view.dirty() && IsWindowEnabled(login));
+    SendDlgItemMessageW(h,IDC_APPLY,BM_CLICK,0,0);
+    CHECK(saves==2 && requests==2 && !view.dirty());
+    SendDlgItemMessageW(general,IDC_LOGIN,BM_CLICK,0,0);
+    SendDlgItemMessageW(h,IDC_APPLY,BM_CLICK,0,0);
+    CHECK(requested==false && requests==3);
+    advance();
+    work->result=Login::Enabled; // denial, the user can retry without rewriting preferences
+    work->signal();
+    advance();
+    CHECK(view.dirty() && warnings==1 && IsWindowEnabled(login) && !IsDlgButtonChecked(general,IDC_LOGIN));
+    SendDlgItemMessageW(h,IDC_APPLY,BM_CLICK,0,0);
+    advance();
+    work->result=Login::Enforced;
+    work->signal();
+    advance();
+    CHECK(!view.dirty() && !IsWindowEnabled(login) && IsDlgButtonChecked(general,IDC_LOGIN));
+    CHECK(saves==2 && requests==4 && warnings==2);
+    measure(h);
+
+    StartupRequest timeout;
+    auto late=std::make_shared<SimulatedLogin>();
+    CHECK(timeout.start(h,late) && !timeout.start(h,late));
+    const auto queued=login_message(h);
+    CHECK(!timeout.receive(queued.message,queued.wParam));
+    late->signal();
+    CHECK(timeout.receive(WM_TIMER,queued.wParam,Clock::now()+StartupRequest::timeout)==Login::Unavailable);
+    CHECK(!timeout.pending() && late->cancelled && late->advances==1);
+    auto newer=std::make_shared<SimulatedLogin>();
+    CHECK(timeout.start(h,newer));
+    const auto stale=login_message(h);
+    CHECK(!timeout.receive(stale.message,stale.wParam) && !newer->advances);
+    late->signal();
+    const auto next=login_message(h);
+    CHECK(!timeout.receive(next.message,next.wParam) && newer->advances==1);
+    timeout.cancel();
+    CHECK(newer->cancelled);
+    auto expired=std::make_shared<SimulatedLogin>();
+    CHECK(timeout.start(h,expired));
+    const auto first_stage=login_message(h);
+    expired->reenter=[&] {
+        (void)timeout.receive(WM_TIMER,first_stage.wParam,Clock::now()+StartupRequest::timeout);
+    };
+    CHECK(timeout.receive(first_stage.message,first_stage.wParam)==Login::Unavailable);
+    CHECK(expired->cancelled && !timeout.pending());
+    auto two=std::make_shared<SimulatedLogin>();
+    two->steps=2;
+    CHECK(timeout.start(h,two));
+    const auto begin=login_message(h);
+    CHECK(!timeout.receive(begin.message,begin.wParam));
+    const auto previous=two->signal;
+    previous();
+    const auto lookup=login_message(h);
+    CHECK(!timeout.receive(lookup.message,lookup.wParam));
+    previous(); // An old delegate cannot complete the enable operation.
+    CHECK(!timeout.receive(lookup.message,lookup.wParam) && two->advances==2);
+    std::thread(two->signal).join();
+    const auto enabled=login_message(h);
+    CHECK(timeout.receive(enabled.message,enabled.wParam)==two->result && two->advances==3);
+    SettingsDialog closing({},Login::Unavailable,std::move(actions));
+    auto other=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),
+        nullptr,SettingsDialog::dispatch,reinterpret_cast<LPARAM>(&closing));
+    CHECK(other && closing.open());
+    auto message=login_message(other);
+    DispatchMessageW(&message);
+    DestroyWindow(other);
+    CHECK(work->cancelled && !closing.open());
+    std::thread(work->signal).join();
+    CHECK(!PeekMessageW(&message,nullptr,StartupRequest::completed,StartupRequest::completed,PM_REMOVE));
+    SettingsDialog::Actions nested;
+    auto retiring=std::make_shared<SimulatedLogin>();
+    nested.begin_login=[retiring](std::optional<bool>){return retiring;};
+    auto active=std::make_shared<SettingsDialog>(Preferences{},Login::Unavailable,nested);
+    std::weak_ptr<SettingsDialog> old=active;
+    auto create=[&] {
+        return CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_SETTINGS),
+            nullptr,SettingsDialog::dispatch,reinterpret_cast<LPARAM>(active.get()));
+    };
+    HWND visible=create();
+    bool retained{};
+    retiring->reenter=[&] {
+        DestroyWindow(visible);
+        active=std::make_shared<SettingsDialog>(Preferences{},Login::Disabled,SettingsDialog::Actions{});
+        visible=create();
+        retained=!old.expired();
+    };
+    message=login_message(visible);
+    DispatchMessageW(&message);
+    CHECK(retained && old.expired() && active->open() && retiring->cancelled);
+    retiring->signal();
+    CHECK(!PeekMessageW(&message,nullptr,StartupRequest::completed,StartupRequest::completed,PM_REMOVE));
+    CHECK(IsWindowEnabled(GetDlgItem(GetDlgItem(visible,IDD_GENERAL),IDC_LOGIN)));
+    DestroyWindow(visible);
+    std::puts("OK asynchronous startup, policy changes, generation, timeout and late completion.");
 }
 void check_navigation() {
     static HWND activated{};
@@ -625,6 +790,7 @@ int main(int argc, char** argv) try {
     if (std::string_view(argv[1])=="--hidden") {
         check_partial_apply();
         check_profile_review();
+        check_async_login();
         check_navigation();
         check_history_view();
         check_resources();

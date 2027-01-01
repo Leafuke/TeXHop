@@ -81,11 +81,19 @@ private:
 };
 
 enum class Login { Disabled, Enabled, Moved, Unavailable, Blocked, Enforced };
+// Only the UI thread advances/cancels an operation. A completion delegate
+// may signal on any thread, including inline before advance returns.
+struct LoginOperation {
+    using Wake=std::function<void()>;
+    virtual ~LoginOperation()=default;
+    virtual std::optional<Login> advance(const Wake& wake,std::chrono::steady_clock::time_point until) noexcept=0;
+    virtual void cancel() noexcept=0;
+};
+using BeginLogin=std::function<std::shared_ptr<LoginOperation>(std::optional<bool>)>;
 #ifdef TEXHOP_STORE
 namespace store {
 std::filesystem::path config() noexcept;
-Login startup() noexcept;
-bool set_startup(bool enabled) noexcept;
+BeginLogin startup();
 }
 #endif
 std::wstring login_command(std::wstring_view image);
