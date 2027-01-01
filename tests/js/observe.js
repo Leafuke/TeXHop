@@ -37,7 +37,7 @@ function observe(fault) {
   };
   // Exclude secondary fragment parsing of MathML/SVG evidence.
   const track = method => (html, options) => {
-    if (options?.sourceCodeLocationInfo) calls.source.push(method);
+    if (method==="parse" || options?.sourceCodeLocationInfo) calls.source.push(method);
     return parse[method](html,options);
   };
   if (parse) globalThis.TeXHopHTML = {...parse,parse:track("parse"),parseFragment:track("parseFragment")};

@@ -1,7 +1,9 @@
 #pragma once
 #include "core/render_model.hpp"
 #include <quickjs.h>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <memory>
 
 namespace texhop::engine {
@@ -19,10 +21,44 @@ public:
     Value(const Value&) = delete;
     Value& operator=(const Value&) = delete;
     JSValue get() const noexcept { return value_; }
+    bool missing() const noexcept { return JS_IsUndefined(value_) || JS_IsNull(value_); }
+    template<class... Args> Value call(Args... args) const {
+        std::array<JSValue,sizeof...(args)> values{args...};
+        return Value(ctx_,JS_Call(ctx_,value_,JS_UNDEFINED,static_cast<int>(values.size()),values.data()));
+    }
+    static Value borrow(JSContext* ctx,JSValueConst value) { return Value(ctx,JS_DupValue(ctx,value)); }
+    JSValue dup() const noexcept { return JS_DupValue(ctx_,value_); }
+    std::wstring wide(std::size_t max_units) const {
+        if (!JS_IsString(value_)) throw JsFailure{ConvertCode::EngineError};
+        std::size_t n{};
+        const auto release=[this](const std::uint16_t* p){JS_FreeCStringUTF16(ctx_,p);};
+        std::unique_ptr<const std::uint16_t,decltype(release)> raw(JS_ToCStringLenUTF16(ctx_,&n,value_),release);
+        if (!raw) js_error(ctx_);
+        if (n>max_units) throw JsFailure{ConvertCode::LimitExceeded};
+        std::wstring out(n,L'\0');
+        static_assert(sizeof(wchar_t)==sizeof(std::uint16_t));
+        if (n) std::memcpy(out.data(),raw.get(),n*sizeof(wchar_t));
+        return out;
+    }
+    Value item(std::size_t index) const {
+        if (index>UINT32_MAX) throw JsFailure{ConvertCode::LimitExceeded};
+        return Value(ctx_,JS_GetPropertyUint32(ctx_,value_,static_cast<std::uint32_t>(index)));
+    }
+    bool boolean() const {
+        if (!JS_IsBool(value_)) throw JsFailure{ConvertCode::EngineError};
+        return JS_ToBool(ctx_,value_)!=0;
+    }
+    std::size_t size() const {
+        const auto value=number();
+        if (!value) throw JsFailure{ConvertCode::EngineError};
+        return *value;
+    }
     Value property(const char* name) const {
         return Value(ctx_, JS_GetPropertyStr(ctx_, value_, name));
     }
     void set(const char* name, JSValue owned) const {
+        // Allocation failures return a sentinel, never a property value.
+        if (JS_IsException(owned)) js_error(ctx_);
         if (JS_SetPropertyStr(ctx_, value_, name, owned) < 0) js_error(ctx_);
     }
     std::optional<std::size_t> number() const {

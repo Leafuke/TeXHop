@@ -68,7 +68,7 @@ TEST(B03) {
     CHECK(headers->OptionalHeader.SizeOfStackReserve == 8u << 20);
     CHECK(headers->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
     for (const unsigned id : {IDR_KATEX, IDR_MARKDOWN, IDR_TEX_PLUGIN, IDR_CONVERT, IDR_MATH_RULES,
-                             IDR_RICH_INPUT, IDR_OFFICE_MATH, IDR_PARSE5})
+                             IDR_RICH_INPUT, IDR_KATEX_BRIDGE, IDR_PARSE5})
         CHECK(!resource(id).empty());
 #ifdef _DLL
     CHECK(false);
@@ -201,6 +201,15 @@ TEST(T21) {
              start + "<merror>x</merror></math>", "<!DOCTYPE outer>" + math,
              start + "<mfrac><mrow/><mi>d</mi></mfrac></math>"}) {
         CHECK(!validate_fragment({bad, 1, 0}, control));
+    }
+}
+TEST(T258_LastLine) {
+    Limits anchors;
+    anchors.compare_sources=true;
+    for (const auto& eol:{"\n"s,"\r\n"s,"\r"s}) {
+        const auto prefix="$\\bad$"+eol+eol+"🧲 prefix ";
+        const auto result=reject(prefix+R"($\href{x}{y}$)",ConvertCode::ForbiddenCommand,anchors);
+        CHECK(result.formula_number==2 && result.input_byte==prefix.size());
     }
 }
 TEST(T258) {

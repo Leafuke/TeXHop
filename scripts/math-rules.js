@@ -37,7 +37,12 @@
     // Build just the part of the original line map needed by this request.
     start(line) {
       while (this.starts.length <= line) {
-        if (!this.breaks.exec(this.source)) return this.source.length;
+        // A failed global RegExp.exec resets lastIndex. Do not accidentally
+        // scan from the beginning when ranges and diagnostics revisit a line.
+        if (this.complete || !this.breaks.exec(this.source)) {
+          this.complete=true;
+          return this.source.length;
+        }
         this.starts.push(this.breaks.lastIndex);
       }
       return this.starts[line];

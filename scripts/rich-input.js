@@ -171,7 +171,7 @@
       if (name === "maligngroup") {
         if (node.attrs.length || node.childNodes.length || parent !== "mrow" ||
             node.parentNode?.parentNode?.tagName !== "mtd") fail();
-        return globalThis.officeMath.alignmentMarker;
+        return "<maligngroup />";
       }
       let attrs = "";
       for (const a of node.attrs) {
