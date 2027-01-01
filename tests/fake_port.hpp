@@ -138,12 +138,13 @@ struct Fake final : ClipboardPort {
         Fake& port;
         F format;
         Bytes data;
-        bool sent{};
+        bool attempted{}, sent{};
         Block(Fake& p, F f, std::span<const std::byte> b)
             : port(p), format(f), data(b.begin(), b.end()) { ++port.created; }
         ~Block() override { if (!sent) ++port.freed; }
         bool publish() noexcept override {
-            if (!port.opened || !port.owner || sent) port.invalid_access = true;
+            if (!port.opened || !port.owner || attempted) port.invalid_access = true;
+            attempted=true;
             if (port.attempts < static_cast<int>(port.order.size())) port.order[port.attempts] = format;
             ++port.attempts;
             if (port.fail_set.contains(port.attempts)) return false;

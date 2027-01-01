@@ -259,7 +259,9 @@ void publish(ClipboardPort& port, PreparedWrite& data, CommitResult& result) noe
         }
     } else {
         result.error = HtmlFailed;
-        result.has_text = data.old_text->publish();
+        // The independent, unused normal block also holds the original Unicode
+        // text. Try it once while we still own this open clipboard session.
+        result.has_text = data.old_text->publish() || data.text->publish();
         if (data.old_html) result.has_html = data.old_html->publish();
         if (data.history) result.has_history = data.history->publish();
         if (data.cloud) result.has_cloud = data.cloud->publish();

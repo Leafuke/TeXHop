@@ -556,8 +556,10 @@ TEST(T29) {
     };
     for (const auto& item : std::array{
         Case{{1}, State::Restored, true, true},
-        Case{{1, 2}, State::Unconfirmed, false, true},
-        Case{{1, 2, 3}, State::Unconfirmed, false, false},
+        Case{{1, 2}, State::Restored, true, true},
+        Case{{1, 2, 3}, State::Unconfirmed, false, true},
+        Case{{1, 2, 3, 4}, State::Unconfirmed, false, false},
+        Case{{1, 2, 4}, State::TextOnly, true, false},
         Case{{1, 3}, State::TextOnly, true, false},
         Case{{1, 4}, State::TextOnly, true, true},
         Case{{1, 5}, State::TextOnly, true, true},
@@ -594,6 +596,26 @@ TEST(T29) {
     }
 }
 
+TEST(T29_PlainBackup) {
+    for (auto mode : {Mode::Manual, Mode::Once, Mode::Auto}) {
+        for (bool persistent : {false, true}) {
+            Rig rig;
+            rig.request.mode = mode;
+            auto& port = rig.port;
+            port.fail_set = {1, 2};
+            if (persistent) port.fail_set.insert(3);
+            const auto result = rig.commit(rig.read().value());
+            CHECK(result.error == Error::HtmlFailed && !result.has_html && !result.has_marker);
+            CHECK(result.state == (persistent ? State::Unconfirmed : State::Restored));
+            CHECK(port.attempts == 3 && port.order[0] == F::Html &&
+                  port.order[1] == F::Text && port.order[2] == F::Text);
+            CHECK(result.has_text == !persistent && port.empties == 1 && port.closes == 2);
+            CHECK(port.at(F::Text) == (persistent ? Bytes{} : unicode(input)));
+            port.audit();
+        }
+    }
+}
+
 TEST(T29_Session) {
     Rig failed;
     failed.port.refuse_empty = true;
@@ -612,7 +634,7 @@ TEST(T29_Session) {
     close_read.rejected(Error::CloseFailed);
     for (bool restoring : {false, true}) {
         Rig rig;
-        if (restoring) rig.port.fail_set = {1};
+        if (restoring) rig.port.fail_set = {1, 2};
         rig.port.fail_close.insert(2);
         result = rig.commit(rig.read().value());
         CHECK(result.close_failed && result.state == State::Unconfirmed);
@@ -624,18 +646,26 @@ TEST(T29_Session) {
 }
 
 TEST(T29_RetryRestored) {
-    Rig rig;
-    rig.port.fail_set.insert(1);
-    const auto result = rig.commit(rig.read().value());
-    CHECK(result.state == State::Restored);
-    ++rig.request.job_id;
-    rig.request.request_seq = result.written_seq;
-    rig.request.mode = Mode::Once;
-    CHECK(rig.read().error() == Error::OwnWrite);
-    rig.request.mode = Mode::Manual;
-    CHECK(rig.commit(rig.read().value()).state == State::Published);
-    CHECK(rig.port.empties == 2 && rig.port.at(F::Text) == unicode(input));
-    rig.port.audit();
+    for (bool consecutive : {false,true}) {
+        Rig rig;
+        rig.port.fail_set.insert(1);
+        if (consecutive) {
+            rig.port.fail_set.insert(2);
+            rig.port.synthesized_on_close=3;
+        }
+        const auto result = rig.commit(rig.read().value());
+        CHECK(result.state == State::Restored && result.written_seq==rig.port.seq);
+        ++rig.request.job_id;
+        rig.request.request_seq = result.written_seq;
+        for (auto mode:{Mode::Once,Mode::Auto}) {
+            rig.request.mode = mode;
+            CHECK(rig.read().error() == Error::OwnWrite);
+        }
+        rig.request.mode = Mode::Manual;
+        CHECK(rig.commit(rig.read().value()).state == State::Published);
+        CHECK(rig.port.empties == 2 && rig.port.at(F::Text) == unicode(input));
+        rig.port.audit();
+    }
 }
 
 TEST(T99) {

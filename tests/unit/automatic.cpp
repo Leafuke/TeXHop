@@ -1198,11 +1198,16 @@ TEST(T184) {
     CHECK(p.run(Mode::Restore).commit.state==State::Restored && p.port.contents==before);
 }
 TEST(T185) {
-    Pipeline p;
-    p.port.fail_set={1};
-    auto r=p.run_wps();
-    CHECK(r.commit.error==Error::HtmlFailed && r.commit.state==State::Restored);
-    CHECK(!r.commit.has_wps && p.port.at(F::Wps).empty() && p.port.empties==1);
+    for (int failures : {1, 2}) {
+        Pipeline p;
+        p.port.fail_set={1};
+        if (failures==2) p.port.fail_set.insert(2);
+        auto r=p.run_wpp(Mode::Auto,true);
+        CHECK(r.commit.error==Error::HtmlFailed && r.commit.state==State::Restored);
+        CHECK(!r.commit.native_published() && !r.commit.has_marker && p.port.empties==1);
+        CHECK(p.port.at(F::Wps).empty() && p.port.at(F::Wpp).empty());
+        CHECK(p.port.at(F::Text)==unicode(input) && !p.worker.recovery_sequence());
+    }
 }
 TEST(T186) {
     Pipeline p;
