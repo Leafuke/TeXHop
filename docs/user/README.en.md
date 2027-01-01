@@ -1,6 +1,6 @@
 # TeXHop
 
-**Windows x64 · Portable edition** · [简体中文](README.md) · [Release notes](CHANGELOG.en.md)
+**Windows x64** · [简体中文](README.md) · [Release notes](CHANGELOG.en.md)
 
 Copy notes with LaTeX equations from a conversation, web page or Markdown document. TeXHop prepares HTML with MathML for Word, OneNote and PowerPoint while keeping the original text available for plain text editors. Processing happens on your computer.
 
@@ -29,6 +29,8 @@ Open **π → Settings → General** in the Windows tray. Select **Enable WPS Wr
 - Paste, edit, undo, save and reopen were tested in WPS Writer 12.1.0.29158 for Windows. Other versions and web editors may behave differently. Complex styling, fonts and spacing can vary.
 
 ## Quick start
+
+**Microsoft Store edition**. Open TexHop from Start. Quick start appears on first launch. Find π in the notification area after closing it. The editions keep separate preferences. Only one instance runs per session, so exit the other edition from the tray before switching. If Windows has disabled sign-in startup, check **Settings → Apps → Startup**.
 
 On the first regular launch, a tray notification can take you to **Quick start**. You can always open it from the π menu. **Try once** prepares the next copy for 30 seconds. You can also choose automatic or manual mode. Closing the page leaves your mode unchanged. Silent startup skips the guide. People upgrading without saved preferences may see one invitation.
 
@@ -186,6 +188,10 @@ During a session, choose **Show details** for the listener state and counts for 
 Copyright © 2026 Leafuke · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Updates and removal
+
+**Store edition**. Microsoft Store manages updates. Exit from the tray and uninstall TexHop under Apps in Windows Settings to remove its local preferences and startup task. Reports you saved elsewhere are separate.
+
+**Portable edition**
 
 This build is unsigned. Check the file’s SHA-256 against the release checksum list. Exit the previous instance before replacing TeXHop.exe. Keep the same name and folder. After moving the program, repair sign-in startup in Settings if necessary. To uninstall, disable sign-in startup, exit and remove the application files. To reset preferences, also remove %LOCALAPPDATA%\TeXHop. Reports you saved elsewhere are separate.
 

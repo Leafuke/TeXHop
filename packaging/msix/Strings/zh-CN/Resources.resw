@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="Description" xml:space="preserve"><value>随式贴将复制的文字中的 LaTeX 转成可在 Office 和 WPS 中编辑的公式。</value></data>
+</root>

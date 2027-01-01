@@ -71,7 +71,14 @@ private:
     Release release_;
 };
 
-enum class Login { Disabled, Enabled, Moved, Unavailable };
+enum class Login { Disabled, Enabled, Moved, Unavailable, Blocked, Enforced };
+#ifdef TEXHOP_STORE
+namespace store {
+std::filesystem::path config() noexcept;
+Login startup() noexcept;
+bool set_startup(bool enabled) noexcept;
+}
+#endif
 std::wstring login_command(std::wstring_view image);
 Login classify_login(std::wstring_view command, std::wstring_view target);
 Login login_state(HKEY user = HKEY_CURRENT_USER);

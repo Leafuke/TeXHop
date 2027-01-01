@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
+## 0.13.0 · Store edition in preparation
+
+- `New` The Microsoft Store edition of TexHop opens Quick start on first launch. Use the Start menu to reopen the app after exiting.
+- `Settings` The Store edition uses a Windows startup task and respects system restrictions. Each edition keeps separate preferences. Exit from the tray before switching editions.
+
 ## 0.12.1 · 2026-12-29
 
 This release fixes two issues. Automatic conversion could turn off at Windows sign-in, and TeXHop could report a missing delimiter when you copied a complete **multi-line equation from OneNote**. It also improves support for arrow labels, Chinese subscripts and circled equation numbers.

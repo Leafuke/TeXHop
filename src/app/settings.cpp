@@ -213,9 +213,10 @@ void SettingsDialog::translate_page(int id) {
 void SettingsDialog::show_login() {
     const auto h=sheet(IDD_GENERAL);
     ShowWindow(GetDlgItem(h,IDC_REPAIR),login_==Login::Moved?SW_SHOWNA:SW_HIDE);
-    CheckDlgButton(h,IDC_LOGIN,(login_==Login::Enabled || login_==Login::Moved)?BST_CHECKED:BST_UNCHECKED);
-    EnableWindow(GetDlgItem(h,IDC_LOGIN),login_!=Login::Unavailable);
+    CheckDlgButton(h,IDC_LOGIN,(login_==Login::Enabled || login_==Login::Moved || login_==Login::Enforced)?BST_CHECKED:BST_UNCHECKED);
+    EnableWindow(GetDlgItem(h,IDC_LOGIN),login_==Login::Enabled || login_==Login::Disabled || login_==Login::Moved);
     SetDlgItemTextW(h,IDC_LOGIN_INFO,tr(login_==Login::Moved?Msg::Moved:
+        login_==Login::Blocked || login_==Login::Enforced?Msg::StartupManaged:
         login_==Login::Unavailable?Msg::Unavailable:Msg::LoginHint));
 }
 

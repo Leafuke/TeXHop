@@ -1,4 +1,5 @@
 # Rebuild our original pi mark at the sizes used by Explorer, the tray and dialogs.
+param([string]$MsixAssets)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $destination = Join-Path $PSScriptRoot '..\resources'
@@ -12,6 +13,11 @@ $palettes = @{
 }
 foreach($entry in $palettes.GetEnumerator()) {
     $sizes = if($entry.Key -eq 'texhop') {16,20,24,32,40,48,64,128,256} else {16,20,24,32,40,48}
+    if ($MsixAssets) {
+        if ($entry.Key -ne 'texhop') {continue}
+        $names=@{44='Square44x44Logo';50='StoreLogo';150='Square150x150Logo';300='AppIcon'}
+        $sizes=@($names.Keys)
+    }
     $stream = [System.IO.MemoryStream]::new()
     $writer = [System.IO.BinaryWriter]::new($stream)
     $writer.Write([uint16]0)
@@ -47,6 +53,11 @@ foreach($entry in $palettes.GetEnumerator()) {
         $g.DrawBezier($pen,25,21,24,31,24,40,18,46)
         $g.DrawBezier($pen,40,21,36,40,36,52,49,44)
         $g.Dispose()
+        if ($MsixAssets) {
+            $bitmap.Save((Join-Path $MsixAssets ($names[$size]+'.png')), [System.Drawing.Imaging.ImageFormat]::Png)
+            foreach($obj in @($box,$pen,$edge,$brush,$bitmap)){$obj.Dispose()}
+            continue
+        }
         $buf=[System.IO.MemoryStream]::new()
         $bitmap.Save($buf,[System.Drawing.Imaging.ImageFormat]::Png)
         $images.Add($buf.ToArray())
@@ -60,6 +71,7 @@ foreach($entry in $palettes.GetEnumerator()) {
         $offset+=$buf.Length
         foreach($obj in @($box,$pen,$edge,$brush,$buf,$bitmap)){$obj.Dispose()}
     }
+    if ($MsixAssets) { $writer.Dispose(); $stream.Dispose(); continue }
     foreach($data in $images){$writer.Write($data)}
     $writer.Flush()
     [System.IO.File]::WriteAllBytes((Join-Path $destination ($entry.Key+'.ico')), $stream.ToArray())

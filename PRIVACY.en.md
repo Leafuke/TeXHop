@@ -1,6 +1,6 @@
 # TeXHop privacy statement
 
-Applies to TeXHop v0.12.1 for Windows
+Applies to TeXHop v0.13.0 for Windows
 
 ## Clipboard
 
@@ -18,7 +18,9 @@ A manual text-only request can hold one pending snapshot and result for up to 60
 
 ## Settings and diagnostics
 
-The files settings.v1, skip-key.v1, language.v1, appearance.v1, wps.v1 and wpp.v1 under %LOCALAPPDATA%\TeXHop hold preferences such as mode, source app lists, shortcuts, language, appearance and WPS compatibility. They contain no clipboard text. The app picker can list local processes. Enabling sign-in startup stores a TeXHop command under the current user's Run registry key.
+The files settings.v1, skip-key.v1, language.v1, appearance.v1, wps.v1 and wpp.v1 hold preferences such as mode, source app lists, shortcuts, language, appearance and WPS compatibility. They contain no clipboard text. The app picker can list local processes.
+
+The Microsoft Store edition of TexHop stores preferences in the current user's package LocalState folder. Sign-in startup is off by default and uses a Windows startup task when enabled. The portable edition stores settings under %LOCALAPPDATA%\TeXHop and adds a command to the current user's Run registry key if you enable sign-in startup. The editions keep separate preferences and do not automatically import settings from each other.
 
 Last conversion details may show the source executable name. Diagnostic recording is off by default. When enabled, it keeps up to 200 summaries in memory for up to 15 minutes. You can clear them after stopping. Exiting clears them. A report can contain OS and app versions, formats, counts, timing, reason codes and selected paste targets and symptoms. Extended samples are synthetic. Standard and extended reports exclude copied text, original equations, source app names, URLs and local paths. Session statistics can include listener state, notification counts, replaced jobs and relative times.
 
@@ -38,4 +40,6 @@ The ZIP is unencrypted. Choose a local folder that does not sync. Share privatel
 
 Conversion works offline. TeXHop sends no telemetry and does not upload reports. Choosing the project, guide or feedback links opens GitHub in your browser. The browser and site have their own privacy practices. Review reports before saving or sharing them. Use sanitized examples in public issues.
 
-Disable sign-in startup and exit before removing the program. To erase preferences, delete the settings directory above. Manage saved reports, pasted notes and system clipboard history separately.
+Exit from the tray first. Uninstalling the Store edition in Windows Settings removes its local package settings and startup task. For the portable edition, disable sign-in startup before removing the program and delete its settings folder to erase preferences. Manage saved reports, pasted notes and system clipboard history separately.
+
+For privacy questions, contact Leafuke through the [support page](https://github.com/Leafuke/TeXHop/issues/new/choose). Do not post personal information, clipboard contents or original diagnostic packages.

@@ -199,6 +199,7 @@ TEXHOP_STRING(Included, L"白名单 · 仅允许以下应用", L"Allowlist · On
 TEXHOP_STRING(Moved, L"旧版路径已失效。可修复，或取消勾选后应用。", L"Old path found. Fix it or uncheck and apply.")
 TEXHOP_STRING(Unavailable, L"无法更新启动项，请检查路径和权限。", L"Check the application path and permissions.")
 TEXHOP_STRING(LoginHint, L"仅对当前用户生效。", L"Applies only to this account.")
+TEXHOP_STRING(StartupManaged, L"请在 Windows 设置的「应用 → 启动」中查看，或联系管理员。", L"Check Windows Settings → Apps → Startup or contact your administrator.")
 TEXHOP_STRING(GlobalHint, L"所有可识别的应用均可触发。选择黑名单或白名单后即可编辑。来源不明时请手动转换。", L"All recognized apps are allowed. Choose a list to edit it. Use manual mode for unknown sources.")
 TEXHOP_STRING(ListHint, L"按复制程序的文件名匹配，同名程序和同一浏览器的所有网站共用规则。手动转换不受名单限制。", L"Rules match file names. All sites in a browser share its rule. Manual conversion ignores the list.")
 TEXHOP_STRING(BadApp, L"请输入可执行文件名，例如 Code.exe。", L"Enter an executable file name, such as Code.exe.")

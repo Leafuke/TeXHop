@@ -21,6 +21,9 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#ifdef TEXHOP_STORE
+#include <roapi.h>
+#endif
 
 namespace texhop {
 namespace {
@@ -87,11 +90,20 @@ public:
             set_status(Msg::HotkeyLost, true, true);
         } else if (has_icon_ && !quiet && (!prefs_.automatic || listening_)) {
             if (should_introduce(config_,quiet)) {
+#ifdef TEXHOP_STORE
+                // Store launches should be discoverable even with tray notifications off.
+                quick_start();
+                if (windows_.find(IDD_GUIDE)) {
+                    ui::appearance.introduced=true;
+                    save_appearance(config_,ui::appearance);
+                }
+#else
                 if (notify(tr(Msg::GuideIntro),false)) {
                     guide_tip_=true;
                     ui::appearance.introduced=true;
                     save_appearance(config_,ui::appearance);
                 }
+#endif
             } else if (!ui::appearance.introduced)
                 notify(prefs_.automatic ? tr(Msg::AutoIntro) : tr(Msg::ManualIntro),false);
         }
@@ -930,6 +942,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) try {
     const auto launched=Clock::now();
     const std::wstring_view options = args ? args : L"";
     if (options.starts_with(texhop::reader::option)) return texhop::reader::run();
+#ifdef TEXHOP_STORE
+    if (FAILED(RoInitialize(RO_INIT_SINGLETHREADED))) return 1;
+    auto apartment=wil::scope_exit([] { RoUninitialize(); });
+#endif
     const bool idle_test = options == L"--idle-test";
     const bool quiet = idle_test || options == L"--quiet";
     if (!idle_test) select_language(load_language(user_config()));

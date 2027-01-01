@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 4.4)
-project(TeXHop VERSION 0.12.1 LANGUAGES C CXX RC)
+project(TeXHop VERSION 0.13.0 LANGUAGES C CXX RC)
 include(CTest)
 option(TEXHOP_ENABLE_INTERACTIVE_TESTS "Build manually launched Windows test tools" OFF)
+option(TEXHOP_STORE "Build for Microsoft Store MSIX deployment" OFF)
 
 if(NOT WIN32 OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR
    CMAKE_CXX_COMPILER_VERSION VERSION_LESS "19.52.37029" OR
@@ -68,6 +69,11 @@ add_library(texhop_windows STATIC src/win32/clipboard.cpp src/win32/reader_proce
 texhop_target(texhop_windows)
 target_compile_definitions(texhop_windows PRIVATE TEXHOP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(texhop_windows PUBLIC texhop_core PRIVATE user32 bcrypt advapi32 shell32 ole32 uuid)
+if(TEXHOP_STORE)
+    target_sources(texhop_windows PRIVATE src/app/store.cpp)
+    target_compile_definitions(texhop_windows PUBLIC TEXHOP_STORE=1)
+    target_link_libraries(texhop_windows PRIVATE windowsapp)
+endif()
 
 add_executable(TeXHop WIN32 src/app/tray.cpp src/app/theme.cpp src/app/details.cpp src/app/center.cpp src/app/export_dialog.cpp src/app/feedback.cpp src/app/settings.cpp ${desktop_resources})
 texhop_target(TeXHop)

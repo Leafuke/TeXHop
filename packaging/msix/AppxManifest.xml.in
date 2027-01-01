@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap10 desktop rescap">
+  <Identity Name="Leafuke.TexHop" Publisher="CN=ED2D4126-34BC-411D-8CD7-C15336441263"
+            Version="@VERSION@" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>TexHop</DisplayName>
+    <PublisherDisplayName>Leafuke</PublisherDisplayName>
+    <Description>ms-resource:Description</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US"/>
+    <Resource Language="zh-CN"/>
+  </Resources>
+  <Applications>
+    <Application Id="TexHop" Executable="TeXHop.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="TexHop" Description="ms-resource:Description"
+          Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png" BackgroundColor="transparent"/>
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="TeXHop.exe"
+                           EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--quiet">
+          <desktop:StartupTask TaskId="TexHopLogin" Enabled="false" DisplayName="TexHop"/>
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+</Package>

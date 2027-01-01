@@ -125,9 +125,13 @@ std::wstring shortcut_name(WORD key) {
 }
 
 std::filesystem::path user_config() {
+#ifdef TEXHOP_STORE
+    return store::config();
+#else
     wil::unique_cotaskmem_string folder;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, folder.put()))) return {};
     return std::filesystem::path(folder.get()) / L"TeXHop" / L"settings.v1";
+#endif
 }
 
 // A missing or invalid value means "unassigned". An I/O failure does not
@@ -377,6 +381,9 @@ Login classify_login(std::wstring_view command, std::wstring_view target) {
 }
 
 Login login_state(HKEY user) {
+#ifdef TEXHOP_STORE
+    if (user==HKEY_CURRENT_USER) return store::startup();
+#endif
     const auto target = target_command();
     wchar_t value[512]{};
     DWORD size = sizeof(value);
@@ -388,6 +395,9 @@ Login login_state(HKEY user) {
 }
 
 bool change_login(bool enable, HKEY user) {
+#ifdef TEXHOP_STORE
+    if (user==HKEY_CURRENT_USER) return store::set_startup(enable);
+#endif
     const auto previous = login_state(user);
     if (previous == Login::Unavailable) return false;
     if (previous == (enable ? Login::Enabled : Login::Disabled)) return true;
