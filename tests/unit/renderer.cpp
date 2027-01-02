@@ -35,6 +35,22 @@ TEST(T259) {
     CHECK(!offset && offset.error()==ConvertCode::ParseFailed);
 }
 
+TEST(T259_ScriptIsolation) {
+    const Limits limits;
+    const DecodedHtml page{"x","x","x"};
+    for (bool rich : {true,false,true}) {
+        RenderControl control{{},RenderClock::now()+limits.conversion_timeout,nullptr,rich?&page:nullptr};
+        engine::Engine js(limits,control);
+        js.load_scripts(control);
+        CHECK(js.function("TeXHopHTML").missing()==!rich);
+        const auto katex=js.function("katex");
+        CHECK(JS_IsFunction(js.ctx(),katex.property("renderToString").get()));
+        // A mutation in this task must not survive in the next runtime.
+        katex.set("renderToString",JS_NULL);
+        CHECK(katex.property("renderToString").missing());
+    }
+}
+
 TEST(T259_Allocation) {
     Limits limits;
     limits.max_js_heap_bytes=1u<<20;

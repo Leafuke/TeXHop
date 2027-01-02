@@ -108,7 +108,7 @@ RenderResult convert(const Header& h,std::wstring_view input,std::string_view pa
     RenderControl control{{},RenderClock::now()+limits.conversion_timeout,&report,(h.flags&4)?&html:nullptr};
     engine::Engine js(limits,control);
     js.load_scripts(control);
-    js.load(700);
+    js.load_source(700);
     const auto observe=js.function("observe");
     JSValue args[]{JS_NewUint32(js.ctx(),h.fault)};
     const engine::Value calls(js.ctx(),JS_Call(js.ctx(),observe.get(),JS_UNDEFINED,1,args));

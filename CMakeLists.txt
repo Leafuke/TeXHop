@@ -32,20 +32,36 @@ function(texhop_target name)
     get_target_property(kind ${name} TYPE)
     if(kind STREQUAL "EXECUTABLE")
         target_link_options(${name} PRIVATE /STACK:8388608 "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
-        target_sources(${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/scripts.rc")
+        target_sources(${name} PRIVATE "${script_dir}/scripts.rc")
+        add_dependencies(${name} texhop_scripts)
     endif()
 endfunction()
 
 set(scripts_path "${CMAKE_CURRENT_SOURCE_DIR}")
-set(resource_hashes "")
-foreach(item IN ITEMS third_party/js/katex.min.js third_party/js/markdown-it.umd.min.js
-                      third_party/js/cdn.umd.js third_party/js/parse5.min.js
-                      scripts/markdown.js scripts/katex.js)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scripts_path}/${item}")
-    file(SHA256 "${scripts_path}/${item}" digest)
-    string(APPEND resource_hashes "${digest} ")
+# qjsc and the application link the same pinned qjs build. Keep generated
+# bytecode separate per configuration and share it across all executables.
+set(script_dir "${CMAKE_CURRENT_BINARY_DIR}/scripts/$<CONFIG>")
+set(script_inputs third_party/js/katex.min.js third_party/js/markdown-it.umd.min.js
+                  third_party/js/cdn.umd.js third_party/js/parse5.min.js
+                  scripts/markdown.js scripts/katex.js)
+set(script_outputs)
+foreach(item IN LISTS script_inputs)
+    get_filename_component(name "${item}" NAME)
+    list(APPEND script_outputs "${script_dir}/${name}.bin")
+    # Use short relative paths with qjsc, including in non-ASCII checkouts.
+    add_custom_command(OUTPUT "${script_dir}/${name}.bin"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${script_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${scripts_path}/${item}" "${script_dir}/${name}"
+        COMMAND "${CMAKE_COMMAND}" -E chdir "${script_dir}"
+                "$<TARGET_FILE:qjsc>" -b -C -s -s -o "${name}.bin" "${name}"
+        DEPENDS qjsc "${scripts_path}/${item}" VERBATIM)
 endforeach()
-configure_file(resources/scripts.rc.in scripts.rc @ONLY)
+# Touch the RC input whenever any of its binary payloads changes. Visual
+# Studio does not reliably track files named in RCDATA statements.
+add_custom_command(OUTPUT "${script_dir}/scripts.rc"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${scripts_path}/resources/scripts.rc.in" "${script_dir}/scripts.rc"
+    DEPENDS resources/scripts.rc.in ${script_outputs} VERBATIM)
+add_custom_target(texhop_scripts DEPENDS "${script_dir}/scripts.rc")
 
 # A change in embedded text must also invalidate the generated RC source.
 set(document_hashes "")

@@ -113,7 +113,7 @@ public:
     void load_scripts(const RenderControl& control) const;
     JSContext* ctx() const noexcept { return context_.get(); }
 
-    void load(unsigned id,std::vector<uint8_t>* compiled=nullptr) const;
+    void load_source(unsigned id) const;
     Value function(const char* name) const {
         const Value global(ctx(), JS_GetGlobalObject(ctx()));
         return global.property(name);

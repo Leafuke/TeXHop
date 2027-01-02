@@ -28,7 +28,7 @@ bool check_bridge(std::string_view value) noexcept try {
     const Limits limits;
     RenderControl control{{}, RenderClock::now() + limits.conversion_timeout};
     Engine js(limits, control);
-    js.load(IDR_ECHO);
+    js.load_source(IDR_ECHO);
     const auto echo = js.function("echo");
     const Value input(js.ctx(), JS_NewStringLen(js.ctx(), value.data(), value.size()));
     JSValue args[]{input.get()};

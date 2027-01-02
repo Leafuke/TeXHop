@@ -4,7 +4,7 @@
 
 | 文件 | 来源 | 使用范围 |
 |---|---|---|
-| quickjs-ng-0.19.0.zip | [QuickJS-NG v0.19.0 源码](https://codeload.github.com/quickjs-ng/quickjs/zip/refs/tags/v0.19.0) | 构建目录解压，静态链接 C11 的 qjs 核心。未启用 libc、CLI 和外部模块加载 |
+| quickjs-ng-0.19.0.zip | [QuickJS-NG v0.19.0 源码](https://codeload.github.com/quickjs-ng/quickjs/zip/refs/tags/v0.19.0) | 构建时用同一份源码生成 qjsc 和 C11 的 qjs 核心。应用只链接 qjs，不分发 qjsc，不启用 libc 或外部模块加载 |
 | js/markdown-it.umd.min.js | [markdown-it 15.2.1](https://registry.npmjs.org/markdown-it/-/markdown-it-15.2.1.tgz) 的 dist/browser | 保持 UMD 原样 |
 | js/cdn.umd.js | [@mdit/plugin-tex 1.3.0](https://registry.npmjs.org/@mdit/plugin-tex/-/plugin-tex-1.3.0.tgz) 的 dist | 上游提交 9f02fe8110ff5ea45f89e24605f9abfba59aefeb。项目扩展在 scripts 中 |
 | js/katex.min.js | [KaTeX 0.19.1](https://registry.npmjs.org/katex/-/katex-0.19.1.tgz) 的 dist | 只嵌入脚本，不附字体或 CSS |
@@ -12,6 +12,10 @@
 | wil | [Microsoft.Windows.ImplementationLibrary 1.0.260126.7](https://api.nuget.org/v3-flatcontainer/microsoft.windows.implementationlibrary/1.0.260126.7/microsoft.windows.implementationlibrary.1.0.260126.7.nupkg) | 保留 include、LICENSE、ThirdPartyNotices.txt。原始包 SHA-256 为 7d67bc71dd0edc342db44ea0334ac9b6a1776514f81694b0b5b3c7ac9d608e42 |
 
 ## 升级依赖
+
+字节码与 QuickJS 版本和构建配置绑定。用本次构建的 `qjsc` 将固定脚本编译为经典脚本字节码，去掉源码和调试信息。各配置的中间文件保存在各自构建目录的 `scripts/<配置>/` 下。不要从发布包、其他版本或外部缓存导入字节码。
+
+只有构建工具 `qjsc` 需要 `qjs-libc`。0.19.0 的这两个目标有三处已复核的 MSVC 告警。两处 C4702 是 `abort` 和 `exit` 后的返回语句。C4701 位于 `js_evalScript`，只有非函数分支使用字符串长度，该分支已由 `JS_ToCStringLen` 写入长度。升级时按新源码复核[告警基线](../tools/analysis-baseline.json)。
 
 1. 核对上游发行包、传递依赖和再分发许可。将本地适配放在 [scripts/](../scripts/) 或 [src/](../src/)，便于与原版对照。
 2. 先核对新旧文件差异，再更新哈希清单、上表和[随包声明](user/THIRD_PARTY_NOTICES.md)。新增脚本还需检查[资源清单](../resources/scripts.rc.in)、[构建依赖](../CMakeLists.txt)及[加载顺序](../src/engine/js_host.cpp)。

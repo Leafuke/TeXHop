@@ -149,7 +149,7 @@ void Worker::run(std::stop_token stop, HDESK desktop, std::unique_ptr<Clipboard>
         if (!request) {
             if (const auto warm = scheduler_.take_warmup()) {
                 if (isolated_read) { client.warm(); reader_pid_=client.pid(); }
-                // Only the embedded scripts are cached, never a user's document.
+                // Warm the conversion path with a fixed sample in its own runtime.
                 constexpr std::string_view page = "<p>$x$</p>";
                 const DecodedHtml sample{page, page, page};
                 scheduler_.finish_warmup(Converter{}.convert("$x$", {}, *warm, {}, &sample).has_value());
