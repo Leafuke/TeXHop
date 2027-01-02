@@ -286,6 +286,22 @@ TEST(T57) {
     auto many = Converter{}.convert(batch + "$\\unavailable$");
     CHECK(many && many->converted()==19 && many->report().literal==1);
 }
+TEST(T262_ClippedRuns) {
+    // Both ends clip text nodes. A growing run must preserve the earlier
+    // style boundaries, the entity spelling and the split formula.
+    const auto tail=std::string(8192,'z');
+    const auto selection="🧲 &amp; <b>前</b><span>$x</span>+1$<i>后</i>"s+tail;
+    const auto page="<p>未选"+selection+"未选</p>";
+    const auto text="🧲 & 前$x+1$后"s+tail;
+    const auto ok=rich(text,page,selection);
+    CHECK(ok && ok->inline_count()==1 && ok->report().path==InputPath::Rich);
+    CHECK(ok->html().starts_with("<p>🧲 &amp; <strong>前</strong><math"));
+    CHECK(ok->html().ends_with("</math><em>后</em>"+tail+"</p>"));
+    auto conflict=text;
+    conflict.back()='y';
+    const auto bad=rich(conflict,page,selection);
+    CHECK(!bad && bad.error().code==ConvertCode::SourceMismatch);
+}
 TEST(T262_EmptyItems) {
     const auto text="A"s+std::string(300000,' ')+"\r\n$z$";
     std::string page="<p>A</p><ul>";

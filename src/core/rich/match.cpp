@@ -59,9 +59,13 @@ const Gap& Correspondence::gap(std::size_t position) {
     return cached;
 }
 void Correspondence::match(Text value) {
-    const auto key=folded(value);
-    if (!Text{input}.substr(pos).starts_with(key)) mismatch();
-    pos+=key.size();
+    auto end=pos;
+    for (auto c:value) {
+        if (blank(c)) continue;
+        if (end==input.size() || input[end]!=c) mismatch();
+        ++end;
+    }
+    pos=end;
 }
 void Correspondence::boundary(EdgeKind mark) {
     if (!grid || mark==EdgeKind::None) return;

@@ -323,6 +323,25 @@ int main(int argc, char** argv) {
         const auto text=std::string(texhop::resource(IDR_LECTURE_TEXT));
         return pipeline(text+"\n"+text,100,{.rich=true,.capture=true})?0:1;
     }
+    if (option=="--rich-long") {
+        // Identical visible text, once contiguous and once split across styles.
+        const auto prefix=std::string(1016,'a');
+        const auto plain=prefix+" A & B  ",escaped=prefix+" A &amp; B  ";
+        std::string text,single="<p>",spans;
+        for (int i=0;i<512;++i) {
+            text+=plain;
+            single+=escaped;
+            spans+=(i%2?"<b>":"<span>")+escaped+(i%2?"</b>":"</span>");
+        }
+        text+="$x$";
+        single+="$x$</p>";
+        spans+="<b>$</b>x$";
+        for (const auto* html:{&single,&spans}) {
+            const DecodedHtml rich{*html,*html,*html};
+            if (!run(text,1,12,&rich)) return 1;
+        }
+        return 0;
+    }
     if (option=="--formats") {
         const std::string text(resource(IDR_LECTURE_TEXT)),page(resource(IDR_LECTURE_HTML));
         const auto source=text+"\n"+text;

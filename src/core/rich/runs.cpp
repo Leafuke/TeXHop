@@ -23,26 +23,19 @@ bool simple_aligned(Text content) {
 }
 } // namespace
 
-void Runs::push(std::wstring value,const Style& style,bool br) {
+void Runs::push(Text value,const Style& style,bool br) {
     if (value.empty()) return;
-    if (value.size()>max_cf_html_bytes-units || pending.size()>=budget::html_nodes) limit();
-    units+=value.size();
-    pending.push_back({std::move(value),style,br});
-}
-void Runs::aligned(std::vector<Segment> segments) {
-    if (!pending.empty()) fail();
-    pending=std::move(segments);
-    flush(true);
+    if (value.size()>max_cf_html_bytes-buffer.size() || pending.size()>=budget::html_nodes) limit();
+    buffer+=value;
+    pending.push_back({buffer.size(),style,br});
 }
 void Runs::flush(bool joined) {
     if (pending.empty()) return;
     input.control.check();
-    auto segments=std::exchange(pending,{});
-    std::wstring run;
-    run.reserve(std::exchange(units,0));
-    for (const auto& segment:segments) run+=segment.value;
+    const auto segments=std::exchange(pending,{});
+    const auto run=std::exchange(buffer,{});
     const bool decorated=run.contains(L"\n\n");
-    std::size_t cursor{},index{},offset{};
+    std::size_t cursor{},index{};
     const auto take=[&](std::size_t length,bool prose) {
         if (length>run.size()-cursor) fail();
         const auto initial=index<segments.size()?segments[index].style.script:Script::None;
@@ -54,8 +47,8 @@ void Runs::flush(bool joined) {
             if (index%128==0) input.control.check();
             const auto& segment=segments[index];
             const auto& style=segment.style;
-            const auto size=std::min(segment.value.size()-offset,until-cursor);
-            const auto part=Text{segment.value}.substr(offset,size);
+            const auto end=std::min(segment.end,until);
+            const auto part=Text{run}.substr(cursor,end-cursor);
             if (tabs && style.cell && segment.br) tabs->boundary("br",{},position);
             if (prose) {
                 if (segment.br) output.line_break();
@@ -73,9 +66,8 @@ void Runs::flush(bool joined) {
             }
             if ((decorated || tabs) && !segment.br)
                 for (auto c:part) if (!blank(c)) ++position;
-            cursor+=size;
-            offset+=size;
-            if (offset==segment.value.size()) { ++index; offset=0; }
+            cursor=end;
+            if (cursor==segment.end) ++index;
         }
         return breaks;
     };

@@ -27,18 +27,19 @@ unsigned decimal(Text field,std::size_t width) {
 
 // A OneNote display can span complete sibling paragraphs. Probe only inert
 // text, spans and explicit breaks. No partial spans or hidden descendants.
-bool collect(const Node& n,Utf16Range range,const Style& style,std::vector<Segment>& parts) {
+struct Piece { Text value; bool br{}; }; // Borrows DOM text or a literal line break.
+bool collect(const Node& n,Utf16Range range,std::vector<Piece>& parts) {
     if (n.is_text()) {
-        if (!n.value.empty()) parts.push_back({n.value,style});
+        if (!n.value.empty()) parts.push_back({n.value});
         return true;
     }
     if (!n.location || !n.location->inside(range) || n.space!=Namespace::Html ||
         n.math() || n.has("role") || has_url(n.attr("style"))) return false;
     const Css css(n);
     if (hidden(n,css) || css.get(L"mso-hide")==L"all" || script(n,css)!=Script::None) return false;
-    if (n.name=="br") { parts.push_back({L"\n",style,true}); return true; }
+    if (n.name=="br") { parts.push_back({L"\n",true}); return true; }
     if (!one_of(n.name,"span","p") || !n.location->close) return false;
-    for (const auto* child:n.children) if (!collect(*child,range,style,parts)) return false;
+    for (const auto* child:n.children) if (!collect(*child,range,parts)) return false;
     return true;
 }
 
@@ -56,20 +57,20 @@ class Walker {
     std::map<const Node*,unsigned> ordinals;
     std::set<const Node*> paragraphs;
 
-    std::wstring clip(const Node& node) {
+    void text_node(const Node& node,const Style& style) {
         if (!node.location) fail();
         const auto [begin,end]=node.location->range;
         const auto left=std::max(begin,range.begin),right=std::min(end,range.end);
-        if (left>=right) return {};
+        if (left>=right) return;
         if (left<last) mismatch();
         last=right;
-        if (left==begin && right==end) return node.value;
+        if (left==begin && right==end) return pending.push(node.value,style);
         const auto decode=[&](std::size_t a,std::size_t b) {
             return input.parser.decode(input.html.substr(a,b-a));
         };
         auto selected=decode(left,right);
         if (decode(begin,left)+selected+decode(right,end)!=node.value || decode(begin,end)!=node.value) fail();
-        return selected;
+        pending.push(selected,style);
     }
     void boundary(View tag={},View attrs={},Span span={}) {
         pending.flush();
@@ -140,14 +141,14 @@ class Walker {
         output.equation(std::move(atom.formula),style.inherit(n,css));
     }
     std::optional<std::size_t> aligned(const Node& parent,std::size_t first,const Style& style) {
-        std::vector<Segment> parts;
+        std::vector<Piece> parts;
         std::size_t previous=last,size{};
         for (std::size_t i=first;i<parent.children.size();++i) {
             const auto& n=*parent.children[i];
             if (n.is_text() && n.value.find_first_not_of(L" \t\r\n")==Text::npos) continue;
             if (n.name!="p" || !n.location || n.location->range.begin<previous) return {};
             const auto start=parts.size();
-            if (!collect(n,range,style,parts)) return {};
+            if (!collect(n,range,parts)) return {};
             std::wstring line;
             for (auto j=start;j<parts.size();++j) line+=parts[j].value;
             if (text::trim(line).empty()) return {};
@@ -157,7 +158,8 @@ class Walker {
                     if (!container(ancestor->name) || ancestor->name=="p") return {};
             } else if (line==L"\\]") {
                 boundary();
-                pending.aligned(std::move(parts));
+                for (const auto& part:parts) pending.push(part.value,style,part.br);
+                pending.flush(true);
                 boundary();
                 last=n.location->range.end;
                 seen.can_reflow=false;
@@ -166,7 +168,7 @@ class Walker {
             previous=n.location->range.end;
             size+=line.size()+1;
             if (size>input.limits.max_formula_bytes+4) limit();
-            parts.push_back({L"\n",style,true});
+            parts.push_back({L"\n",true});
         }
         return {};
     }
@@ -243,7 +245,7 @@ class Walker {
         if (visited++%128==0) input.control.check();
         const auto& loc=n.location;
         if (loc && !loc->overlaps(range)) return;
-        if (n.is_text()) return pending.push(clip(n),style);
+        if (n.is_text()) return text_node(n,style);
         if (!n.element()) return;
         const auto& tag=n.name;
         if (one_of(tag,"head","meta","title","style","script","template","link","base"))
