@@ -1,7 +1,7 @@
-// Test-only RCDATA. Deliberately corrupt the actual vendored renderer at a
-// fixed point, before any TeXHop validation. No script is supplied over stdin.
+// Test-only RCDATA. Corrupt the adapter output before native validation,
+// regardless of which KaTeX entry point ran. No script is supplied over stdin.
 function observe(fault) {
-  const render = katex.renderToString;
+  const render = globalThis.renderKaTeX;
   const parse = globalThis.TeXHopHTML;
   const calls = {source:[], render:0, changed:0};
   const alter = [
@@ -23,17 +23,18 @@ function observe(fault) {
     s => s.replace("<mtext>℃</mtext>","<mi>℃</mi>"),
     s => s.replace("<mtext>、</mtext>","<mtext>，</mtext>")
   ];
-  katex.renderToString = function(tex, opts) {
+  globalThis.renderKaTeX = function(tex, display, dual) {
     ++calls.render;
     if (fault === 14) {
       ++calls.changed;
       throw new Error("interrupted");
     }
-    const raw = render(tex,opts);
-    if (!fault || (fault>=4 && fault<=13 && tex!=="x")) return raw;
-    const damaged = alter[fault](raw);
-    if (damaged!==raw) ++calls.changed;
-    return damaged;
+    const facts = render(tex,display,dual);
+    if (!facts.raw || !fault || (fault>=4 && fault<=13 && tex!=="x")) return facts;
+    const damaged = alter[fault](facts.raw);
+    if (damaged!==facts.raw) ++calls.changed;
+    facts.raw = damaged;
+    return facts;
   };
   // Exclude secondary fragment parsing of MathML/SVG evidence.
   const track = method => (html, options) => {

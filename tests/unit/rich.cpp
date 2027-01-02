@@ -39,6 +39,46 @@ std::string math(View body) {
     return std::string(result->html());
 }
 
+TEST(T264) {
+    constexpr auto text=R"(\(a\) 和 \(b\)
+\[
+|z|_{\max}=\sqrt{ab}
+\]
+取 \(z\)。)";
+    constexpr auto page=R"(<p>\(a\) 和 \(b\)</p><span data-math-source="|z|_{\max}=\sqrt{ab}" data-math-display="true">\[
+|z|_{\max}=\sqrt{ab}
+\]</span><p>取 \(z\)。</p>)";
+    const auto result=rich(text,page,{},{.wps=true,.wpp=true});
+    CHECK(result && result->inline_count()==3 && result->display_count()==1);
+    CHECK(result->converted()==4 && result->report().wps_count==4 && !result->report().first_issue);
+    CHECK(result->html().contains("<mrow><mi>max</mi><mo>\u2061</mo></mrow></msub>"));
+    for (auto package:{result->wps(),result->wpp()}) CHECK(package.contains(">max</m:t>"));
+    CHECK(!rich(R"($z_{\max}$)",R"(<math><msub><mi>z</mi><mi>max</mi><mo>&#x2061;</mo></msub></math>)"));
+}
+
+TEST(T265) {
+    constexpr auto text=R"(\[(p,-q,-r),\quad(-p,q,-r)\])";
+    constexpr auto page=R"html(<blockquote><span data-math-source="(p,-q,-r),\quad(-p,q,-r)" data-math-display="true">\[(p,-q,-r),\quad(-p,q,-r)\]</span></blockquote>)html";
+    const auto result=rich(text,page,{},{.wps=true,.wpp=true});
+    CHECK(result && result->converted()==1 && result->report().wps_count==1);
+    CHECK(result->html()=="<blockquote>"+math(text)+"</blockquote>");
+    CHECK(occurrences(result->html(),"<mrow><mo>−</mo>")==4);
+    const auto mismatch=rich(R"(\[(p,q,-r),\quad(-p,q,-r)\])",page);
+    CHECK(!mismatch && mismatch.error().code==ConvertCode::SourceMismatch);
+    const auto aligned=math(R"(\[\begin{aligned}u&=(p,-q)\\v&=(-p,r)\end{aligned}\])");
+    CHECK(occurrences(aligned,"<maligngroup />")==2 && occurrences(aligned,"<mrow><mo>−</mo>")==2);
+}
+
+TEST(T266) {
+    constexpr auto text=R"(\[J=\int(\underbrace{r^2+s^2}_{\text{不含 }u})\,\mathrm dt\])";
+    const auto result=rich(text,text,{},{.wps=true,.wpp=true});
+    CHECK(result && result->html()==math(text) && result->report().wps_count==1);
+    CHECK(result->html().contains(R"(<mo>∫</mo><mrow><mo stretchy="false">(</mo><munder><munder>)"));
+    CHECK(result->html().contains(R"html(</munder><mo stretchy="false">)</mo></mrow><mtext>)html"));
+    CHECK(occurrences(result->html(),"⏟")==1 && occurrences(result->html(),"不含")==1);
+    for (auto package:{result->wps(),result->wpp()}) CHECK(package.contains("<m:nary>"));
+}
+
 TEST(T238) {
     constexpr auto text=R"($t$ \[\boxed{u\underset{\text{下}}{\overset{\text{上}}{\rightleftharpoons}}v}\])";
     constexpr auto page=R"(<p>$t$ </p><span data-math-display="true"

@@ -104,6 +104,9 @@ int main(int argc, char** argv) try {
         {"fallback", R"(甲 $x$ 乙 $\phantom{x}+a$ 丙 $y$)", 3},
         {"native", "已有 x 与 yz", 2, "<p>已有 <math><mi>x</mi></math> 与 <math><mfrac><mi>y</mi><mi>z</mi></mfrac></math></p>"},
         {"single", R"(\[\frac{1}{2d}\])", 1},
+        {"grouping", R"(\[z_{\max}=4\]
+\[(p,q,r),\quad(p,-q,-r),\quad(-p,q,-r),\quad(-p,-q,r)\]
+\[J=\int(\underbrace{r^2+s^2}_{\text{不含 }u})\,\mathrm dt\])", 3},
         {"laplace", R"(**变换与矩阵**
 
 取行内分式 \(\frac{1}{2d}\) 作为对照。
@@ -144,6 +147,6 @@ int main(int argc, char** argv) try {
         }
     }
     std::puts("texhop_office_probe --check  (offline)\n"
-        "texhop_office_probe --html|--wps|--packet|--default-packet|--wpp-packet|--both-packet base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|laplace|adjacent|table|matrix|aligned|limits");
+        "texhop_office_probe --html|--wps|--packet|--default-packet|--wpp-packet|--both-packet base|lecture|lecture-text|layout|complex|complex-rich|mixed|fallback|native|single|grouping|laplace|adjacent|table|matrix|aligned|limits");
     return 2;
 } catch (...) { return 1; }

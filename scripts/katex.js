@@ -2,21 +2,36 @@
 // C++ decides label context, admissible structure, and Office representation.
 (() => {
   "use strict";
-  // KaTeX 0.19.1 wraps these annotations in a math-class token and the
-  // base in an operator token. Both would illegally contain child elements.
+  const fixed = new Set(["msub","msup","msubsup","munder","mover","munderover","mfrac","mroot"]);
+  // KaTeX 0.19.1 emits a DocumentFragment for a named operator. In a
+  // fixed slot it must serialize as one child, including ApplyFunction.
+  function operatorFragment(node) {
+    if (node.type || node.children?.length !== 2) return false;
+    const [name, apply] = node.children;
+    return name.type === "mi" && name.children.length > 0 &&
+      name.children.every(c => typeof c.text === "string") &&
+      apply.type === "mo" && apply.children.length === 1 && apply.children[0].text === "\u2061";
+  }
+
   // Work only on the pinned renderer's own tree, never on clipboard MathML.
-  function renderAnnotated(tex, options, dual) {
+  function renderTree(tex, options, dual) {
     const output = globalThis.katex.__renderToDomTree(tex, options);
     const katex = dual && options.displayMode ? output.children[0] : output;
     const math = dual ? katex.children[0].children[0] : katex.children[0];
     const semantics = math.children[0];
     if (math.type !== "math" || semantics.type !== "semantics") return output.toMarkup();
+    const annotated = /\\(?:overset|underset|stackrel)(?![a-zA-Z])/.test(tex);
     const repaired = new Set();
     function visit(node, depth) {
       if (!node.children || depth >= 128) return node;
       const children = node.children;
-      for (let i = 0; i < children.length; ++i) children[i] = visit(children[i], depth + 1);
-      if ((node.type !== "mo" && node.type !== "mi") || children.length !== 1 ||
+      const slots = fixed.has(node.type);
+      for (let i = 0; i < children.length; ++i) {
+        const child = visit(children[i], depth + 1);
+        children[i] = slots && operatorFragment(child) ? new node.constructor("mrow",child.children) : child;
+      }
+      // KaTeX wraps relation labels and their bases in extra token elements.
+      if (!annotated || (node.type !== "mo" && node.type !== "mi") || children.length !== 1 ||
           Object.keys(node.attributes).some(k => k !== "lspace" && k !== "rspace")) return node;
       const limit = children[0];
       if ((limit.type !== "mover" && limit.type !== "munder") || limit.children.length !== 2 ||
@@ -61,8 +76,8 @@
       }
     };
     try {
-      facts.raw = /\\(?:overset|underset|stackrel)(?![a-zA-Z])/.test(tex)
-        ? renderAnnotated(tex,options,dual) : globalThis.katex.renderToString(tex,options);
+      facts.raw = /\\[a-zA-Z]/.test(tex)
+        ? renderTree(tex,options,dual) : globalThis.katex.renderToString(tex,options);
     } catch (error) {
       // Interruptions and allocation failures must reach the native host.
       if (!(error instanceof globalThis.katex.ParseError)) throw error;

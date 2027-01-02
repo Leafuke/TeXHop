@@ -274,6 +274,68 @@ test("T238. Relation labels retain the base and both limits, in either nesting o
   }
 });
 
+test("T264. An operator fragment occupies one argument without losing ApplyFunction", () => {
+  const op = name => "<mrow><mi>"+name+"</mi><mo>\u2061</mo></mrow>";
+  for (const name of ["max","min","sup","sin"]) {
+    const tex = "z_{\\"+name+"}";
+    const src = "\\["+tex+"\\]";
+    const page = '<span data-math-source="'+tex+'" data-math-display="true">'+src+'</span>';
+    const html = success(src,0,1);
+    assert.ok(html.includes("<msub><mi>z</mi>"+op(name)+"</msub>"));
+    assert.equal(selected(src,page).html,html);
+  }
+  const both = success("$z^2_{\\max}+z^{\\min}+\\frac{\\max}{\\min}$",1,0);
+  assert.ok(both.includes("<msubsup><mi>z</mi>"+op("max")+"<mn>2</mn></msubsup>"));
+  assert.ok(both.includes("<msup><mi>z</mi>"+op("min")+"</msup>"));
+  assert.ok(both.includes("<mfrac>"+op("max")+op("min")+"</mfrac>"));
+  assert.ok(success("$x_{\\operatorname{max}}$",1,0).includes('<mi mathvariant="normal">max</mi>'));
+  assert.ok(success("\\[\\max_t z\\]",0,1).includes("<munder>"+op("max")+"<mi>t</mi></munder>"));
+  assert.ok(success("$z_{\\max t}$",1,0).includes("<mi>max</mi><mo>\u2061</mo><mi>t</mi>"));
+  const tex = "z_{\\max}", src = "\\("+tex+"\\)";
+  const page = ctx.katex.renderToString(tex);
+  assert.equal(selected(src,page).code,"UnsupportedRich");
+  const verified = page.replace("<mi>max</mi><mo>\u2061</mo>",op("max"));
+  assert.equal(selected(src,verified).preserved,1);
+  assert.equal(selected(src,verified.replace("<mi>max</mi>","<mi>min</mi>")).code,"SourceMismatch");
+});
+
+test("T265. Group signed components inside each coordinate pair only", () => {
+  const text = "\\[(p,q,r),\\quad(p,-q,-r),\\quad(-p,q,-r),\\quad(-p,-q,r)\\]";
+  const result = convert(text,{wps:true});
+  const signed = /<mrow><mo>−<\/mo><mi>([pqr])<\/mi><\/mrow>/g;
+  assert.deepEqual(Array.from(result.html.matchAll(signed),m=>m[1]),["q","r","p","r","p","q"]);
+  assert.equal(result.html.replace(signed,"<mo>−</mo><mi>$1</mi>"),result.wpsHtml);
+  assert.equal(result.html,success(text,0,1));
+  assert.equal(result.html,success(text.replace(/-[pqr]/g,"{$&}"),0,1));
+  assert.equal(success("$(-1,-2.5,-z^2)$",1,0),success("$({-1},{-2.5},{-z^2})$",1,0));
+  assert.equal(success("$f(p,(-q,-r),-s)$",1,0),success("$f(p,({-q},{-r}),{-s})$",1,0));
+  assert.equal(success("$\\left(p,-q\\right)$",1,0),success("$\\left(p,{-q}\\right)$",1,0));
+  for (const plain of ["(-x)","x,-y","(a-b,c-d)","(x,-y]","(x,,-y)","(x,-y+1)","(x,{-y})"]) {
+    assert.equal(convert("$"+plain+"$",{wps:true}).wpsHtml,undefined,plain);
+  }
+  failure(text,"LimitExceeded",{maxOutputBytes:Buffer.byteLength(result.html)-1});
+});
+
+test("T266. An integral consumes both parentheses, leaving the differential outside", () => {
+  const body = "(\\underbrace{r^2+s^2}_{\\text{不含 }u})";
+  for (const op of ["\\int","\\int_0^1"]) {
+    const tex = op+body+"\\,\\mathrm dt";
+    const text = "\\["+tex+"\\]";
+    const expected = success("\\["+op+"{"+body+"}\\,\\mathrm dt\\]",0,1);
+    const result = convert(text,{wps:true});
+    assert.equal(result.html,expected);
+    assert.ok(result.wpsHtml.includes('<mo stretchy="false">(</mo><munder>'));
+    assert.ok(!result.wpsHtml.includes('<mrow><mo stretchy="false">(</mo>'));
+    assert.equal(selected(text,'<span data-math-source="'+tex+'" data-math-display="true">'+text+'</span>').html,expected);
+  }
+  assert.equal(success("$\\int(p,-q)dt$",1,0),success("$\\int{(p,{-q})}dt$",1,0));
+  const nested = "(\\overbrace{\\left(z\\right)}^k)";
+  assert.equal(success("$\\int"+nested+"dt$",1,0),success("$\\int{"+nested+"}dt$",1,0));
+  for (const plain of ["\\int(x","\\int x(y)","\\int{(x)}","\\int\\left(x\\right)","f(x+y)"]) {
+    assert.equal(convert("$"+plain+"$",{wps:true}).wpsHtml,undefined,plain);
+  }
+});
+
 test("T239. Literal Han subscripts survive alongside numbers and explicit text", () => {
   const input = "\\[\\begin{aligned}v_{a入口}&=v_甲+v_{乙2}^3\\\\&=\\text{值}\\end{aligned}\\]";
   const explicit = input.replace("入口","\\text{入口}").replace("_甲","_{\\text{甲}}").replace("乙2","\\text{乙}2");

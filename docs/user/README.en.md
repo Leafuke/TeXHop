@@ -139,9 +139,10 @@ TeXHop checks HTML subscript and superscript styles. Plain `x2` stays literal. V
 
 ### Equation labels and numbers
 
-Starting with 0.12.1, you can copy the following examples with their equation delimiters.
+Copy each example with its opening and closing equation delimiters.
 
 - `\(v_{入口}+v_{a出口}\)` keeps Chinese characters in subscripts. Use `\text{…}` for prose elsewhere in an equation.
+- You can use operators directly in subscripts such as `\(z_{\max}\)` and `\(z_{\min}\)`. For Word and OneNote, TeXHop groups the signs with their coordinates in `\((p,-q,-r)\)` and keeps the parentheses together in `\[\int(\underbrace{x+y}_{u})\,dt\]`. If you see misplaced signs or uneven parentheses in an older note, copy and paste again from the original source. Updating TeXHop leaves existing notes unchanged.
 - `\[a+b=c\quad\text{①}\]` keeps the circled number. Use ① through ⑳ inside `\text{…}`.
 - `\[A\underset{\text{back}}{\overset{\text{forward}}{\rightleftharpoons}}B\]` puts “forward” above the arrow and “back” below it. You can also use `\overset`, `\underset` or `\stackrel` for a single label.
 

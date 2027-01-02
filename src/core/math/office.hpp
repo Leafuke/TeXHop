@@ -9,4 +9,5 @@ std::wstring prepare(std::wstring_view tex,bool display);
 // Keep the original cells until WPS and the evidence checks have consumed them.
 std::optional<std::string> for_word(std::wstring_view tex,std::string_view markup,
                                     const RenderControl& control);
+std::optional<std::string> group_for_word(std::string_view markup,const RenderControl& control);
 } // namespace texhop::math

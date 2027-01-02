@@ -38,8 +38,7 @@ class Writer {
         const auto offset=doc.formulas[number-1].rich ? std::nullopt : backend.input_byte(number);
         return {code,offset,number};
     }
-    // The WPS fragment shares the primary prefix until the first adapted
-    // table. A Word alignment group must never erase the original WPS cells.
+    // WPS shares the primary prefix up to the first Office-specific edit.
     void append(View data,std::size_t number=0,View original={}) {
         if (data.size()>limits.max_output_bytes-out.html.size()) {
             if (number) throw reason(ConvertCode::LimitExceeded,number);
@@ -151,8 +150,12 @@ class Writer {
             source_bytes+=literal.size();
         }
         std::optional<std::string> word;
-        if (has_tex && markup.contains("<mtable "))
-            word=math::for_word(math::prepare(f.tex,display),markup,control);
+        if (has_tex) {
+            if (markup.contains("<mtable "))
+                word=math::for_word(math::prepare(f.tex,display),markup,control);
+            const View adapted=word ? View{*word} : markup;
+            if (auto grouped=math::group_for_word(adapted,control)) word=std::move(grouped);
+        }
         if (word) append(*word,number,markup);
         else append(markup,number);
         ++(display?out.display_count:out.inline_count);

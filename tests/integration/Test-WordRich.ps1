@@ -84,6 +84,25 @@ function Test-RichContent($doc,[string]$fixture,[string]$stage) {
         $report.IntroList=$intro.ListFormat.ListType
         $report.Bullet=(Find-TextRange $doc '与曲面边界连环').ListFormat.ListType
     }
+    if ($fixture -eq 'grouping') {
+        [xml]$xml=$doc.Content.WordOpenXML
+        $ns=[Xml.XmlNamespaceManager]::new($xml.NameTable)
+        $ns.AddNamespace('m','http://schemas.openxmlformats.org/officeDocument/2006/math')
+        $equations=$xml.SelectNodes('//m:oMath',$ns)
+        if ($equations.Count -ne 3 -or $report.Images -ne 0) {throw 'Missing grouped equations'}
+        $report.Subscript=$equations[0].SelectSingleNode('.//m:sSub/m:sub',$ns).InnerText
+        $report.Coordinates=@($equations[1].SelectNodes('.//m:d',$ns) | ForEach-Object {
+            ($_.SelectNodes('m:e',$ns) | ForEach-Object { $_.InnerText.Replace('−','-') }) -join ','
+        })
+        $operand=$equations[2].SelectSingleNode('.//m:nary/m:e/m:d',$ns)
+        if ($report.Subscript -cne 'max' -or
+            ($report.Coordinates -join '|') -cne 'p,q,r|p,-q,-r|-p,q,-r|-p,-q,r' -or
+            !$operand -or $operand.SelectSingleNode('m:dPr/m:begChr[@m:val=""]|m:dPr/m:endChr[@m:val=""]',$ns) -or
+            !$operand.SelectSingleNode('m:e//m:groupChr',$ns) -or !$operand.InnerText.Contains('不含') -or
+            $operand.InnerText.Contains('dt') -or !$equations[2].InnerText.EndsWith('dt')) {
+            throw 'Incorrect subscript, coordinate slots or integral operand'
+        }
+    }
     if ($complex) {
         [xml]$xml=$doc.Content.WordOpenXML
         $ns=[Xml.XmlNamespaceManager]::new($xml.NameTable)
@@ -115,8 +134,8 @@ function Test-RichContent($doc,[string]$fixture,[string]$stage) {
         !$report.RootFraction -or !$report.Scripts -or !$report.Vector -or
         ($report.Matrix -join ',') -ne '1,,3,,5,6,7,8,' -or $report.CasesRows.Count -ne 3 -or
         !$report.LeftBrace -or !$report.NoRightBrace -or !$report.NestedMatrices)) { throw 'Complex structure mismatch' }
-    if ($complex -or $fixture -eq 'lecture') {
-        $indices = if ($complex) {1..6} else {2}
+    if ($complex -or $fixture -in 'lecture','grouping') {
+        $indices = if ($complex) {1..6} elseif ($fixture -eq 'grouping') {1..3} else {2}
         foreach ($which in $indices) {
             $eq=$doc.OMaths.Item($which)
             $before=$eq.Range.Text
@@ -150,7 +169,7 @@ try {
     $w.DisplayAlerts=0
     $w.AutomationSecurity=3
     "Word $($w.Version) build $($w.Build)"
-    $samples = if ($Live) { 'reference','lecture','complex','complex-rich' } else { 'lecture-text','lecture','complex','complex-rich','mixed' }
+    $samples = if ($Live) { 'reference','lecture','complex','complex-rich' } else { 'lecture-text','lecture','complex','complex-rich','mixed','grouping' }
     foreach($name in $samples) {
         if ($Live) {
             $d=$w.Documents.Add()
@@ -162,7 +181,7 @@ try {
             $d=$w.Documents.Open($html,$false,$false,$false)
         }
         Test-RichContent $d $name $(if($Live){'Paste'}else{'HTML'})
-        if ($name -in 'lecture','complex','complex-rich') {
+        if ($name -in 'lecture','complex','complex-rich','grouping') {
             $docx=Join-Path $folder "$name.docx"
             $d.SaveAs2($docx,16,$false,'',$false)
             $d.Close(0)

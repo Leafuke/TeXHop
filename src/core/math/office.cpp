@@ -1,6 +1,7 @@
 #include "core/math/office.hpp"
 #include "core/text.hpp"
 #include <algorithm>
+#include <span>
 
 namespace texhop::math {
 namespace {
@@ -74,7 +75,119 @@ void fence(std::string& out,View part) {
     out+=" stretchy=\"true\"";
     out+=part.substr(at+key.size());
 }
+
+bool integral(View part) {
+    constexpr View sign="<mo>∫</mo>";
+    if (part==sign) return true;
+    for (View tag:{"<msub>","<msup>","<msubsup>","<munder>","<mover>","<munderover>"})
+        if (part.starts_with(tag) && part.substr(tag.size()).starts_with(sign)) return true;
+    return false;
+}
+
+bool atom(View part) {
+    return part.starts_with("<mi>") || part.starts_with("<mi ") || part.starts_with("<mn>") ||
+           part.starts_with("<msup>") || part.starts_with("<msub>") || part.starts_with("<msubsup>") ||
+           part.starts_with("<mfrac>") || part.starts_with("<msqrt>") || part.starts_with("<mrow>");
+}
+
+// Collect insertions against the verified bytes. Never reserialize tokens or
+// move a sign across a comma. Unmatched and mixed delimiters stay untouched.
+struct Groups {
+    View markup;
+    std::vector<std::pair<std::size_t,bool>> edits;
+
+    void wrap(View first,View last) {
+        edits.emplace_back(first.data()-markup.data(),true);
+        edits.emplace_back(last.data()+last.size()-markup.data(),false);
+    }
+    void coordinates(std::span<const View> parts) {
+        const auto before=edits.size();
+        std::size_t start{};
+        for (std::size_t i=0;i<=parts.size();++i) {
+            if (i<parts.size() && parts[i]!=R"(<mo separator="true">,</mo>)") continue;
+            if (i==start || (i==parts.size() && !start)) {
+                edits.resize(before);
+                return;
+            }
+            if (i-start==2 && parts[start]=="<mo>−</mo>" && atom(parts[start+1]))
+                wrap(parts[start],parts[start+1]);
+            start=i+1;
+        }
+    }
+    void row(std::span<View> parts) {
+        std::vector<std::size_t> opens;
+        std::size_t size{};
+        for (View part:parts) {
+            const bool op=part.starts_with("<mo>") || part.starts_with("<mo ");
+            if (op && part.ends_with(">(</mo>")) opens.push_back(size);
+            else if (op && part.ends_with(">)</mo>") && !opens.empty()) {
+                const auto open=opens.back();
+                opens.pop_back();
+                const auto body=parts.subspan(open+1,size-open-1);
+                if (open && !body.empty() && integral(parts[open-1])) wrap(parts[open],part);
+                coordinates(body);
+                // A nested pair is opaque to the surrounding comma list.
+                size=open;
+                part={};
+            } else if (part==alignment_marker || (op &&
+                       (part.contains("fence=") || part.ends_with(">[</mo>") || part.ends_with(">]</mo>") ||
+                        part.ends_with(">{</mo>") || part.ends_with(">}</mo>")))) opens.clear();
+            parts[size++]=part;
+        }
+    }
+};
 } // namespace
+
+std::optional<std::string> group_for_word(View markup,const RenderControl& control) {
+    if (!markup.contains(">(</mo>") || (!markup.contains("<mo>∫</mo>") &&
+        !(markup.contains("<mo>−</mo>") && markup.contains(R"(<mo separator="true">,</mo>)")))) return {};
+    // Input is the bounded, validated MathML serialization. Keep spans of
+    // direct siblings only, including self-closing spaces as separate items.
+    struct Frame { std::size_t start,first; bool row; };
+    std::vector<Frame> stack;
+    std::vector<View> siblings;
+    Groups groups{markup,{}};
+    std::size_t nodes{};
+    for (std::size_t pos=0;(pos=markup.find('<',pos))!=View::npos;) {
+        const auto end=markup.find('>',pos);
+        if (end==View::npos) return {};
+        const View tag=markup.substr(pos,end-pos+1);
+        Frame frame{pos,siblings.size(),tag=="<mrow>"};
+        pos=end+1;
+        if (tag.starts_with("</")) {
+            if (stack.empty()) return {};
+            frame=stack.back();
+            stack.pop_back();
+            if (frame.row) {
+                groups.row(std::span{siblings}.subspan(frame.first));
+                siblings.resize(frame.first);
+            }
+        } else {
+            if (nodes%256==0) control.check();
+            if (++nodes>budget::xml_nodes || stack.size()>=budget::math_depth)
+                text::reject(ConvertCode::LimitExceeded);
+            if (!tag.ends_with("/>")) { stack.push_back(frame); continue; }
+        }
+        if (!stack.empty() && stack.back().row) siblings.push_back(markup.substr(frame.start,pos-frame.start));
+    }
+    auto& edits=groups.edits;
+    if (!stack.empty() || edits.empty()) return {};
+    const auto bytes=markup.size()+edits.size()/2*View{"<mrow></mrow>"}.size();
+    if (bytes>budget::output_bytes || nodes+edits.size()/2>budget::xml_nodes)
+        text::reject(ConvertCode::LimitExceeded);
+    control.check();
+    std::ranges::sort(edits);
+    std::string out;
+    out.reserve(bytes);
+    std::size_t from{};
+    for (const auto& [at,open]:edits) {
+        out+=markup.substr(from,at-from);
+        out+=open?"<mrow>":"</mrow>";
+        from=at;
+    }
+    out+=markup.substr(from);
+    return out;
+}
 
 std::wstring prepare(Text tex,bool display) {
     if (!display || !tex.contains(L"\\begin{")) return std::wstring{tex};
