@@ -14,4 +14,5 @@
 ## 文档与 Git
 
 - 长期维护的说明放在 `docs/`，行为变化同步[使用指南](docs/user/README.md)。验收记录写入 `out/verify/`，本地参考资料放在 `References/`，两者均不入库。
+- 更新 `docs/releases/vX.Y.Z.md` 时按[双语发行说明规范](docs/RELEASING.md#双语发行说明格式)对齐上一正式版。同步中英文更新记录，发布前保留待发布标记。
 - 默认分支为 `main`。只提交任务相关改动。提交信息采用 Conventional Commits 格式 `<type>(<scope>): <subject>`，主题以中文为主。

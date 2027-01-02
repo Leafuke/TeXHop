@@ -2,8 +2,10 @@
 
 [简体中文](CHANGELOG.md) · [User guide](README.en.md)
 
-## 0.13.0 · Store edition in preparation
+## 0.13.0 · 2027-01-02
 
+- `Fixed` An operator in a subscript such as `z_{\max}` could prevent an entire passage from converting. TeXHop now keeps the subscript and converts the other equations in the passage.
+- `Fixed` In equations prepared for Word and OneNote, each minus sign in `(p,-q,-r)` stays with its coordinate. Parentheses around an underbrace after an integral sign also stay together.
 - `New` The Microsoft Store edition of TexHop opens Quick start on first launch. Use the Start menu to reopen the app after exiting.
 - `Settings` The Store edition uses a Windows startup task and respects system restrictions. Each edition keeps separate preferences. Exit from the tray before switching editions.
 - `Fixed` If publishing fails, TeXHop can use a second copy of the original text during the same clipboard operation. Persistent failures still require copying again.
