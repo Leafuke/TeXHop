@@ -81,7 +81,7 @@
 
 1. [转换入口](../src/core/converter.cpp)先检查 UTF-8、上限、取消状态和候选标记。[RenderControl](../src/core/render_model.hpp)把同一个绝对截止时间传给脚本、原生转换、校验和打包。进度通知不带参数。
 2. [Markdown 适配器](../scripts/markdown.js)负责注册 markdown-it 规则、调用 TeX 插件、访问分块状态和令牌。C++ 决定[分隔边界](../src/core/markdown/syntax.cpp)、[跨段与表格](../src/core/markdown/blocks.cpp)和[原始坐标](../src/core/markdown/source.cpp)。HTML 文本段只借用行内匹配器。解析器的令牌身份和所有者在[交接时](../src/engine/document.cpp)逐式核对。
-3. [parse5 适配](../src/engine/html.cpp)按位置提取节点、属性和文本。C++ 在选区内重建[结构](../src/core/rich/walk.cpp)和[样式](../src/core/rich/style.cpp)，按[来源对位](../src/core/rich/match.cpp)和[表格边界](../src/core/rich/table.cpp)检查原文。第一次核对和 Markdown 重试共用原始树，分别维护游标和事件。
+3. [parse5 适配](../src/engine/html.cpp)按位置提取节点、属性和文本。C++ 在选区内重建[结构](../src/core/rich/walk.cpp)和[样式](../src/core/rich/style.cpp)，按[来源对位](../src/core/rich/match.cpp)和[表格边界](../src/core/rich/table.cpp)检查原文。[连续文本](../src/core/rich/runs.cpp)共用一份缓冲区，样式片段只记录 UTF-16 结束位置、样式和显式换行标记。第一次核对和 Markdown 重试共用原始树，分别维护游标和事件。
 4. [文档模型](../src/core/document.hpp)只保存本次任务需要的正文、公式、位置及证据。[写出器](../src/core/writer.cpp)按阅读顺序编号、转义正文、处理局部失败和 Office 格式。行内与独立公式分别缓存少量成功结果，缓存命中仍要逐处核对和计量。只有 Word 改变表格列时才为 WPS 保留另一份结构。
 5. [KaTeX 适配器](../scripts/katex.js)处理固定版本的渲染树和诊断回调。C++ 判断容许的字符位置、检查每棵数学树，随后对完整片段再做独立的 XmlLite 校验。校验器和 OMML 写出器不持有 JS 对象。
 
