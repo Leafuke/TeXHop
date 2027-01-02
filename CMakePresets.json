@@ -8,6 +8,7 @@
       "architecture": "x64",
       "binaryDir": "${sourceDir}/out/build",
       "cacheVariables": {
+        "CMAKE_CXX_FLAGS_RELEASE": "/O1 /DNDEBUG",
         "BUILD_TESTING": "ON",
         "TEXHOP_ENABLE_INTERACTIVE_TESTS": "OFF"
       }

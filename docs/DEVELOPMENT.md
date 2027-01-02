@@ -49,7 +49,7 @@ node --test tests/js/convert.test.cjs
 [预设](../CMakePresets.json)将默认构建放在 `out/build/`，主程序为 `Release/TeXHop.exe`。修改源码或嵌入资源后，先重建原生目标。Node 用内置 KaTeX 构造夹具，再调用同一构建的 [texhop_contract](../tests/integration/contract.cpp)。若使用其他构建目录，将环境变量 `TEXHOP_CONTRACT` 设为对应 EXE 的完整路径。
 
 - 自有代码使用正式 C++23。推荐 CMake 4.5.1。4.4 会把标准映射到预览模式，[构建配置](../CMakeLists.txt)为它显式传入 `/std:c++23`。更换工具链后检查编译参数及转换入口的静态断言。
-- QuickJS-NG 保留 C11，静态链接 `qjs`。Release 使用 `/MT`。执行脚本的每个 EXE 都要预留 8 MiB 原生栈，脚本栈另有独立上限。
+- Windows 预设的 Release 构建使用 `/MT`，自有 C++ 使用 `/O1` 控制体积。静态链接的 QuickJS-NG 使用 C11，保留 C 编译器的 `/O2` 优化。执行脚本的每个 EXE 都要预留 8 MiB 原生栈，脚本栈另有独立上限。
 - 默认构建不启动托盘或访问真实剪贴板。定向测试、性能测量和桌面工具见[测试指南](TESTING.md)。
 
 ## 告警与静态分析
